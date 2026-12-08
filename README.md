@@ -6,6 +6,8 @@ Original 3D 1v1 arena shooter prototype (browser, Three.js).
 - One life per round, best of 3. Sides swap each round.
 - Mode now: vs bot (Easy / Normal / Hard). Online 1v1 is next.
 - Cel-shaded street-art look: toon shading, black outlines, graffiti walls.
+- Scoreboard (Tab / ☰): rounds, kills, damage, accuracy, headshots; shown at match end. Win/loss record per difficulty is saved in the browser.
+- Camera: 1st or 3rd person (menu, V key, CAM button).
 - Phones: on-screen touch controls (joystick, drag to look, fire/aim/jump/duck/reload). Add `?touch` to the URL to force them on desktop.
 
 ## Play locally

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DUSTLINE — 1v1 Arena</title>
-<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. Works with mouse and keyboard or on-screen touch controls on phones.">
+<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
 <style>
@@ -60,6 +60,18 @@
   #banner small { display: block; font-size: 26px; letter-spacing: 3px; color: #fff; -webkit-text-stroke: 0; text-shadow: 3px 3px 0 var(--ink); margin-top: 8px; }
   #damage { position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(255,46,147,0); transition: box-shadow .25s; }
   #pause { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20,16,30,.6); z-index: 8; font-size: 40px; letter-spacing: 3px; cursor: pointer; color: var(--sun); }
+  #board { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-10%) rotate(-1deg); background: rgba(20,16,30,.95); border: 3px solid var(--ink);
+           box-shadow: 6px 6px 0 var(--pink); padding: 10px 16px 14px; min-width: min(560px, 92vw); }
+  #board h2 { margin: 0 0 6px; font-weight: 400; font-size: 26px; letter-spacing: 3px; color: var(--sun); display: flex; justify-content: space-between; gap: 16px; }
+  #board h2 span { color: #fff; font-size: 18px; align-self: center; }
+  #board table { width: 100%; border-collapse: collapse; font-size: 22px; letter-spacing: 1px; }
+  #board th { font-weight: 400; font-size: 15px; color: #bbb; text-align: right; padding: 2px 8px; }
+  #board td { text-align: right; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+  #board th:first-child, #board td:first-child { text-align: left; }
+  #board tr.you td:first-child { color: var(--mint); } #board tr.bot td:first-child { color: var(--pink); }
+  #board tbody tr + tr td { border-top: 2px solid rgba(255,255,255,.15); }
+  #board .tip { margin-top: 6px; font-size: 14px; color: #aaa; letter-spacing: 1px; }
+  #menu #record { font-size: 20px; letter-spacing: 2px; color: #fff; margin: 4px 0 0; }
   #reloading { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 3px; font-size: 24px; }
 
   /* Touch controls */
@@ -74,6 +86,9 @@
   #tJump { right: 132px; bottom: 60px; width: 60px; height: 60px; font-size: 17px; background: var(--mint); }
   #tCrouch { right: 200px; bottom: 30px; width: 60px; height: 60px; font-size: 17px; background: var(--violet); color: #fff; }
   #tReload { right: 40px; bottom: 228px; width: 56px; height: 56px; font-size: 17px; background: #fff; }
+  #tBoard { left: 76px; top: 64px; width: 44px; height: 44px; font-size: 16px; background: var(--sun); }
+  #tCam { left: 132px; top: 64px; width: 44px; height: 44px; font-size: 13px; background: var(--mint); }
+  body.touch #board { top: 46%; transform: translate(-50%,-50%) scale(.8); }
   #tPause { left: 20px; top: 64px; width: 44px; height: 44px; font-size: 18px; background: rgba(255,255,255,.8); }
   body.touch #health { bottom: auto; top: 14px; } body.touch #ammo { bottom: auto; top: 8px; right: 16px; } body.touch #ammo .count { font-size: 40px; }
   #rotate { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; text-align: center; background: var(--ink); color: var(--sun); font-size: 32px; padding: 24px; }
@@ -91,15 +106,20 @@
       <option value="normal" selected>Normal</option>
       <option value="hard">Hard</option>
     </select>
+    <select id="view" aria-label="Camera view">
+      <option value="1p">1st person</option>
+      <option value="3p">3rd person</option>
+    </select>
   </div>
+  <p id="record" class="ink"></p>
   <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
   <div class="controls" id="ctlDesktop">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
-    <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>Esc</b> pause
+    <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
   </div>
   <div class="controls hidden" id="ctlTouch">
     <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
-    <b>FIRE</b> hold to shoot (drag it to aim while shooting) · <b>AIM</b> · <b>JUMP</b> · <b>DUCK</b> · <b>R</b> reload<br>
+    <b>FIRE</b> hold to shoot (drag it to aim while shooting) · <b>AIM</b> · <b>JUMP</b> · <b>DUCK</b> · <b>R</b> reload · <b>☰</b> scoreboard · <b>CAM</b> 1st/3rd person<br>
     Play in landscape.
   </div>
 </div>
@@ -115,6 +135,10 @@
   <div id="reloading" class="hidden ink">RELOADING…</div>
   <div id="banner"></div>
   <div id="damage"></div>
+  <div id="board" class="hidden">
+    <h2>SCOREBOARD <span id="boardRound"></span></h2>
+    <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>
+  </div>
   <div id="health"><div class="label ink">HEALTH</div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">SPLAT-7 · <span id="ammoMag">30</span></div></div>
 </div>
@@ -128,6 +152,8 @@
   <button class="tb" id="tCrouch">DUCK</button>
   <button class="tb" id="tReload">R</button>
   <button class="tb" id="tPause" aria-label="Pause">II</button>
+  <button class="tb" id="tBoard" aria-label="Scoreboard">☰</button>
+  <button class="tb" id="tCam" aria-label="Switch camera">CAM</button>
 </div>
 
 <script type="module" src="js/game.js"></script>

@@ -252,10 +252,10 @@ function sfx(type, vol = 1) {
 }
 
 // ---------- Rival character: "VOLT", an original street skater ----------
-function makeRival() {
+function makeRival(c = {}) {
   const g = new THREE.Group();
-  const jacket = toon(0xff2e93), pants = toon(0x2f2a44), shoe = toon(0xffe600), sole = toon(0xffffff);
-  const skin = toon(0x9a6a4a), hair = toon(0x20e3b2), phones = toon(0x14101e), visor = toon(0x28b4ff);
+  const jacket = toon(c.jacket ?? 0xff2e93), pants = toon(c.pants ?? 0x2f2a44), shoe = toon(c.shoe ?? 0xffe600), sole = toon(0xffffff);
+  const skin = toon(c.skin ?? 0x9a6a4a), hair = toon(c.hair ?? 0x20e3b2), phones = toon(0x14101e), visor = toon(c.visor ?? 0x28b4ff);
   const part = (geo, mat, x, y, z, tag, parent = g) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.userData.part = tag;
     outline(m, 0.025); parent.add(m); return m;
@@ -268,7 +268,7 @@ function makeRival() {
     part(new THREE.BoxGeometry(0.31, 0.05, 0.45), sole, 0, -0.08, 0, 'body', s);
   }
   part(new THREE.BoxGeometry(0.62, 0.6, 0.36), jacket, 0, 1.18, 0, 'body');            // jacket
-  part(new THREE.BoxGeometry(0.64, 0.1, 0.38), toon(0xffe600), 0, 1.06, 0, 'body');     // jacket stripe
+  part(new THREE.BoxGeometry(0.64, 0.1, 0.38), toon(c.stripe ?? 0xffe600), 0, 1.06, 0, 'body');     // jacket stripe
   part(new THREE.BoxGeometry(0.17, 0.58, 0.17), jacket, -0.4, 1.16, 0.1, 'body');
   part(new THREE.BoxGeometry(0.17, 0.58, 0.17), jacket, 0.4, 1.16, 0.1, 'body');
   part(new THREE.BoxGeometry(0.36, 0.36, 0.34), skin, 0, 1.68, 0, 'head');              // big head
@@ -338,6 +338,7 @@ function updateHud() {
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = 'ROUND ' + match.round;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
+  if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
 }
 
@@ -345,6 +346,18 @@ function updateHud() {
 const keys = {};
 const player = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: 100, ammo: MAG, reload: 0, cd: 0, ads: false, crouch: false, eye: EYE_STAND, vel: new THREE.Vector3(), mouseDown: false, recoil: 0 };
 const botMesh = makeRival();
+// The player's own character (seen in third person): a mint-and-violet look so it reads differently from VOLT.
+const playerMesh = makeRival({ jacket: 0x20e3b2, stripe: 0x7a5cff, hair: 0xffe600, shoe: 0xff2e93, skin: 0xe0a77e, visor: 0xff7a1a, pants: 0x3b2a6e });
+playerMesh.visible = false;
+scene.add(playerMesh);
+const playerGunTip = new THREE.Object3D(); playerGunTip.position.set(0.14, 1.3, 0.85); playerMesh.add(playerGunTip);
+let thirdPerson = false;
+try { thirdPerson = localStorage.getItem('dustline.view') === '3p'; } catch (e) { /* storage unavailable */ }
+function setView(tp) {
+  thirdPerson = tp;
+  try { localStorage.setItem('dustline.view', tp ? '3p' : '1p'); } catch (e) { /* storage unavailable */ }
+  const sel = document.getElementById('view'); if (sel) sel.value = tp ? '3p' : '1p';
+}
 scene.add(botMesh);
 const bot = { pos: botMesh.position, hp: 100, yaw: 0, target: null, seeTime: 0, cd: 0, burst: 0, strafe: 1, strafeT: 0, stuckT: 0, lastPos: new THREE.Vector3(), lastSeen: null, diff: DIFF.normal, dead: false };
 const match = { you: 0, bot: 0, round: 1, state: 'menu', timer: 0 };
@@ -366,8 +379,34 @@ function resetRound() {
   match.state = 'countdown'; match.timer = 3;
   updateHud();
 }
+// ---------- Scoreboard ----------
+const blank = () => ({ kills: 0, dmg: 0, shots: 0, hits: 0, heads: 0 });
+const stats = { you: blank(), bot: blank(), diff: 'normal' };
+const RECORD_KEY = 'dustline.record.v1';
+function loadRecord() { try { return JSON.parse(localStorage.getItem(RECORD_KEY)) || {}; } catch (e) { return {}; } }
+function saveResult(won) {
+  const r = loadRecord(), k = stats.diff;
+  r[k] = r[k] || { w: 0, l: 0 }; r[k][won ? 'w' : 'l']++;
+  try { localStorage.setItem(RECORD_KEY, JSON.stringify(r)); } catch (e) { /* storage unavailable */ }
+  showRecord();
+}
+function showRecord() {
+  const r = loadRecord(), names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+  const parts = Object.keys(names).filter((k) => r[k]).map((k) => `${names[k]} ${r[k].w}–${r[k].l}`);
+  $('record').textContent = parts.length ? 'Your record vs VOLT (W–L): ' + parts.join(' · ') : 'No matches played yet';
+}
+function renderBoard() {
+  const acc = (s) => (s.shots ? Math.round((s.hits / s.shots) * 100) : 0) + '%';
+  const row = (name, cls, wins, s) => `<tr class="${cls}"><td>${name}</td><td>${wins}</td><td>${s.kills}</td><td>${Math.round(s.dmg)}</td><td>${acc(s)}</td><td>${s.heads}</td></tr>`;
+  $('boardBody').innerHTML = row('YOU', 'you', match.you, stats.you) + row('VOLT', 'bot', match.bot, stats.bot);
+  $('boardRound').textContent = match.state === 'matchEnd' ? 'FINAL' : `ROUND ${match.round} · ${stats.diff.toUpperCase()}`;
+}
+function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
+
 function startMatch(diff) {
   bot.diff = DIFF[diff] || DIFF.normal;
+  stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
+  setBoard(false);
   match.you = 0; match.bot = 0; match.round = 1;
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
@@ -379,8 +418,9 @@ function endRound(playerWon) {
   if (playerWon) match.you++; else match.bot++;
   updateHud();
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
-    match.state = 'matchEnd'; match.timer = 5;
-    banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot} · back to menu in 5s`);
+    match.state = 'matchEnd'; match.timer = 8;
+    banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot}`);
+    saveResult(match.you > match.bot); setBoard(true);
   } else {
     match.state = 'roundEnd'; match.timer = 3;
     banner(playerWon ? 'ROUND WON' : 'ROUND LOST', `${match.you} – ${match.bot}`);
@@ -399,6 +439,8 @@ function lockPointer() {
 }
 function setPaused(on) { paused = on; hud.pause.classList.toggle('hidden', !on); if (on) { player.mouseDown = false; touch.mx = touch.my = 0; } }
 $('playBot').onclick = () => startMatch($('difficulty').value);
+$('view').value = thirdPerson ? '3p' : '1p';
+$('view').onchange = () => setView($('view').value === '3p');
 hud.pause.onclick = () => { setPaused(false); lockPointer(); };
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
@@ -408,10 +450,12 @@ function jump() { if (player.pos.y <= 0.001 && match.state === 'playing') player
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
+  if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
   if (e.code === 'KeyC') player.crouch = !player.crouch;
   if (e.code === 'Space') jump();
 });
-addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab' && match.state !== 'matchEnd') setBoard(false); });
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== renderer.domElement) return;
   const s = player.ads ? 0.0012 : 0.0022;
@@ -471,6 +515,8 @@ if (IS_TOUCH) {
   btn('tJump', () => jump());
   btn('tCrouch', () => { player.crouch = !player.crouch; $('tCrouch').classList.toggle('on', player.crouch); });
   btn('tReload', () => startReload());
+  btn('tCam', () => setView(!thirdPerson));
+  $('tBoard').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (match.state !== 'matchEnd') setBoard($('board').classList.contains('hidden')); });
   $('tPause').addEventListener('pointerdown', (e) => { e.stopPropagation(); setPaused(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && match.state !== 'menu') setPaused(true); });
 }
@@ -478,7 +524,7 @@ if (IS_TOUCH) {
 // ---------- Player ----------
 const tmpV = new THREE.Vector3();
 function playerShoot() {
-  player.ammo--; player.cd = FIRE_GAP;
+  player.ammo--; player.cd = FIRE_GAP; stats.you.shots++;
   sfx('shot');
   flash.intensity = 4; flashMesh.visible = true; setTimeout(() => { flash.intensity = 0; flashMesh.visible = false; }, 40);
   const moving = player.vel.length() > 0.5;
@@ -486,15 +532,23 @@ function playerShoot() {
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.z += (Math.random() - 0.5) * spread;
   dir.normalize();
-  ray.set(camera.position, dir); ray.far = 200;
+  // In third person the camera sits behind the player: start the ray level with the player so nothing behind them is hit.
+  const origin = camera.position.clone();
+  if (thirdPerson) {
+    const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z);
+    origin.addScaledVector(dir, Math.max(0, eye.sub(camera.position).dot(dir)));
+  }
+  ray.set(origin, dir); ray.far = 200;
   const hits = ray.intersectObjects([...solids, ...(bot.dead ? [] : botMesh.children)], false);
-  const muzzle = flash.getWorldPosition(tmpV).clone();
-  const end = hits.length ? hits[0].point : camera.position.clone().addScaledVector(dir, 200);
+  const muzzle = (thirdPerson ? playerGunTip : flash).getWorldPosition(tmpV).clone();
+  const end = hits.length ? hits[0].point : origin.clone().addScaledVector(dir, 200);
   tracer(muzzle, end);
   if (hits.length) {
     const h = hits[0];
     if (h.object.userData.part) {
       const head = h.object.userData.part === 'head';
+      const dmg = Math.min(Math.max(bot.hp, 0), head ? DMG_HEAD : DMG_BODY);
+      stats.you.hits++; stats.you.dmg += dmg; if (head) stats.you.heads++;
       bot.hp -= head ? DMG_HEAD : DMG_BODY;
       showHit(head); sfx(head ? 'head' : 'hit');
       impact(h.point, 0xff2e93);
@@ -508,7 +562,7 @@ function playerShoot() {
   if (player.ammo <= 0) startReload();
 }
 function killBot() {
-  bot.dead = true; bot.hp = 0;
+  bot.dead = true; bot.hp = 0; stats.you.kills++;
   botMesh.rotation.x = -Math.PI / 2; botMesh.position.y = 0.2;
   endRound(true);
 }
@@ -536,13 +590,30 @@ function updatePlayer(dt) {
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
   camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
+  viewGun.visible = !thirdPerson;
+  playerMesh.visible = thirdPerson;
+  if (thirdPerson) {
+    // Over-the-shoulder camera, pulled in if a wall is in the way.
+    const pivot = camera.position.clone();
+    const want = new THREE.Vector3(player.ads ? 0.55 : 0.75, 0.35, player.ads ? 1.5 : 3.0).applyQuaternion(camera.quaternion);
+    const dist = want.length(); want.normalize();
+    ray.set(pivot, want); ray.far = dist;
+    const hit = ray.intersectObjects(solids, false)[0];
+    camera.position.copy(pivot).addScaledVector(want, hit ? Math.max(0.3, hit.distance - 0.25) : dist);
+    playerMesh.position.set(player.pos.x, player.pos.y, player.pos.z);
+    playerMesh.rotation.set(player.hp <= 0 ? -Math.PI / 2 : 0, player.yaw + Math.PI, 0);
+    if (player.hp <= 0) playerMesh.position.y = 0.2;
+    playerMesh.scale.y = player.hp <= 0 ? 1 : player.eye / EYE_STAND;
+    const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 80 : 110)) * 0.5 : 0;
+    playerMesh.children[0].rotation.x = sw; playerMesh.children[1].rotation.x = -sw;
+  }
 
   // weapon sway / ADS
   const bob = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 90 : 130)) * 0.012 : 0;
   const target = (player.ads ? ADS : HIP).clone(); target.y += bob; target.z += player.cd > 0.05 ? 0.03 : 0;
   viewGun.position.lerp(target, Math.min(1, dt * 14));
-  camera.fov += ((player.ads ? 50 : 75) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
-  $('crosshair').style.opacity = player.ads ? 0 : 1;
+  camera.fov += ((player.ads ? (thirdPerson ? 58 : 50) : 75) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
+  $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
   player.cd -= dt;
   if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = MAG; player.reload = 0; } }
@@ -623,15 +694,18 @@ function botShoot(dist, aim) {
   if (player.crouch) chance *= 0.85;
   if (player.pos.y > 0.1) chance *= 0.6;
   const hit = Math.random() < chance;
+  stats.bot.shots++;
   const vol = Math.max(0.15, 1 - dist / 50);
   sfx('shot', vol);
   const end = aim.clone();
   if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.5));
   tracer(muzzle, end, 0x20e3b2);
   if (hit) {
-    player.hp -= BOT_DMG * (Math.random() < 0.12 ? 2.5 : 1);
+    const head = Math.random() < 0.12, dmg = BOT_DMG * (head ? 2.5 : 1);
+    stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
+    player.hp -= dmg;
     hurtFlash(); sfx('hurt');
-    if (player.hp <= 0) { player.hp = 0; endRound(false); }
+    if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
     updateHud();
   }
 }
@@ -652,7 +726,7 @@ function tick() {
       match.timer -= dt;
       if (match.timer <= 0) {
         match.state = 'menu'; banner('');
-        hud.hud.classList.add('hidden'); setPaused(false); hud.menu.classList.remove('hidden');
+        hud.hud.classList.add('hidden'); setPaused(false); setBoard(false); hud.menu.classList.remove('hidden');
         $('touch').classList.add('hidden'); document.body.classList.remove('ingame');
         document.exitPointerLock?.();
       }
@@ -670,8 +744,8 @@ function tick() {
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
-resetRound(); match.state = 'menu';
+resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard };
