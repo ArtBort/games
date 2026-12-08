@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DUSTLINE — 1v1 Arena</title>
-<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
+<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. A crowd in the stands cheers the action and an announcer, MC Decibel, introduces the fighters and calls each round. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
 <style>
@@ -72,6 +72,11 @@
   #board tbody tr + tr td { border-top: 2px solid rgba(255,255,255,.15); }
   #board .tip { margin-top: 6px; font-size: 14px; color: #aaa; letter-spacing: 1px; }
   #menu #record { font-size: 20px; letter-spacing: 2px; color: #fff; margin: 4px 0 0; }
+  #caption { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) rotate(-1deg); max-width: min(720px, 80vw); text-align: center;
+             background: var(--ink); border: 3px solid var(--sun); padding: 6px 14px; font-size: 24px; letter-spacing: 1px; box-shadow: 4px 4px 0 var(--pink); }
+  #caption b { font-weight: 400; color: var(--sun); margin-right: 8px; }
+  body.touch #caption { bottom: auto; top: 76px; font-size: 18px; }
+  #menu #voice { min-width: 0; font-size: 16px; padding: 6px 14px; min-height: 44px; background: var(--ink); color: var(--sun); border-color: var(--sun); box-shadow: 3px 3px 0 var(--pink); }
   #reloading { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 3px; font-size: 24px; }
 
   /* Touch controls */
@@ -112,6 +117,7 @@
     </select>
   </div>
   <p id="record" class="ink"></p>
+  <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
   <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
   <div class="controls" id="ctlDesktop">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
@@ -125,7 +131,7 @@
 </div>
 
 <div id="pause" class="hidden">PAUSED — TAP TO RESUME</div>
-<div id="rotate">TURN YOUR PHONE SIDEWAYS</div>
+<div id="rotate">TURN YOUR PHONE SIDEWAYS<br><small style="font-size:18px;color:#fff">or tap here to go fullscreen</small></div>
 
 <div id="hud" class="hidden">
   <div id="score"><div class="you">YOU <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> VOLT</div></div>
@@ -135,6 +141,7 @@
   <div id="reloading" class="hidden ink">RELOADING…</div>
   <div id="banner"></div>
   <div id="damage"></div>
+  <div id="caption" class="hidden"></div>
   <div id="board" class="hidden">
     <h2>SCOREBOARD <span id="boardRound"></span></h2>
     <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>

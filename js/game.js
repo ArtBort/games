@@ -232,6 +232,20 @@ function blocked(from, to) {
 
 // ---------- Audio (synthesized) ----------
 let actx = null;
+let crowdGain = null, crowdT = 0;
+function crowdSound() {
+  if (!actx || (crowdT += 1) % 6) return;
+  if (!crowdGain) { // looping filtered noise = crowd roar; its volume follows the hype
+    const len = 2 * actx.sampleRate, buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 850; bp.Q.value = 0.7;
+    crowdGain = actx.createGain(); crowdGain.gain.value = 0;
+    src.connect(bp).connect(crowdGain).connect(actx.destination); src.start();
+  }
+  const h = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.7);
+  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : 0.015 + h * h * 0.2, actx.currentTime, 0.3);
+}
 function sfx(type, vol = 1) {
   if (!actx) return;
   const t = actx.currentTime;
@@ -305,6 +319,121 @@ flash.position.set(0, 0.02, -0.95); viewGun.add(flash);
 const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), new THREE.MeshBasicMaterial({ color: 0xfff27a }));
 flashMesh.position.copy(flash.position); flashMesh.visible = false; viewGun.add(flashMesh);
 
+// ---------- Stands and crowd ----------
+// Tiered stands rise above the perimeter wall on every side. Fans are instanced so hundreds stay cheap.
+const crowd = { excite: 0.15, mint: 0, pink: 0, fans: [] }; // mint/pink: extra hype for each side's fans
+const MC_GAP = 4; // no fans in front of the announcer booth (east side, middle)
+{
+  const TIERS = 4, SPACING = IS_TOUCH ? 1.15 : 0.9;
+  const standMat = toon(0x2f2a44);
+  for (let side = 0; side < 4; side++) {
+    for (let t = 0; t < TIERS; t++) {
+      const dist = ARENA + 1.6 + t * 1.2, top = WALL_H + 0.2 + t * 0.9, len = (ARENA + 1 + t * 1.2) * 2;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(len, top, 1.2), standMat);
+      const ang = side * Math.PI / 2;
+      step.position.set(Math.sin(ang) * dist, top / 2, Math.cos(ang) * dist); step.rotation.y = ang;
+      outline(step, 0.05); scene.add(step);
+      for (let u = -len / 2 + 0.5; u < len / 2 - 0.5; u += SPACING) {
+        const along = u + (Math.random() - 0.5) * 0.2;
+        if (side === 1 && Math.abs(along) < MC_GAP) continue; // booth
+        if (Math.random() < 0.12) continue; // a few empty seats
+        const x = Math.sin(ang) * dist + Math.cos(ang) * along, z = Math.cos(ang) * dist - Math.sin(ang) * along;
+        crowd.fans.push({ x, y: top, z, face: ang + Math.PI, team: Math.random() < 0.5 ? 'mint' : 'pink', phase: Math.random() * 10, s: 0.85 + Math.random() * 0.3 });
+      }
+    }
+  }
+  const n = crowd.fans.length;
+  const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m; };
+  crowd.bodies = mk(new THREE.BoxGeometry(0.5, 0.75, 0.3), toon(0xffffff));
+  crowd.heads = mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), toon(0xffffff));
+  crowd.arms = mk(new THREE.BoxGeometry(0.62, 0.12, 0.12), toon(0xffffff));
+  const c = new THREE.Color(), skins = [0x9a6a4a, 0xe0a77e, 0x6b4630, 0xf0c8a0];
+  crowd.fans.forEach((f, i) => {
+    c.set(f.team === 'mint' ? pick([0x20e3b2, 0x1fc79c, 0x7affd9, 0xffe600]) : pick([0xff2e93, 0xe0207a, 0xff7ac0, 0x7a5cff]));
+    crowd.bodies.setColorAt(i, c); crowd.arms.setColorAt(i, c);
+    crowd.heads.setColorAt(i, c.set(pick(skins)));
+  });
+}
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function updateCrowd(dt) {
+  crowd.excite = Math.max(0.12, crowd.excite - dt * 0.18);
+  crowd.mint = Math.max(0, crowd.mint - dt * 0.35); crowd.pink = Math.max(0, crowd.pink - dt * 0.35);
+  const now = performance.now() / 1000;
+  crowd.fans.forEach((f, i) => {
+    const hype = Math.min(1, crowd.excite + (f.team === 'mint' ? crowd.mint : crowd.pink));
+    const bounce = Math.abs(Math.sin(now * (3 + hype * 6) + f.phase)) * hype * 0.45;
+    _q.setFromAxisAngle(_up, f.face + Math.sin(now * 0.7 + f.phase) * 0.15);
+    _s.set(f.s, f.s, f.s);
+    _p.set(f.x, f.y + 0.4 * f.s + bounce, f.z); crowd.bodies.setMatrixAt(i, _m.compose(_p, _q, _s));
+    _p.y += 0.53 * f.s; crowd.heads.setMatrixAt(i, _m.compose(_p, _q, _s));
+    // arms: at chest when calm, thrown overhead when hyped
+    _p.y += hype > 0.45 ? 0.3 * f.s : -0.4 * f.s; crowd.arms.setMatrixAt(i, _m.compose(_p, _q, _s));
+  });
+  crowd.bodies.instanceMatrix.needsUpdate = crowd.heads.instanceMatrix.needsUpdate = crowd.arms.instanceMatrix.needsUpdate = true;
+  crowdSound();
+}
+// team: 'mint' (player's fans), 'pink' (VOLT's fans) or null for everyone
+function hype(amount, team = null) {
+  if (team) crowd[team] = Math.min(1, crowd[team] + amount); else crowd.excite = Math.min(1, crowd.excite + amount);
+}
+
+// ---------- Announcer: MC DECIBEL, on a booth at the east side ----------
+const mc = makeRival({ jacket: 0xffe600, stripe: 0x14101e, hair: 0x14101e, shoe: 0xffffff, skin: 0x6b4630, visor: 0xff2e93, pants: 0x14101e });
+{
+  const bx = ARENA + 3.2, bh = WALL_H + 1.4;
+  const booth = new THREE.Mesh(new THREE.BoxGeometry(3, bh, 4), toon(0xff2e93));
+  booth.position.set(bx, bh / 2, 0); outline(booth, 0.06); scene.add(booth);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 3.2), toon(0x14101e));
+  front.position.set(bx - 1.4, bh + 0.45, 0); outline(front, 0.03); scene.add(front);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = '#14101e'; g.fillRect(0, 0, w, h);
+    g.font = '900 84px "Bangers", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = '#ff2e93'; g.strokeText('MC DECIBEL', w / 2, h / 2 + 4); g.fillStyle = '#ffe600'; g.fillText('MC DECIBEL', w / 2, h / 2 + 4);
+  }) }));
+  sign.position.set(bx - 1.52, bh + 0.45, 0); sign.rotation.y = -Math.PI / 2; scene.add(sign);
+  mc.position.set(bx, bh, 0); mc.scale.setScalar(1.25);
+  mc.children[mc.children.length - 1].visible = false; // no blaster for the MC
+  // top hat and microphone
+  const hatMat = toon(0x14101e);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 16), hatMat); brim.position.set(0, 1.97, 0); mc.add(brim);
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.38, 16), toon(0xff2e93)); hat.position.set(0, 2.17, 0); outline(hat, 0.02); mc.add(hat);
+  mc.children.forEach((ch) => { if (ch.geometry?.type === 'ConeGeometry') ch.visible = false; }); // no spikes under the hat
+  const micArm = mc.children[5]; // right arm
+  const mic = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), toon(0xdddddd)); mic.position.set(0, 0.32, 0.05); micArm.add(mic);
+  micArm.rotation.x = -2.2; micArm.position.y = 1.35;
+  mc.children.forEach((ch) => { ch.userData.part = null; });
+  scene.add(mc);
+}
+const caster = { talk: 0, voice: true };
+try { caster.voice = localStorage.getItem('dustline.voice') !== 'off'; } catch (e) { /* storage unavailable */ }
+let captionTimer = null;
+function say(text, { urgent = false } = {}) {
+  const el = document.getElementById('caption');
+  el.innerHTML = '<b>MC DECIBEL</b> ' + text.replace(/[<>&]/g, '');
+  el.classList.remove('hidden');
+  clearTimeout(captionTimer); captionTimer = setTimeout(() => el.classList.add('hidden'), 1800 + text.length * 55);
+  caster.talk = 1.2 + text.length * 0.05;
+  if (!caster.voice || !window.speechSynthesis) return;
+  try {
+    if (urgent) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.pitch = 0.55; u.rate = 1.0; u.volume = 1;
+    const v = speechSynthesis.getVoices().find((x) => /en[-_]/i.test(x.lang) && /male|daniel|david|fred|google uk english male/i.test(x.name)) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) { /* speech unavailable */ }
+}
+const oneOf = (a) => a[(Math.random() * a.length) | 0];
+function updateMC(dt) {
+  caster.talk = Math.max(0, caster.talk - dt);
+  const t = performance.now() / 1000;
+  const target = match.state === 'menu' ? 0 : Math.atan2(player.pos.x - mc.position.x, player.pos.z - mc.position.z);
+  mc.rotation.y += (Math.atan2(Math.sin(target - mc.rotation.y), Math.cos(target - mc.rotation.y))) * Math.min(1, dt * 3);
+  const talking = caster.talk > 0;
+  mc.position.y = WALL_H + 1.4 + (talking ? Math.abs(Math.sin(t * 9)) * 0.08 : 0);
+  mc.children[4].rotation.x = talking ? -1.2 - Math.sin(t * 6) * 0.9 : 0; // free arm gestures
+}
+
 // ---------- Effects ----------
 const fx = [];
 function tracer(a, b, color = 0xff5ac8) {
@@ -376,7 +505,20 @@ function resetRound() {
   bot.hp = 100; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
-  match.state = 'countdown'; match.timer = 3;
+  match.state = 'countdown'; match.lowYou = match.lowBot = false;
+  const n = match.round;
+  if (n === 1) {
+    match.timer = 10.5;
+    match.intro = [
+      { t: 10.4, b: 'FIGHT NIGHT', sub: 'LIVE FROM DUSTLINE', say: 'Ladies and gentlemen! Welcome... to DUSTLINE fight night!', hype: 0.5 },
+      { t: 7.9, b: 'YOU', sub: 'THE CHALLENGER · MINT CORNER', say: 'In the mint corner... the challenger... YOUUU!', team: 'mint' },
+      { t: 5.6, b: 'VOLT', sub: 'THE SPARK OF THE STREETS · PINK CORNER', say: 'And in the pink corner... the spark of the streets... VOLT!', team: 'pink' },
+      { t: 3, say: 'Round one!' },
+    ];
+  } else {
+    match.timer = 4;
+    match.intro = [{ t: 3.9, say: n >= 3 ? 'Final round! Everything on the line!' : `Round ${n}!`, hype: 0.4 }];
+  }
   updateHud();
 }
 // ---------- Scoreboard ----------
@@ -404,6 +546,7 @@ function renderBoard() {
 function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
 
 function startMatch(diff) {
+  lockPointer(); // first, while the tap still counts as a user gesture
   bot.diff = DIFF[diff] || DIFF.normal;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
@@ -412,7 +555,7 @@ function startMatch(diff) {
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
   if (!actx) { try { actx = new AudioContext(); } catch (e) { /* no audio */ } }
-  resetRound(); lockPointer();
+  resetRound();
 }
 function endRound(playerWon) {
   if (playerWon) match.you++; else match.bot++;
@@ -421,27 +564,49 @@ function endRound(playerWon) {
     match.state = 'matchEnd'; match.timer = 8;
     banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot}`);
     saveResult(match.you > match.bot); setBoard(true);
+    hype(1); hype(1, match.you > match.bot ? 'mint' : 'pink');
+    say(match.you > match.bot
+      ? `It's all over! ${match.you} rounds to ${match.bot}! Your winner... and NEW champion of DUSTLINE... YOUUU!`
+      : `It's all over! ${match.bot} rounds to ${match.you}! Your winner... and STILL champion... VOLT!`, { urgent: true });
   } else {
     match.state = 'roundEnd'; match.timer = 3;
     banner(playerWon ? 'ROUND WON' : 'ROUND LOST', `${match.you} – ${match.bot}`);
+    hype(0.7); hype(1, playerWon ? 'mint' : 'pink');
+    say(playerWon ? oneOf(['VOLT is DOWN! Round goes to the challenger!', 'Lights out for VOLT! That round belongs to YOU!'])
+                  : oneOf(['The challenger drops! VOLT takes the round!', 'Down goes the challenger! Round to VOLT!']), { urgent: true });
   }
 }
 
 // ---------- Input ----------
 let paused = false;
+// Phones: fullscreen first (browsers only allow an orientation lock while fullscreen), then lock sideways.
+function goFullscreenLandscape() {
+  const el = document.documentElement;
+  const lockSideways = () => { try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* unsupported */ } };
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) { lockSideways(); return; }
+    const req = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen?.();
+    Promise.resolve(req).then(lockSideways).catch(() => {});
+  } catch (e) { /* fullscreen refused: the "turn your phone" screen covers portrait */ }
+}
+if (IS_TOUCH) {
+  // Leaving fullscreen mid-match (back gesture) pauses; tapping resume goes fullscreen again.
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && match.state !== 'menu' && match.state !== 'matchEnd') setPaused(true); });
+}
 function lockPointer() {
-  if (IS_TOUCH) { // phones: go fullscreen and landscape where the browser allows it
-    const el = document.documentElement;
-    Promise.resolve(el.requestFullscreen?.({ navigationUI: 'hide' })).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
-    return;
-  }
+  if (IS_TOUCH) { goFullscreenLandscape(); return; }
   try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => {}); } catch (e) { /* refused */ }
 }
 function setPaused(on) { paused = on; hud.pause.classList.toggle('hidden', !on); if (on) { player.mouseDown = false; touch.mx = touch.my = 0; } }
 $('playBot').onclick = () => startMatch($('difficulty').value);
 $('view').value = thirdPerson ? '3p' : '1p';
 $('view').onchange = () => setView($('view').value === '3p');
+const voiceBtn = $('voice');
+const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
+showVoice();
+voiceBtn.onclick = () => { caster.voice = !caster.voice; try { localStorage.setItem('dustline.voice', caster.voice ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } if (!caster.voice) speechSynthesis?.cancel(); showVoice(); };
 hud.pause.onclick = () => { setPaused(false); lockPointer(); };
+$('rotate').onclick = () => goFullscreenLandscape();
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (!locked && match.state !== 'menu' && !IS_TOUCH) setPaused(true);
@@ -551,6 +716,9 @@ function playerShoot() {
       stats.you.hits++; stats.you.dmg += dmg; if (head) stats.you.heads++;
       bot.hp -= head ? DMG_HEAD : DMG_BODY;
       showHit(head); sfx(head ? 'head' : 'hit');
+      hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
+      if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['HEADSHOT!', 'Right between the eyes!', 'Ohhh, he felt that one!']));
+      if (bot.hp > 0 && bot.hp <= 30 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('VOLT is hanging by a thread!'); }
       impact(h.point, 0xff2e93);
       bot.lastSeen = player.pos.clone(); bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6); // getting shot alerts the bot
       if (bot.hp <= 0) killBot();
@@ -705,6 +873,8 @@ function botShoot(dist, aim) {
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg;
     hurtFlash(); sfx('hurt');
+    hype(head ? 0.5 : 0.12, 'pink');
+    if (player.hp > 0 && player.hp <= 30 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('The challenger is in serious trouble!'); }
     if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
     updateHud();
   }
@@ -717,15 +887,22 @@ function tick() {
   if (paused) { /* frozen */ } else if (match.state !== 'menu') {
     if (match.state === 'countdown') {
       match.timer -= dt;
-      banner(match.timer > 0 ? String(Math.ceil(match.timer)) : '', `ROUND ${match.round}`);
-      if (match.timer <= 0) { match.state = 'playing'; banner(''); }
+      while (match.intro?.length && match.timer <= match.intro[0].t) {
+        const e = match.intro.shift();
+        if (e.say) say(e.say, { urgent: true });
+        if (e.b) banner(e.b, e.sub);
+        if (e.hype) hype(e.hype);
+        if (e.team) hype(0.9, e.team);
+      }
+      if (match.timer <= 3) banner(match.timer > 0 ? String(Math.ceil(match.timer)) : '', `ROUND ${match.round}`);
+      if (match.timer <= 0) { match.state = 'playing'; banner(''); say('FIGHT!'); hype(0.6); }
     } else if (match.state === 'roundEnd') {
       match.timer -= dt;
       if (match.timer <= 0) { match.round++; banner(''); resetRound(); }
     } else if (match.state === 'matchEnd') {
       match.timer -= dt;
       if (match.timer <= 0) {
-        match.state = 'menu'; banner('');
+        match.state = 'menu'; banner(''); try { speechSynthesis?.cancel(); } catch (e) { /* no speech */ }
         hud.hud.classList.add('hidden'); setPaused(false); setBoard(false); hud.menu.classList.remove('hidden');
         $('touch').classList.add('hidden'); document.body.classList.remove('ingame');
         document.exitPointerLock?.();
@@ -741,6 +918,7 @@ function tick() {
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
+  if (!paused) { updateCrowd(dt); updateMC(dt); }
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
