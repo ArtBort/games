@@ -448,8 +448,8 @@ function sfx(type, vol = 1) {
     src.connect(f).connect(g).connect(actx.destination); src.start(t);
   } else {
     const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type === 'hit' ? 'square' : 'sine';
-    o.frequency.value = type === 'hit' ? 900 : type === 'head' ? 1400 : 220;
+    o.type = type === 'hit' || type === 'magout' || type === 'magin' || type === 'rack' ? 'square' : 'sine';
+    o.frequency.value = { hit: 900, head: 1400, magout: 420, magin: 760, rack: 1500 }[type] ?? 220;
     g.gain.setValueAtTime(0.08 * vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.1);
   }
@@ -528,7 +528,8 @@ const viewGun = new THREE.Group();
   add(tube(0.035, 0.1), tip, 0, 0.012, -0.8);                          // muzzle brake
   add(new THREE.TorusGeometry(0.03, 0.008, 6, 14), trim, 0, 0.012, -0.72); // barrel ring
   add(rb(0.07, 0.095, 0.24, 0.03), trim, 0, -0.02, 0.15);              // stock
-  add(new THREE.CapsuleGeometry(0.03, 0.11, 4, 10), tip, 0, -0.12, -0.12).rotation.x = 0.25; // curved mag
+  const mag = add(new THREE.CapsuleGeometry(0.03, 0.11, 4, 10), tip, 0, -0.12, -0.12); mag.rotation.x = 0.25; // curved mag
+  viewGun.userData.mag = mag; mag.userData.home = mag.position.clone();
   add(new THREE.CapsuleGeometry(0.024, 0.07, 4, 10), grip, 0, -0.085, 0.02).rotation.x = -0.3; // grip
   add(tube(0.025, 0.13), grip, 0, 0.09, -0.18);                        // scope
   add(new THREE.TorusGeometry(0.035, 0.008, 6, 14), tip, 0, 0.09, -0.245); // scope ring
@@ -918,7 +919,26 @@ addEventListener('mouseup', (e) => { if (IS_TOUCH) return; if (e.button === 0) p
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
-function startReload() { if (player.reload <= 0 && player.ammo < MAG && match.state === 'playing') player.reload = RELOAD_TIME; }
+// Reload timeline (0..1): tilt the gun in, drop the old mag, bring a new one up, slap it home, rack, tilt back.
+function reloadCurve() {
+  if (!(player.reload > 0)) return { tilt: 0, drop: 0, jolt: 0, r: -1 };
+  const r = 1 - player.reload / RELOAD_TIME, ss = (x) => x * x * (3 - 2 * x);
+  const tilt = ss(r < 0.15 ? r / 0.15 : r > 0.85 ? (1 - r) / 0.15 : 1);
+  const drop = r < 0.2 ? 0 : r < 0.42 ? ss((r - 0.2) / 0.22) : r < 0.5 ? 1 : r < 0.72 ? 1 - ss((r - 0.5) / 0.22) : 0;
+  const jolt = r > 0.72 && r < 0.8 ? Math.sin((r - 0.72) / 0.08 * Math.PI) : r > 0.86 && r < 0.92 ? -0.6 * Math.sin((r - 0.86) / 0.06 * Math.PI) : 0;
+  return { tilt, drop, jolt, r };
+}
+function applyReloadPose() {
+  const { tilt, drop, jolt, r } = reloadCurve(), mag = viewGun.userData.mag;
+  viewGun.rotation.set(0.18 * tilt + 0.12 * jolt, 0.08 * tilt, 0.75 * tilt);
+  viewGun.position.y -= 0.03 * tilt; viewGun.position.y += 0.015 * jolt;
+  mag.position.y = mag.userData.home.y - 0.4 * drop; mag.position.z = mag.userData.home.z + 0.1 * drop;
+  mag.visible = drop < 0.97;
+  // sounds at each step
+  const steps = [[0.2, 'magout'], [0.72, 'magin'], [0.86, 'rack']];
+  while (r >= 0 && player.reloadStep < steps.length && r >= steps[player.reloadStep][0]) sfx(steps[player.reloadStep++][1], 1.2);
+}
+function startReload() { if (player.reload <= 0 && player.ammo < MAG && match.state === 'playing') { player.reload = RELOAD_TIME; player.reloadStep = 0; } }
 
 // ---------- Touch controls (phones / tablets) ----------
 const touch = { mx: 0, my: 0, stickId: null, sx: 0, sy: 0, look: new Map() };
@@ -1083,6 +1103,11 @@ function updatePlayer(dt) {
     playerMesh.scale.y = player.eye / EYE_STAND;
     const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 80 : 110)) * 0.5 : 0;
     playerMesh.children[0].rotation.x = sw; playerMesh.children[1].rotation.x = -sw;
+    if (player.hp > 0) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
+      const r = reloadCurve();
+      playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
+      playerMesh.children[playerMesh.children.length - 2].rotation.z = 0.5 * r.tilt; // the blaster (last child is the aim helper)
+    }
   }
   if (player.hp <= 0) {
     if (!player.death) { player.death = startDeath(playerMesh, player.yaw + Math.PI); player.death.x = player.pos.x; player.death.z = player.pos.z; }
@@ -1098,6 +1123,7 @@ function updatePlayer(dt) {
   const bob = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 90 : 130)) * 0.012 : 0;
   const target = (player.ads ? ADS : HIP).clone(); target.y += bob; target.z += player.cd > 0.05 ? 0.03 : 0;
   viewGun.position.lerp(target, Math.min(1, dt * 14));
+  applyReloadPose();
   camera.fov += ((player.ads ? (thirdPerson ? 58 : 50) : 75) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
   $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
