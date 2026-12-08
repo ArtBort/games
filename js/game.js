@@ -278,6 +278,93 @@ for (let u = -ARENA; u <= ARENA; u += 8.8) for (const [px, pz] of [[u, -ARENA - 
 
 const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
 
+// ---------- Urban street: shopfronts, doors, windows, signs on the inner faces of the perimeter ----------
+{
+  const ink = toon(0x14101e), white = toon(0xf2f2f2), grey = toon(0xb8b8c8);
+  const glassDark = new THREE.MeshBasicMaterial({ color: 0x2a3c8e }), glassLit = new THREE.MeshBasicMaterial({ color: 0xffe98a });
+  const rb = (w, h, d, r = 0.04) => new RoundedBoxGeometry(w, h, d, 2, r);
+  const put = (parent, geo, mat, x, y, z, line = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; if (line) outline(m, line); parent.add(m); return m; };
+  function door(g, x) {
+    const col = toon(pick([0xff2e93, 0x20e3b2, 0x7a5cff, 0xff7a1a]));
+    put(g, rb(1.45, 2.55, 0.16), ink, x, 1.27, 0.08, 0.02);                  // frame
+    put(g, rb(1.15, 2.3, 0.1, 0.03), col, x, 1.2, 0.16);                    // panel
+    put(g, new THREE.PlaneGeometry(0.55, 0.45), glassDark, x, 1.85, 0.215); // door window
+    put(g, new THREE.SphereGeometry(0.05, 10, 8), toon(0xffe600), x + 0.42, 1.15, 0.24); // knob
+    put(g, rb(1.7, 0.14, 0.55, 0.03), grey, x, 0.07, 0.3, 0.015);          // step
+    put(g, new THREE.CylinderGeometry(0.22, 0.22, 0.1, 16, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI), ink, x, 2.75, 0.12); // lamp hood
+    put(g, new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff3a0 }), x, 2.66, 0.14); // bulb
+  }
+  function windowUnit(g, x, y, w, h, opts = {}) {
+    put(g, rb(w + 0.22, h + 0.22, 0.14), white, x, y, 0.07, 0.02);
+    put(g, new THREE.PlaneGeometry(w, h), Math.random() < 0.4 ? glassLit : glassDark, x, y, 0.145);
+    put(g, new THREE.BoxGeometry(0.05, h, 0.04), white, x, y, 0.16);           // mullions
+    put(g, new THREE.BoxGeometry(w, 0.05, 0.04), white, x, y + h * 0.1, 0.16);
+    put(g, rb(w + 0.45, 0.09, 0.26, 0.02), white, x, y - h / 2 - 0.14, 0.13, 0.012); // sill
+    if (opts.shutters) for (const sx of [-1, 1]) put(g, rb(w * 0.45, h + 0.1, 0.06, 0.02), toon(opts.shutters), x + sx * (w / 2 + w * 0.25 + 0.12), y, 0.1, 0.012);
+    if (opts.ac) { const ac = put(g, rb(0.8, 0.5, 0.45, 0.06), grey, x + w * 0.2, y - h / 2 - 0.55, 0.22, 0.015); put(ac, new THREE.CircleGeometry(0.17, 16), ink, 0.12, 0, 0.226); }
+    if (opts.plant) for (let i = 0; i < 3; i++) put(g, new THREE.SphereGeometry(0.13, 10, 8), toon(0x3dbb5a), x - w / 3 + i * (w / 3), y - h / 2 - 0.02, 0.22, 0.01);
+  }
+  function awning(g, x, w, color) {
+    const t = canvasTex(256, 32, (c, cw, ch) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#ffffff' : color; c.fillRect(i * cw / 8, 0, cw / 8, ch); } });
+    const a = put(g, new THREE.CylinderGeometry(0.55, 0.55, w, 20, 1, true, 0, Math.PI / 2).rotateZ(Math.PI / 2), new THREE.MeshToonMaterial({ map: t, gradientMap: steps, side: THREE.DoubleSide }), x, 2.75, 0.0);
+    a.rotation.x = Math.PI; a.position.z = 0.02;
+  }
+  function sign(g, x, y, text, color) {
+    put(g, rb(2.4, 0.62, 0.16, 0.06), ink, x, y, 0.08, 0.02);
+    put(g, new THREE.PlaneGeometry(2.2, 0.5), new THREE.MeshBasicMaterial({ transparent: true, map: canvasTex(512, 116, (c, w, h) => {
+      c.font = '900 92px "Bangers", Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.shadowColor = color; c.shadowBlur = 18; c.fillStyle = color; c.fillText(text, w / 2, h / 2 + 4); c.shadowBlur = 0; c.fillStyle = '#fff'; c.globalAlpha = 0.5; c.fillText(text, w / 2, h / 2 + 4);
+    }) }), x, y, 0.17);
+  }
+  const NAMES = ['NOODLES', 'RECORDS', 'ARCADE', 'DELI 24/7', 'TATTOO', 'LAUNDRY', 'PIZZA', 'SNEAKERS', 'BARBER', 'KARAOKE'];
+  const NEON = ['#ff2e93', '#20e3b2', '#ffe600', '#28b4ff', '#ff7a1a'];
+  let ni = 0;
+  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const wall = new THREE.Group();
+    wall.position.set(-nx * ARENA, 0, -nz * ARENA); wall.rotation.y = Math.atan2(nx, nz);
+    scene.add(wall);
+    for (const u of [-17.6, -8.8, 0, 8.8, 17.6]) {
+      if (nx === -1 && u === 0) continue; // announcer booth
+      const kind = pick(['shop', 'door', 'windows']);
+      if (kind === 'shop') {
+        windowUnit(wall, u - 1.2, 1.35, 3.4, 1.6);
+        door(wall, u + 2.3);
+        awning(wall, u - 1.2, 3.9, pick(NEON));
+        sign(wall, u - 1.2, 3.65, NAMES[ni++ % NAMES.length], pick(NEON));
+      } else if (kind === 'door') {
+        door(wall, u);
+        windowUnit(wall, u - 2.5, 1.7, 1.2, 1.3, { shutters: pick([0x7a5cff, 0x20e3b2, 0xff7a1a]), plant: true });
+        windowUnit(wall, u + 2.5, 1.7, 1.2, 1.3, { shutters: pick([0x7a5cff, 0x20e3b2, 0xff7a1a]) });
+      } else {
+        windowUnit(wall, u - 1.8, 2.6, 1.3, 1.1, { ac: true });
+        windowUnit(wall, u + 1.8, 2.6, 1.3, 1.1, { plant: true });
+        put(wall, rb(2.6, 0.9, 0.08, 0.04), toon(pick([0xffe600, 0xff2e93, 0x20e3b2])), u, 0.9, 0.06, 0.012); // pasted poster
+      }
+      put(wall, new THREE.CylinderGeometry(0.06, 0.06, WALL_H, 8), grey, u + 3.7, WALL_H / 2, 0.12); // drainpipe
+    }
+  }
+  // Street lamps (decorative) and ground paint
+  for (const [lx, lz, ly] of [[-ARENA + 0.5, -13.2, Math.PI / 2], [ARENA - 0.5, 13.2, -Math.PI / 2], [-13.2, ARENA - 0.5, Math.PI], [13.2, -ARENA + 0.5, 0]]) {
+    const lamp = new THREE.Group(); lamp.position.set(lx, 0, lz); lamp.rotation.y = ly; scene.add(lamp);
+    put(lamp, new THREE.CylinderGeometry(0.09, 0.14, 5.4, 10), ink, 0, 2.7, 0, 0.02);
+    put(lamp, new THREE.TorusGeometry(0.6, 0.06, 8, 16, Math.PI / 2), ink, 0.0, 5.4, 0.6).rotation.y = Math.PI / 2;
+    put(lamp, new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshBasicMaterial({ color: 0xfff3a0 }), 0, 5.35, 1.2);
+  }
+  const paint = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  for (const sgn of [1, -1]) {
+    for (let i = 0; i < 6; i++) { const st = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 3), paint); st.rotation.x = -Math.PI / 2; st.position.set(sgn * (-2.25 + i * 0.9), 0.01, sgn * 16.6); scene.add(st); } // crosswalk
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), toon(0x5a5470)); hole.rotation.x = -Math.PI / 2; hole.position.set(sgn * 7, 0.01, sgn * 2); hole.receiveShadow = true; scene.add(hole); // manhole
+  }
+}
+// Fire hydrants (block movement and bullets)
+for (const sgn of [1, -1]) {
+  const h = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.7, 14), toon(0xff2e93)); body.position.y = 0.35; outline(body, 0.02); h.add(body);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff2e93)); top.position.y = 0.7; h.add(top);
+  for (const sx of [-1, 1]) { const n = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8).rotateZ(Math.PI / 2), toon(0xffe600)); n.position.set(sx * 0.2, 0.5, 0); h.add(n); }
+  addProp(h, sgn * 18, sgn * -6, 0.25, 0.8);
+}
+
 // City skyline backdrop
 for (let i = 0; i < 60; i++) {
   const a = (i / 60) * Math.PI * 2 + Math.random() * 0.05, r = 45 + Math.random() * 30;
@@ -346,7 +433,8 @@ function crowdSound() {
     src.connect(bp).connect(crowdGain).connect(actx.destination); src.start();
   }
   const h = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.7);
-  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : 0.015 + h * h * 0.2, actx.currentTime, 0.3);
+  const duck = caster.playing ? 0.35 : 1;
+  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : (0.015 + h * h * 0.2) * duck, actx.currentTime, 0.3);
 }
 function sfx(type, vol = 1) {
   if (!actx) return;
@@ -542,23 +630,29 @@ const mc = makeRival({ jacket: 0xffe600, stripe: 0x14101e, hair: 0x14101e, shoe:
 }
 const caster = { talk: 0, voice: true };
 try { caster.voice = localStorage.getItem('dustline.voice') !== 'off'; } catch (e) { /* storage unavailable */ }
-let captionTimer = null;
-function say(text, { urgent = false } = {}) {
-  const el = document.getElementById('caption');
-  el.innerHTML = '<b>MC DECIBEL</b> ' + text.replace(/[<>&]/g, '');
-  el.classList.remove('hidden');
-  clearTimeout(captionTimer); captionTimer = setTimeout(() => el.classList.add('hidden'), 1800 + text.length * 55);
-  caster.talk = 1.2 + text.length * 0.05;
-  if (!caster.voice || !window.speechSynthesis) return;
-  try {
-    if (urgent) speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.pitch = 0.55; u.rate = 1.0; u.volume = 1;
-    const v = speechSynthesis.getVoices().find((x) => /en[-_]/i.test(x.lang) && /male|daniel|david|fred|google uk english male/i.test(x.name)) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
-    if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  } catch (e) { /* speech unavailable */ }
+// Pre-generated voice clips (audio/mc/*.mp3) played through Web Audio, so they work everywhere sound does.
+const MC_CLIPS = ['intro', 'mint', 'pink', 'round1', 'round2', 'final', 'fight', 'head1', 'head2', 'head3', 'voltlow', 'youlow',
+  'won1', 'won2', 'lost1', 'lost2', 'matchwon', 'matchlost'];
+const clipBuf = {}; let clipSrc = null, mcBus = null;
+function loadVoice() {
+  if (!actx || mcBus) return;
+  mcBus = actx.createGain(); mcBus.gain.value = 1.0; mcBus.connect(actx.destination);
+  for (const id of MC_CLIPS) {
+    fetch(`audio/mc/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
+  }
 }
+function say(id, { urgent = false } = {}) {
+  const buf = clipBuf[id];
+  caster.talk = buf ? buf.duration : 1.5;
+  if (!caster.voice || !actx || !buf) return;
+  if (clipSrc && urgent) { try { clipSrc.stop(); } catch (e) { /* already stopped */ } }
+  else if (clipSrc && caster.playing) return; // don't talk over himself
+  const src = actx.createBufferSource(); src.buffer = buf; src.connect(mcBus); src.start();
+  caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
+  clipSrc = src;
+  if (crowdGain) crowdGain.gain.setTargetAtTime(0.01, actx.currentTime, 0.1); // duck the crowd under the MC
+}
+function stopVoice() { try { clipSrc?.stop(); } catch (e) { /* not playing */ } caster.playing = false; }
 const oneOf = (a) => a[(Math.random() * a.length) | 0];
 function updateMC(dt) {
   caster.talk = Math.max(0, caster.talk - dt);
@@ -581,9 +675,31 @@ function impact(p, color = 0x333333) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 5), new THREE.MeshBasicMaterial({ color, transparent: true }));
   m.position.copy(p); scene.add(m); fx.push({ obj: m, life: 0.5, max: 0.5 });
 }
+// Blood: a spray of droplets, splats left on the ground, and a pool that spreads under a body.
+const BLOOD = 0xb0001e, decals = [];
+const decalMat = new THREE.MeshBasicMaterial({ color: 0x7a0014, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+function groundSplat(x, z, r) {
+  const d = new THREE.Mesh(new THREE.CircleGeometry(r, 12), decalMat);
+  d.rotation.x = -Math.PI / 2; d.position.set(x, 0.012 + decals.length * 0.0002, z); d.scale.set(1, 0.6 + Math.random() * 0.8, 1); d.rotation.z = Math.random() * 6;
+  scene.add(d); decals.push(d);
+  if (decals.length > 120) { const old = decals.shift(); scene.remove(old); old.geometry.dispose(); }
+  return d;
+}
+function bloodSpray(point, dir, amount = 10) {
+  for (let i = 0; i < amount; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.03 + Math.random() * 0.04, 5, 4), new THREE.MeshBasicMaterial({ color: BLOOD, transparent: true }));
+    m.position.copy(point);
+    const vel = dir.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, 1 + Math.random() * 2, (Math.random() - 0.5) * 2.5));
+    scene.add(m); fx.push({ obj: m, life: 0.7, max: 0.7, vel });
+  }
+  for (let i = 0; i < 2; i++) groundSplat(point.x + dir.x * (0.4 + Math.random()) + (Math.random() - 0.5) * 0.5, point.z + dir.z * (0.4 + Math.random()) + (Math.random() - 0.5) * 0.5, 0.08 + Math.random() * 0.16);
+}
+function clearBlood() { for (const d of decals) { scene.remove(d); d.geometry.dispose(); } decals.length = 0; }
 function updateFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt; f.obj.material.opacity = Math.max(0, f.life / f.max);
+    if (f.vel) { f.obj.position.addScaledVector(f.vel, dt); f.vel.y -= 12 * dt; if (f.obj.position.y < 0.03) { f.obj.position.y = 0.03; f.vel.set(0, 0, 0); } }
+    if (f.grow) { f.obj.scale.setScalar(Math.min(f.grow, f.obj.scale.x + dt * 0.5)); f.life = f.max; }
     if (f.life <= 0) { scene.remove(f.obj); f.obj.geometry.dispose(); f.obj.material.dispose(); fx.splice(i, 1); }
   }
 }
@@ -593,15 +709,25 @@ const $ = (id) => document.getElementById(id);
 const hud = { menu: $('menu'), hud: $('hud'), pause: $('pause'), banner: $('banner') };
 let hitTimer = 0;
 function showHit(head) { $('hitmarker').className = head ? 'head' : ''; $('hitmarker').style.opacity = 1; hitTimer = 0.12; }
-function hurtFlash() { $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(255,46,147,.6)'; setTimeout(() => $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(255,46,147,0)', 120); }
+function hurtFlash(big) {
+  $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(170,0,20,.65)';
+  setTimeout(() => $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(170,0,20,0)', 140);
+  // blood splatter on the screen edges
+  const el = $('splat'), blobs = [];
+  for (let i = 0; i < (big ? 7 : 3); i++) {
+    const edge = Math.random() < 0.5, x = edge ? (Math.random() < 0.5 ? 4 : 96) : Math.random() * 100, y = edge ? Math.random() * 100 : (Math.random() < 0.5 ? 6 : 94);
+    blobs.push(`radial-gradient(circle at ${x}% ${y}%, rgba(150,0,18,.85) 0, rgba(150,0,18,.75) ${2 + Math.random() * 5}%, transparent ${4 + Math.random() * 7}%)`);
+  }
+  el.style.transition = 'none'; el.style.background = blobs.join(','); el.style.opacity = 1;
+  requestAnimationFrame(() => { el.style.transition = 'opacity 1.4s'; el.style.opacity = 0; });
+}
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
   const hpPct = Math.max(0, player.hp) / MAX_HP;
   $('hpFill').style.width = hpPct * 100 + '%';
   $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
-  $('hpNum').textContent = Math.ceil(Math.max(0, player.hp)) + ' / ' + MAX_HP;
+  $('hpNum').textContent = '✚ ' + Math.ceil(Math.max(0, player.hp));
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
-  $('enemyFill').style.width = Math.max(0, bot.hp) / MAX_HP * 100 + '%';
   $('ammoCount').textContent = player.ammo;
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = 'ROUND ' + match.round;
@@ -660,20 +786,22 @@ function resetRound() {
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
-  botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
+  botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
+  resetPose(botMesh); resetPose(playerMesh); clearBlood();
+  for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
   match.state = 'countdown'; match.lowYou = match.lowBot = false;
   const n = match.round;
   if (n === 1) {
-    match.timer = 10.5;
+    match.timer = 12;
     match.intro = [
-      { t: 10.4, b: 'FIGHT NIGHT', sub: 'LIVE FROM DUSTLINE', say: 'Ladies and gentlemen! Welcome... to DUSTLINE fight night!', hype: 0.5 },
-      { t: 7.9, b: 'YOU', sub: 'THE CHALLENGER · MINT CORNER', say: 'In the mint corner... the challenger... YOUUU!', team: 'mint' },
-      { t: 5.6, b: 'VOLT', sub: 'THE SPARK OF THE STREETS · PINK CORNER', say: 'And in the pink corner... the spark of the streets... VOLT!', team: 'pink' },
-      { t: 3, say: 'Round one!' },
+      { t: 11.9, b: 'FIGHT NIGHT', sub: 'LIVE FROM DUSTLINE', say: 'intro', hype: 0.5 },
+      { t: 8.0, b: 'YOU', sub: 'THE CHALLENGER', say: 'mint', team: 'mint' },
+      { t: 5.5, b: 'VOLT', sub: 'THE SPARK OF THE STREETS', say: 'pink', team: 'pink' },
+      { t: 2.1, say: 'round1' },
     ];
   } else {
     match.timer = 4;
-    match.intro = [{ t: 3.9, say: n >= 3 ? 'Final round! Everything on the line!' : `Round ${n}!`, hype: 0.4 }];
+    match.intro = [{ t: 3.9, say: n >= 3 ? 'final' : 'round2', hype: 0.4 }];
   }
   updateHud();
 }
@@ -711,6 +839,7 @@ function startMatch(diff) {
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
   if (!actx) { try { actx = new AudioContext(); } catch (e) { /* no audio */ } }
+  actx?.resume?.(); loadVoice();
   resetRound();
 }
 function endRound(playerWon) {
@@ -721,15 +850,12 @@ function endRound(playerWon) {
     banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot}`);
     saveResult(match.you > match.bot); setBoard(true);
     hype(1); hype(1, match.you > match.bot ? 'mint' : 'pink');
-    say(match.you > match.bot
-      ? `It's all over! ${match.you} rounds to ${match.bot}! Your winner... and NEW champion of DUSTLINE... YOUUU!`
-      : `It's all over! ${match.bot} rounds to ${match.you}! Your winner... and STILL champion... VOLT!`, { urgent: true });
+    say(match.you > match.bot ? 'matchwon' : 'matchlost', { urgent: true });
   } else {
     match.state = 'roundEnd'; match.timer = 3;
     banner(playerWon ? 'ROUND WON' : 'ROUND LOST', `${match.you} – ${match.bot}`);
     hype(0.7); hype(1, playerWon ? 'mint' : 'pink');
-    say(playerWon ? oneOf(['VOLT is DOWN! Round goes to the challenger!', 'Lights out for VOLT! That round belongs to YOU!'])
-                  : oneOf(['The challenger drops! VOLT takes the round!', 'Down goes the challenger! Round to VOLT!']), { urgent: true });
+    say(playerWon ? oneOf(['won1', 'won2']) : oneOf(['lost1', 'lost2']), { urgent: true });
   }
 }
 
@@ -760,7 +886,7 @@ $('view').onchange = () => setView($('view').value === '3p');
 const voiceBtn = $('voice');
 const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
 showVoice();
-voiceBtn.onclick = () => { caster.voice = !caster.voice; try { localStorage.setItem('dustline.voice', caster.voice ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } if (!caster.voice) speechSynthesis?.cancel(); showVoice(); };
+voiceBtn.onclick = () => { caster.voice = !caster.voice; try { localStorage.setItem('dustline.voice', caster.voice ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } if (!caster.voice) stopVoice(); showVoice(); };
 hud.pause.onclick = () => { setPaused(false); lockPointer(); };
 $('rotate').onclick = () => goFullscreenLandscape();
 document.addEventListener('pointerlockchange', () => {
@@ -873,9 +999,9 @@ function playerShoot() {
       bot.hp -= head ? DMG_HEAD : DMG_BODY;
       showHit(head); sfx(head ? 'head' : 'hit');
       hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
-      if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['HEADSHOT!', 'Right between the eyes!', 'Ohhh, he felt that one!']));
-      if (bot.hp > 0 && bot.hp <= MAX_HP * 0.3 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('VOLT is hanging by a thread!'); }
-      impact(h.point, 0xff2e93);
+      if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['head1', 'head2', 'head3']));
+      if (bot.hp > 0 && bot.hp <= MAX_HP * 0.3 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('voltlow'); }
+      bloodSpray(h.point, dir.clone().setY(0).normalize(), head ? 18 : 9);
       bot.lastSeen = player.pos.clone(); bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6); // getting shot alerts the bot
       if (bot.hp <= 0) killBot();
     } else impact(h.point, 0xffe600);
@@ -887,8 +1013,36 @@ function playerShoot() {
 }
 function killBot() {
   bot.dead = true; bot.hp = 0; stats.you.kills++;
-  botMesh.rotation.x = -Math.PI / 2; botMesh.position.y = 0.2;
+  bot.death = startDeath(botMesh, bot.yaw);
   endRound(true);
+}
+// Knocked backwards off their feet: body tips over from the ankles, arms fly up, then a pool of blood spreads.
+function startDeath(mesh, faceYaw) {
+  mesh.rotation.order = 'YXZ';
+  return { t: 0, x: mesh.position.x, z: mesh.position.z, yaw: faceYaw, pooled: false, twist: (Math.random() - 0.5) * 0.6 };
+}
+function updateDeath(mesh, d, dt) {
+  d.t += dt;
+  const k = Math.min(1, d.t / 0.6), e = 1 - Math.pow(1 - k, 3);
+  const settle = k < 1 ? 0 : Math.max(0, 0.06 * Math.sin((d.t - 0.6) * 18) * Math.exp(-(d.t - 0.6) * 8)); // small bounce on landing
+  mesh.rotation.set(-Math.PI / 2 * e + settle, d.yaw + d.twist * e, Math.sin(k * Math.PI) * 0.25);
+  const back = 0.8 * e;
+  mesh.position.set(d.x - Math.sin(d.yaw) * back, 0.14 * e, d.z - Math.cos(d.yaw) * back);
+  mesh.scale.y = 1;
+  mesh.children[4].rotation.set(-0.35 - 2.5 * e, 0, -0.5 * e);
+  mesh.children[5].rotation.set(-0.35 - 2.0 * e, 0, 0.6 * e);
+  mesh.children[0].rotation.x = 0.45 * e; mesh.children[1].rotation.x = -0.2 * e;
+  if (k >= 1 && !d.pooled) {
+    d.pooled = true;
+    const along = 0.8 + 0.9; // under the torso once fallen
+    const pool = groundSplat(d.x - Math.sin(d.yaw) * along, d.z - Math.cos(d.yaw) * along, 1.3);
+    pool.scale.set(0.05, 0.05, 1); fx.push({ obj: pool, life: 1, max: 1, grow: 1.1, keep: true });
+  }
+}
+function resetPose(mesh) {
+  mesh.scale.set(1, 1, 1);
+  mesh.children[4].rotation.set(-0.35, 0, -0.08); mesh.children[5].rotation.set(-0.35, 0, 0.08);
+  mesh.children[0].rotation.set(0, 0, 0); mesh.children[1].rotation.set(0, 0, 0);
 }
 function updatePlayer(dt) {
   const canMove = match.state === 'playing' || match.state === 'roundEnd';
@@ -914,7 +1068,7 @@ function updatePlayer(dt) {
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
   camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
-  viewGun.visible = !thirdPerson;
+  viewGun.visible = !thirdPerson && player.hp > 0;
   playerMesh.visible = thirdPerson;
   if (thirdPerson) {
     // Over-the-shoulder camera, pulled in if a wall is in the way.
@@ -925,11 +1079,19 @@ function updatePlayer(dt) {
     const hit = ray.intersectObjects(solids, false)[0];
     camera.position.copy(pivot).addScaledVector(want, hit ? Math.max(0.3, hit.distance - 0.25) : dist);
     playerMesh.position.set(player.pos.x, player.pos.y, player.pos.z);
-    playerMesh.rotation.set(player.hp <= 0 ? -Math.PI / 2 : 0, player.yaw + Math.PI, 0);
-    if (player.hp <= 0) playerMesh.position.y = 0.2;
-    playerMesh.scale.y = player.hp <= 0 ? 1 : player.eye / EYE_STAND;
+    playerMesh.rotation.set(0, player.yaw + Math.PI, 0);
+    playerMesh.scale.y = player.eye / EYE_STAND;
     const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 80 : 110)) * 0.5 : 0;
     playerMesh.children[0].rotation.x = sw; playerMesh.children[1].rotation.x = -sw;
+  }
+  if (player.hp <= 0) {
+    if (!player.death) { player.death = startDeath(playerMesh, player.yaw + Math.PI); player.death.x = player.pos.x; player.death.z = player.pos.z; }
+    updateDeath(playerMesh, player.death, dt);
+    if (!thirdPerson) { // first person: drop to the floor and roll over
+      const k = Math.min(1, player.death.t / 0.6);
+      camera.position.y = player.pos.y + EYE_STAND + (0.3 - EYE_STAND) * k;
+      camera.rotation.set(player.pitch + 0.5 * k, player.yaw, 0.9 * k);
+    }
   }
 
   // weapon sway / ADS
@@ -958,7 +1120,8 @@ function pickWaypoint(nearPlayer) {
   return best ? best.clone() : null;
 }
 function updateBot(dt) {
-  if (bot.dead || match.state !== 'playing') return;
+  if (bot.dead) { if (bot.death) updateDeath(botMesh, bot.death, dt); return; }
+  if (match.state !== 'playing') return;
   const D = bot.diff;
   const eye = botEye(), aim = playerAimPoint();
   const toPlayer = aim.clone().sub(eye);
@@ -1028,9 +1191,10 @@ function botShoot(dist, aim) {
     const head = Math.random() < 0.12, dmg = BOT_DMG * (head ? 2.5 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg;
-    hurtFlash(); sfx('hurt');
+    hurtFlash(head); sfx('hurt');
+    const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
-    if (player.hp > 0 && player.hp <= MAX_HP * 0.3 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('The challenger is in serious trouble!'); }
+    if (player.hp > 0 && player.hp <= MAX_HP * 0.3 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('youlow'); }
     if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
     updateHud();
   }
@@ -1046,19 +1210,20 @@ function tick() {
       while (match.intro?.length && match.timer <= match.intro[0].t) {
         const e = match.intro.shift();
         if (e.say) say(e.say, { urgent: true });
+        if (e.b === 'YOU' || e.b === 'VOLT') { /* fighter intro */ }
         if (e.b) banner(e.b, e.sub);
         if (e.hype) hype(e.hype);
         if (e.team) hype(0.9, e.team);
       }
       if (match.timer <= 3) banner(match.timer > 0 ? String(Math.ceil(match.timer)) : '', `ROUND ${match.round}`);
-      if (match.timer <= 0) { match.state = 'playing'; banner(''); say('FIGHT!'); hype(0.6); }
+      if (match.timer <= 0) { match.state = 'playing'; banner(''); say('fight', { urgent: true }); hype(0.6); }
     } else if (match.state === 'roundEnd') {
       match.timer -= dt;
       if (match.timer <= 0) { match.round++; banner(''); resetRound(); }
     } else if (match.state === 'matchEnd') {
       match.timer -= dt;
       if (match.timer <= 0) {
-        match.state = 'menu'; banner(''); try { speechSynthesis?.cancel(); } catch (e) { /* no speech */ }
+        match.state = 'menu'; banner(''); stopVoice();
         hud.hud.classList.add('hidden'); setPaused(false); setBoard(false); hud.menu.classList.remove('hidden');
         $('touch').classList.add('hidden'); document.body.classList.remove('ingame');
         document.exitPointerLock?.();
@@ -1083,4 +1248,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf };

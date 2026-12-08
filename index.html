@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DUSTLINE — 1v1 Arena</title>
-<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with rounded characters and props with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. A crowd in the stands cheers the action and an announcer, MC Decibel, introduces the fighters and calls each round. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
+<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with rounded characters and props with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small city-street arena lined with shopfronts, doors and windows; one life per round, best of three. A crowd in the stands cheers the action and an announcer, MC Decibel, introduces the fighters and calls each round. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
 <style>
@@ -39,29 +39,30 @@
   #crosshair i { position: absolute; background: var(--sun); outline: 2px solid var(--ink); }
   #crosshair i:nth-child(1) { left: 12px; top: 0; width: 2px; height: 8px; } #crosshair i:nth-child(2) { left: 12px; bottom: 0; width: 2px; height: 8px; }
   #crosshair i:nth-child(3) { top: 12px; left: 0; height: 2px; width: 8px; } #crosshair i:nth-child(4) { top: 12px; right: 0; height: 2px; width: 8px; }
-  #hitmarker { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-8deg); font-size: 30px; color: #fff; opacity: 0; transition: opacity .15s; }
-  #hitmarker.head { color: var(--pink); font-size: 40px; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-150%) rotate(-8deg); font-size: 20px; color: #fff; opacity: 0; transition: opacity .15s; }
+  #hitmarker.head { color: var(--pink); font-size: 28px; }
 
-  #score { position: absolute; top: 12px; left: 50%; transform: translateX(-50%) rotate(-1deg); display: flex; font-size: 26px; letter-spacing: 2px; }
-  #score div { padding: 4px 14px; border: 3px solid var(--ink); }
+  #score { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; font-size: 20px; letter-spacing: 1px; opacity: .92; }
+  #score div { padding: 2px 10px; border: 2px solid var(--ink); }
   #score .you { background: var(--mint); color: var(--ink); } #score .bot { background: var(--pink); }
-  #score .round { background: var(--sun); color: var(--ink); font-size: 18px; display: flex; align-items: center; }
-  #health { position: absolute; left: 20px; bottom: 20px; width: min(320px, 38vw); }
-  #health .label span { float: right; color: var(--sun); }
+  #score .round { background: var(--sun); color: var(--ink); font-size: 14px; display: flex; align-items: center; }
+  #health { position: absolute; left: 20px; bottom: 18px; width: min(240px, 34vw); }
+  #health .label span { color: #fff; }
   #health.low .bar { animation: pulse .5s infinite alternate; }
   @keyframes pulse { to { box-shadow: 0 0 14px 4px var(--pink); } }
   @media (prefers-reduced-motion: reduce) { #health.low .bar { animation: none; } }
-  #health .label { font-size: 20px; letter-spacing: 2px; }
-  #health .bar { height: 24px; background: rgba(20,16,30,.7); border: 3px solid var(--ink); margin-top: 2px; transform: skewX(-12deg); }
+  #health .label { font-size: 18px; letter-spacing: 1px; line-height: 1; }
+  #health .bar { height: 14px; background: rgba(20,16,30,.7); border: 3px solid var(--ink); margin-top: 2px; transform: skewX(-12deg); }
   #health .fill { height: 100%; width: 100%; background: var(--mint); transition: width .15s; }
   #ammo { position: absolute; right: 24px; bottom: 16px; text-align: right; }
-  #ammo .count { font-size: 56px; line-height: 1; color: var(--sun); }
-  #ammo .label { font-size: 18px; letter-spacing: 2px; }
+  #ammo .count { font-size: 40px; line-height: 1; color: #fff; display: inline; }
+  #ammo .label { font-size: 18px; display: inline; opacity: .7; }
   #enemyhp { position: absolute; top: 58px; left: 50%; transform: translateX(-50%) skewX(-12deg); width: 200px; height: 10px; background: rgba(20,16,30,.7); border: 2px solid var(--ink); }
   #enemyhp .fill { height: 100%; width: 100%; background: var(--pink); transition: width .15s; }
   #banner { position: absolute; top: 28%; left: 0; right: 0; text-align: center; font-size: clamp(48px, 10vw, 96px); letter-spacing: 6px; color: var(--sun); transform: rotate(-3deg);
             text-shadow: 5px 5px 0 var(--pink), 8px 8px 0 var(--ink); -webkit-text-stroke: 2px var(--ink); }
   #banner small { display: block; font-size: 26px; letter-spacing: 3px; color: #fff; -webkit-text-stroke: 0; text-shadow: 3px 3px 0 var(--ink); margin-top: 8px; }
+  #splat { position: absolute; inset: 0; opacity: 0; }
   #damage { position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(255,46,147,0); transition: box-shadow .25s; }
   #pause { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20,16,30,.6); z-index: 8; font-size: 40px; letter-spacing: 3px; cursor: pointer; color: var(--sun); }
   #board { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-10%) rotate(-1deg); background: rgba(20,16,30,.95); border: 3px solid var(--ink);
@@ -76,12 +77,8 @@
   #board tbody tr + tr td { border-top: 2px solid rgba(255,255,255,.15); }
   #board .tip { margin-top: 6px; font-size: 14px; color: #aaa; letter-spacing: 1px; }
   #menu #record { font-size: 20px; letter-spacing: 2px; color: #fff; margin: 4px 0 0; }
-  #caption { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) rotate(-1deg); max-width: min(720px, 80vw); text-align: center;
-             background: var(--ink); border: 3px solid var(--sun); padding: 6px 14px; font-size: 24px; letter-spacing: 1px; box-shadow: 4px 4px 0 var(--pink); }
-  #caption b { font-weight: 400; color: var(--sun); margin-right: 8px; }
-  body.touch #caption { bottom: auto; top: 76px; font-size: 18px; }
   #menu #voice { min-width: 0; font-size: 16px; padding: 6px 14px; min-height: 44px; background: var(--ink); color: var(--sun); border-color: var(--sun); box-shadow: 3px 3px 0 var(--pink); }
-  #reloading { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 3px; font-size: 24px; }
+  #reloading { position: absolute; top: 56%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 2px; font-size: 16px; }
 
   /* Touch controls */
   #touch { position: fixed; inset: 0; z-index: 6; }
@@ -139,19 +136,18 @@
 
 <div id="hud" class="hidden">
   <div id="score"><div class="you">YOU <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> VOLT</div></div>
-  <div id="enemyhp"><div class="fill" id="enemyFill"></div></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>
   <div id="reloading" class="hidden ink">RELOADING…</div>
   <div id="banner"></div>
   <div id="damage"></div>
-  <div id="caption" class="hidden"></div>
+  <div id="splat"></div>
   <div id="board" class="hidden">
     <h2>SCOREBOARD <span id="boardRound"></span></h2>
     <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>
   </div>
-  <div id="health"><div class="label ink">HEALTH <span id="hpNum">150 / 150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
-  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">SPLAT-7 · <span id="ammoMag">30</span></div></div>
+  <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
+  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div></div>
 </div>
 
 <div id="touch" class="hidden">
