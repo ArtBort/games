@@ -2,89 +2,132 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DUSTLINE — 1v1 Arena</title>
-<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser. Fight a bot in a small walled desert yard with containers, crates and concrete cover; one life per round, best of three. Military-style shooter with aim down sights, crouch and reload.">
+<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with graffiti walls, black outlines and a sunset city skyline. Fight a spiky-haired rival bot in a small arena; one life per round, best of three. Works with mouse and keyboard or on-screen touch controls on phones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
 <style>
+  /* VOICE: loud, playful street crew. IDEA: a spray-painted arena poster. PICTURE: the live 3D arena itself.
+     COLOUR: hot pink, mint, sun yellow on deep ink. TYPE: Bangers. LAYOUT: full-screen game, HUD in corners. */
+  :root { --ink: #14101e; --pink: #ff2e93; --mint: #20e3b2; --sun: #ffe600; --violet: #7a5cff; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: "Segoe UI", system-ui, sans-serif; color: #eee; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); font-family: "Bangers", Impact, system-ui, sans-serif; color: #fff;
+               user-select: none; -webkit-user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; }
   .hidden { display: none !important; }
+  .ink { text-shadow: 3px 3px 0 var(--ink), -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink); }
 
-  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-          background: radial-gradient(ellipse at center, rgba(40,38,30,.75), rgba(8,8,6,.95)); z-index: 10; }
-  #menu h1 { margin: 0; font-size: 72px; letter-spacing: 14px; color: #e4c784; text-shadow: 0 4px 0 #5a4520; }
-  #menu .sub { margin: 0 0 18px; color: #aaa; letter-spacing: 3px; }
-  #menu button, #menu select { font: inherit; font-size: 18px; padding: 12px 28px; min-width: 300px; border: 2px solid #e4c784;
-          background: rgba(20,18,12,.8); color: #e4c784; cursor: pointer; letter-spacing: 2px; }
-  #menu button:hover:not(:disabled) { background: #e4c784; color: #111; }
-  #menu button:disabled { opacity: .4; cursor: not-allowed; }
-  #menu .row { display: flex; gap: 10px; align-items: center; }
-  #menu select { min-width: 160px; padding: 10px; }
-  #menu .controls { margin-top: 20px; color: #999; font-size: 14px; line-height: 1.7; text-align: center; }
-  #menu .controls b { color: #ddd; }
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px;
+          background: linear-gradient(160deg, rgba(122,92,255,.55), rgba(255,46,147,.45) 60%, rgba(255,230,0,.35)); z-index: 10; }
+  #menu h1 { margin: 0; font-size: clamp(56px, 12vw, 120px); letter-spacing: 6px; color: var(--sun); transform: rotate(-4deg);
+             text-shadow: 6px 6px 0 var(--pink), 10px 10px 0 var(--ink); -webkit-text-stroke: 3px var(--ink); line-height: 1; }
+  #menu .sub { margin: 0 0 12px; font-size: 22px; letter-spacing: 3px; color: var(--mint); transform: rotate(-2deg); }
+  #menu button, #menu select { font: inherit; font-size: 24px; padding: 10px 26px; min-height: 48px; min-width: 260px; border: 3px solid var(--ink);
+          background: var(--sun); color: var(--ink); cursor: pointer; letter-spacing: 2px; box-shadow: 5px 5px 0 var(--ink); border-radius: 6px; }
+  #menu button:hover:not(:disabled) { background: var(--mint); transform: translate(-2px,-2px); box-shadow: 7px 7px 0 var(--ink); }
+  #menu button:focus-visible, #menu select:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  #menu button:disabled { background: #888; opacity: .7; cursor: not-allowed; }
+  #menu .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  #menu select { min-width: 150px; background: var(--pink); color: #fff; }
+  #menu .controls { margin-top: 14px; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.7; text-align: center; color: #fff;
+                    background: rgba(20,16,30,.7); padding: 10px 16px; border-radius: 8px; max-width: 640px; }
+  #menu .controls b { color: var(--sun); }
 
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%,-50%); }
-  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,.85); }
-  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; clip-path: polygon(0 0,100% 0,100% 35%,0 35%,0 65%,100% 65%,100% 100%,0 100%); }
-  #crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; clip-path: polygon(0 0,35% 0,35% 100%,0 100%,0 0,65% 0,100% 0,100% 100%,65% 100%); }
-  #hitmarker { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%,-50%) rotate(45deg); opacity: 0; transition: opacity .15s; }
-  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; background: #fff; }
-  #hitmarker::before { left: 13px; top: 0; width: 2px; height: 28px; clip-path: polygon(0 0,100% 0,100% 30%,0 30%,0 70%,100% 70%,100% 100%,0 100%); }
-  #hitmarker::after { top: 13px; left: 0; height: 2px; width: 28px; clip-path: polygon(0 0,30% 0,30% 100%,0 100%,0 0,70% 0,100% 0,100% 100%,70% 100%); }
-  #hitmarker.head::before, #hitmarker.head::after { background: #ff4040; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%,-50%); }
+  #crosshair i { position: absolute; background: var(--sun); outline: 2px solid var(--ink); }
+  #crosshair i:nth-child(1) { left: 12px; top: 0; width: 2px; height: 8px; } #crosshair i:nth-child(2) { left: 12px; bottom: 0; width: 2px; height: 8px; }
+  #crosshair i:nth-child(3) { top: 12px; left: 0; height: 2px; width: 8px; } #crosshair i:nth-child(4) { top: 12px; right: 0; height: 2px; width: 8px; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-8deg); font-size: 30px; color: #fff; opacity: 0; transition: opacity .15s; }
+  #hitmarker.head { color: var(--pink); font-size: 40px; }
 
-  #score { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 0; font-weight: 700; font-size: 20px; }
-  #score div { padding: 6px 16px; background: rgba(0,0,0,.55); }
-  #score .you { color: #8fd18f; } #score .bot { color: #ff8a7a; } #score .round { color: #ccc; font-size: 14px; display: flex; align-items: center; }
-  #health { position: absolute; left: 24px; bottom: 24px; width: 260px; }
-  #health .label { font-size: 13px; color: #bbb; letter-spacing: 2px; }
-  #health .bar { height: 14px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.3); margin-top: 4px; }
-  #health .fill { height: 100%; width: 100%; background: #e8e8e8; transition: width .15s; }
-  #ammo { position: absolute; right: 28px; bottom: 22px; text-align: right; }
-  #ammo .count { font-size: 44px; font-weight: 700; }
-  #ammo .label { font-size: 13px; color: #bbb; letter-spacing: 2px; }
-  #enemyhp { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); width: 200px; height: 6px; background: rgba(0,0,0,.5); }
-  #enemyhp .fill { height: 100%; width: 100%; background: #ff6a55; transition: width .15s; }
-  #banner { position: absolute; top: 32%; left: 0; right: 0; text-align: center; font-size: 54px; font-weight: 800; letter-spacing: 6px; text-shadow: 0 3px 10px #000; }
-  #banner small { display: block; font-size: 20px; font-weight: 400; letter-spacing: 3px; color: #ccc; margin-top: 8px; }
-  #damage { position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(200,0,0,.0); transition: box-shadow .25s; }
-  #pause { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 8; font-size: 26px; letter-spacing: 3px; cursor: pointer; }
-  #reloading { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); color: #e4c784; letter-spacing: 3px; font-size: 15px; }
+  #score { position: absolute; top: 12px; left: 50%; transform: translateX(-50%) rotate(-1deg); display: flex; font-size: 26px; letter-spacing: 2px; }
+  #score div { padding: 4px 14px; border: 3px solid var(--ink); }
+  #score .you { background: var(--mint); color: var(--ink); } #score .bot { background: var(--pink); }
+  #score .round { background: var(--sun); color: var(--ink); font-size: 18px; display: flex; align-items: center; }
+  #health { position: absolute; left: 20px; bottom: 20px; width: min(260px, 36vw); }
+  #health .label { font-size: 20px; letter-spacing: 2px; }
+  #health .bar { height: 18px; background: rgba(20,16,30,.7); border: 3px solid var(--ink); margin-top: 2px; transform: skewX(-12deg); }
+  #health .fill { height: 100%; width: 100%; background: var(--mint); transition: width .15s; }
+  #ammo { position: absolute; right: 24px; bottom: 16px; text-align: right; }
+  #ammo .count { font-size: 56px; line-height: 1; color: var(--sun); }
+  #ammo .label { font-size: 18px; letter-spacing: 2px; }
+  #enemyhp { position: absolute; top: 58px; left: 50%; transform: translateX(-50%) skewX(-12deg); width: 200px; height: 10px; background: rgba(20,16,30,.7); border: 2px solid var(--ink); }
+  #enemyhp .fill { height: 100%; width: 100%; background: var(--pink); transition: width .15s; }
+  #banner { position: absolute; top: 28%; left: 0; right: 0; text-align: center; font-size: clamp(48px, 10vw, 96px); letter-spacing: 6px; color: var(--sun); transform: rotate(-3deg);
+            text-shadow: 5px 5px 0 var(--pink), 8px 8px 0 var(--ink); -webkit-text-stroke: 2px var(--ink); }
+  #banner small { display: block; font-size: 26px; letter-spacing: 3px; color: #fff; -webkit-text-stroke: 0; text-shadow: 3px 3px 0 var(--ink); margin-top: 8px; }
+  #damage { position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(255,46,147,0); transition: box-shadow .25s; }
+  #pause { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20,16,30,.6); z-index: 8; font-size: 40px; letter-spacing: 3px; cursor: pointer; color: var(--sun); }
+  #reloading { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 3px; font-size: 24px; }
+
+  /* Touch controls */
+  #touch { position: fixed; inset: 0; z-index: 6; }
+  #stick { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 3px solid rgba(255,255,255,.6); background: rgba(20,16,30,.25); display: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: var(--mint); border: 3px solid var(--ink); }
+  #touch .hint { position: absolute; left: 10%; bottom: 40%; font-size: 18px; opacity: .55; }
+  #touch .tb { position: absolute; border-radius: 50%; border: 3px solid var(--ink); font: inherit; letter-spacing: 1px; color: var(--ink); opacity: .9; touch-action: none; }
+  #touch .tb.on { background: #fff !important; }
+  #tFire { right: 28px; bottom: 110px; width: 96px; height: 96px; font-size: 26px; background: var(--pink); color: #fff; }
+  #tAim { right: 140px; bottom: 150px; width: 64px; height: 64px; font-size: 18px; background: var(--sun); }
+  #tJump { right: 132px; bottom: 60px; width: 60px; height: 60px; font-size: 17px; background: var(--mint); }
+  #tCrouch { right: 200px; bottom: 30px; width: 60px; height: 60px; font-size: 17px; background: var(--violet); color: #fff; }
+  #tReload { right: 40px; bottom: 228px; width: 56px; height: 56px; font-size: 17px; background: #fff; }
+  #tPause { left: 20px; top: 64px; width: 44px; height: 44px; font-size: 18px; background: rgba(255,255,255,.8); }
+  body.touch #health { bottom: auto; top: 14px; } body.touch #ammo { bottom: auto; top: 8px; right: 16px; } body.touch #ammo .count { font-size: 40px; }
+  #rotate { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; text-align: center; background: var(--ink); color: var(--sun); font-size: 32px; padding: 24px; }
+  @media (orientation: portrait) { body.touch.ingame #rotate { display: flex; } }
 </style>
 </head>
 <body>
 <div id="menu">
   <h1>DUSTLINE</h1>
-  <p class="sub">ONE LIFE · BEST OF THREE</p>
+  <p class="sub ink">ONE LIFE · BEST OF THREE</p>
   <div class="row">
     <button id="playBot">PLAY VS BOT</button>
-    <select id="difficulty">
+    <select id="difficulty" aria-label="Bot difficulty">
       <option value="easy">Easy</option>
       <option value="normal" selected>Normal</option>
       <option value="hard">Hard</option>
     </select>
   </div>
-  <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — COMING SOON</button>
-  <div class="controls">
+  <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
+  <div class="controls" id="ctlDesktop">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
-    <b>Shift</b> sprint · <b>C</b> crouch (hide behind low cover) · <b>Space</b> jump · <b>R</b> reload · <b>Esc</b> pause
+    <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>Esc</b> pause
+  </div>
+  <div class="controls hidden" id="ctlTouch">
+    <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
+    <b>FIRE</b> hold to shoot (drag it to aim while shooting) · <b>AIM</b> · <b>JUMP</b> · <b>DUCK</b> · <b>R</b> reload<br>
+    Play in landscape.
   </div>
 </div>
 
-<div id="pause" class="hidden">PAUSED — CLICK TO RESUME</div>
+<div id="pause" class="hidden">PAUSED — TAP TO RESUME</div>
+<div id="rotate">TURN YOUR PHONE SIDEWAYS</div>
 
 <div id="hud" class="hidden">
-  <div id="score"><div class="you">YOU <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> BOT</div></div>
+  <div id="score"><div class="you">YOU <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> VOLT</div></div>
   <div id="enemyhp"><div class="fill" id="enemyFill"></div></div>
-  <div id="crosshair"></div>
-  <div id="hitmarker"></div>
-  <div id="reloading" class="hidden">RELOADING…</div>
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmarker" class="ink">POW</div>
+  <div id="reloading" class="hidden ink">RELOADING…</div>
   <div id="banner"></div>
   <div id="damage"></div>
-  <div id="health"><div class="label">HEALTH</div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
-  <div id="ammo"><div class="count" id="ammoCount">30</div><div class="label">AR-7 · <span id="ammoMag">30</span></div></div>
+  <div id="health"><div class="label ink">HEALTH</div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
+  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">SPLAT-7 · <span id="ammoMag">30</span></div></div>
+</div>
+
+<div id="touch" class="hidden">
+  <div class="hint ink" id="moveHint">MOVE</div>
+  <div id="stick"><div id="knob"></div></div>
+  <button class="tb" id="tFire">FIRE</button>
+  <button class="tb" id="tAim">AIM</button>
+  <button class="tb" id="tJump">JUMP</button>
+  <button class="tb" id="tCrouch">DUCK</button>
+  <button class="tb" id="tReload">R</button>
+  <button class="tb" id="tPause" aria-label="Pause">II</button>
 </div>
 
 <script type="module" src="js/game.js"></script>
