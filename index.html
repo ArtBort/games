@@ -46,9 +46,13 @@
   #score div { padding: 4px 14px; border: 3px solid var(--ink); }
   #score .you { background: var(--mint); color: var(--ink); } #score .bot { background: var(--pink); }
   #score .round { background: var(--sun); color: var(--ink); font-size: 18px; display: flex; align-items: center; }
-  #health { position: absolute; left: 20px; bottom: 20px; width: min(260px, 36vw); }
+  #health { position: absolute; left: 20px; bottom: 20px; width: min(320px, 38vw); }
+  #health .label span { float: right; color: var(--sun); }
+  #health.low .bar { animation: pulse .5s infinite alternate; }
+  @keyframes pulse { to { box-shadow: 0 0 14px 4px var(--pink); } }
+  @media (prefers-reduced-motion: reduce) { #health.low .bar { animation: none; } }
   #health .label { font-size: 20px; letter-spacing: 2px; }
-  #health .bar { height: 18px; background: rgba(20,16,30,.7); border: 3px solid var(--ink); margin-top: 2px; transform: skewX(-12deg); }
+  #health .bar { height: 24px; background: rgba(20,16,30,.7); border: 3px solid var(--ink); margin-top: 2px; transform: skewX(-12deg); }
   #health .fill { height: 100%; width: 100%; background: var(--mint); transition: width .15s; }
   #ammo { position: absolute; right: 24px; bottom: 16px; text-align: right; }
   #ammo .count { font-size: 56px; line-height: 1; color: var(--sun); }
@@ -146,7 +150,7 @@
     <h2>SCOREBOARD <span id="boardRound"></span></h2>
     <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>
   </div>
-  <div id="health"><div class="label ink">HEALTH</div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
+  <div id="health"><div class="label ink">HEALTH <span id="hpNum">150 / 150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">SPLAT-7 · <span id="ammoMag">30</span></div></div>
 </div>
 

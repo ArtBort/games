@@ -8,6 +8,7 @@ Original 3D 1v1 arena shooter prototype (browser, Three.js).
 - Cel-shaded street-art look: toon shading, black outlines, graffiti walls.
 - Scoreboard (Tab / ☰): rounds, kills, damage, accuracy, headshots; shown at match end. Win/loss record per difficulty is saved in the browser.
 - Camera: 1st or 3rd person (menu, V key, CAM button).
+- Health: 150 HP each, big HUD bar with numbers, floating bar over VOLT.
 - Fight night: crowd in the stands reacts to hits, headshots and kills; announcer MC DECIBEL introduces fighters and calls rounds (speech + captions, toggle in menu).
 - Phones: on-screen touch controls (joystick, drag to look, fire/aim/jump/duck/reload). Starting a match goes fullscreen and locks landscape where the browser allows it. Add `?touch` to the URL to force them on desktop.
 

@@ -9,6 +9,7 @@ const EYE_STAND = 1.6, EYE_CROUCH = 1.05;
 const MAG = 30, RELOAD_TIME = 2.0, FIRE_GAP = 0.105;
 const DMG_BODY = 24, DMG_HEAD = 80;
 const WINS_NEEDED = 2;
+const MAX_HP = 150;
 const DIFF = {
   easy:   { react: 0.75, hit: 0.22, gap: 0.16, speed: 3.2 },
   normal: { react: 0.45, hit: 0.34, gap: 0.13, speed: 3.8 },
@@ -460,9 +461,12 @@ function showHit(head) { $('hitmarker').className = head ? 'head' : ''; $('hitma
 function hurtFlash() { $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(255,46,147,.6)'; setTimeout(() => $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(255,46,147,0)', 120); }
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
-  $('hpFill').style.width = Math.max(0, player.hp) + '%';
-  $('hpFill').style.background = player.hp > 35 ? '#e8e8e8' : '#ff5a4a';
-  $('enemyFill').style.width = Math.max(0, bot.hp) + '%';
+  const hpPct = Math.max(0, player.hp) / MAX_HP;
+  $('hpFill').style.width = hpPct * 100 + '%';
+  $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
+  $('hpNum').textContent = Math.ceil(Math.max(0, player.hp)) + ' / ' + MAX_HP;
+  $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
+  $('enemyFill').style.width = Math.max(0, bot.hp) / MAX_HP * 100 + '%';
   $('ammoCount').textContent = player.ammo;
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = 'ROUND ' + match.round;
@@ -473,9 +477,26 @@ function updateHud() {
 
 // ---------- Game state ----------
 const keys = {};
-const player = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: 100, ammo: MAG, reload: 0, cd: 0, ads: false, crouch: false, eye: EYE_STAND, vel: new THREE.Vector3(), mouseDown: false, recoil: 0 };
+const player = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: MAX_HP, ammo: MAG, reload: 0, cd: 0, ads: false, crouch: false, eye: EYE_STAND, vel: new THREE.Vector3(), mouseDown: false, recoil: 0 };
 const botMesh = makeRival();
 // The player's own character (seen in third person): a mint-and-violet look so it reads differently from VOLT.
+// Floating health bar over VOLT's head (always faces the camera).
+const botBar = new THREE.Group();
+{
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.24), new THREE.MeshBasicMaterial({ color: 0x14101e }));
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.14), new THREE.MeshBasicMaterial({ color: 0xff2e93 }));
+  fill.position.z = 0.001; botBar.add(bg, fill); botBar.userData.fill = fill;
+  scene.add(botBar);
+}
+function updateBotBar() {
+  botBar.visible = match.state !== 'menu' && !bot.dead;
+  if (!botBar.visible) return;
+  botBar.position.set(bot.pos.x, 2.45, bot.pos.z);
+  botBar.quaternion.copy(camera.quaternion);
+  const f = Math.max(0, bot.hp) / MAX_HP, fill = botBar.userData.fill;
+  fill.scale.x = Math.max(0.001, f); fill.position.x = -0.65 * (1 - f);
+  fill.material.color.set(f > 0.5 ? 0xff2e93 : f > 0.25 ? 0xff7a1a : 0xffe600);
+}
 const playerMesh = makeRival({ jacket: 0x20e3b2, stripe: 0x7a5cff, hair: 0xffe600, shoe: 0xff2e93, skin: 0xe0a77e, visor: 0xff7a1a, pants: 0x3b2a6e });
 playerMesh.visible = false;
 scene.add(playerMesh);
@@ -488,7 +509,7 @@ function setView(tp) {
   const sel = document.getElementById('view'); if (sel) sel.value = tp ? '3p' : '1p';
 }
 scene.add(botMesh);
-const bot = { pos: botMesh.position, hp: 100, yaw: 0, target: null, seeTime: 0, cd: 0, burst: 0, strafe: 1, strafeT: 0, stuckT: 0, lastPos: new THREE.Vector3(), lastSeen: null, diff: DIFF.normal, dead: false };
+const bot = { pos: botMesh.position, hp: MAX_HP, yaw: 0, target: null, seeTime: 0, cd: 0, burst: 0, strafe: 1, strafeT: 0, stuckT: 0, lastPos: new THREE.Vector3(), lastSeen: null, diff: DIFF.normal, dead: false };
 const match = { you: 0, bot: 0, round: 1, state: 'menu', timer: 0 };
 
 const waypoints = [];
@@ -500,9 +521,9 @@ for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
-  Object.assign(player, { hp: 100, ammo: MAG, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
+  Object.assign(player, { hp: MAX_HP, ammo: MAG, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
-  bot.hp = 100; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
+  bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.state = 'countdown'; match.lowYou = match.lowBot = false;
@@ -718,7 +739,7 @@ function playerShoot() {
       showHit(head); sfx(head ? 'head' : 'hit');
       hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
       if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['HEADSHOT!', 'Right between the eyes!', 'Ohhh, he felt that one!']));
-      if (bot.hp > 0 && bot.hp <= 30 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('VOLT is hanging by a thread!'); }
+      if (bot.hp > 0 && bot.hp <= MAX_HP * 0.3 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('VOLT is hanging by a thread!'); }
       impact(h.point, 0xff2e93);
       bot.lastSeen = player.pos.clone(); bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6); // getting shot alerts the bot
       if (bot.hp <= 0) killBot();
@@ -874,7 +895,7 @@ function botShoot(dist, aim) {
     player.hp -= dmg;
     hurtFlash(); sfx('hurt');
     hype(head ? 0.5 : 0.12, 'pink');
-    if (player.hp > 0 && player.hp <= 30 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('The challenger is in serious trouble!'); }
+    if (player.hp > 0 && player.hp <= MAX_HP * 0.3 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('The challenger is in serious trouble!'); }
     if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
     updateHud();
   }
@@ -919,6 +940,7 @@ function tick() {
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
   if (!paused) { updateCrowd(dt); updateMC(dt); }
+  updateBotBar();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
