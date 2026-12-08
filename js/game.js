@@ -1,5 +1,6 @@
 // DUSTLINE — 1v1 arena shooter prototype (vs bot).
-import * as THREE from '../vendor/three.module.min.js';
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 
 // ---------- Config ----------
 const ARENA = 22;              // half-size of the square arena
@@ -142,6 +143,70 @@ scene.add(ground); solids.push(ground);
 }
 
 let boxN = 0;
+// Concrete "jersey" barrier: wide base tapering to a narrow top, with soft bevels.
+function jerseyBarrier(w, d, h, mat) {
+  const long = Math.max(w, d), t = Math.min(w, d);
+  const sh = new THREE.Shape();
+  sh.moveTo(-t / 2, 0); sh.lineTo(t / 2, 0); sh.lineTo(t / 2, 0.12 * h); sh.lineTo(0.2 * t, 0.38 * h);
+  sh.lineTo(0.14 * t, h - 0.04); sh.lineTo(-0.14 * t, h - 0.04); sh.lineTo(-0.2 * t, 0.38 * h); sh.lineTo(-t / 2, 0.12 * h); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: long - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 3 });
+  geo.translate(0, 0, -(long - 0.08) / 2);
+  if (w > d) geo.rotateY(Math.PI / 2);
+  const m = new THREE.Mesh(geo, mat);
+  // hazard stripes along the top
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(w > d ? long - 0.2 : 0.3 * t, 0.1, w > d ? 0.3 * t : long - 0.2), toon(0x14101e));
+  stripe.position.y = h - 0.02; m.add(stripe);
+  return m;
+}
+// Corrugated ribs, end doors with lock bars.
+function containerDetail(m, w, d, h) {
+  const rib = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }), longX = w > d, len = Math.max(w, d), thick = Math.min(w, d);
+  for (let u = -len / 2 + 0.4; u <= len / 2 - 0.4; u += 0.55) for (const side of [-1, 1]) {
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, h - 0.3, 6), rib);
+    r.position.set(longX ? u : side * (thick / 2 + 0.01), 0, longX ? side * (thick / 2 + 0.01) : u); m.add(r);
+  }
+  for (const end of [-1, 1]) for (const k of [-0.6, -0.2, 0.2, 0.6]) {
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, h - 0.4, 8), toon(0xdddddd));
+    const off = k * thick * 0.8;
+    bar.position.set(longX ? end * (len / 2 + 0.03) : off, 0, longX ? off : end * (len / 2 + 0.03)); m.add(bar);
+  }
+}
+// Plank lines and corner posts.
+function crateDetail(m, w, d, h) {
+  const post = toon(0xb3700f);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const p = new THREE.Mesh(new RoundedBoxGeometry(0.14, h + 0.02, 0.14, 2, 0.04), post);
+    p.position.set(sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05)); m.add(p);
+  }
+}
+// Small props that also block movement and bullets.
+function addProp(mesh, x, z, r, h) {
+  mesh.position.set(x, 0, z); mesh.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  scene.add(mesh); solids.push(mesh);
+  colliders.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, h });
+}
+function barrel(color) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 20), toon(color)); body.position.y = 0.525; outline(body, 0.03); g.add(body);
+  for (const y of [0.2, 0.52, 0.85]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(0.365, 0.025, 6, 24).rotateX(Math.PI / 2), toon(0x14101e)); rim.position.y = y; g.add(rim); }
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 20), toon(0x2f2a44)); lid.position.y = 1.06; g.add(lid);
+  return g;
+}
+function tireStack(n) {
+  const g = new THREE.Group();
+  for (let i = 0; i < n; i++) {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.17, 10, 24).rotateX(Math.PI / 2), toon(i % 2 ? 0x2f2a44 : 0x3b2a6e));
+    t.position.y = 0.17 + i * 0.32; t.rotation.y = i; outline(t, 0.02); g.add(t);
+  }
+  return g;
+}
+function cone() {
+  const g = new THREE.Group();
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.6, 16), toon(0xff7a1a)); c.position.y = 0.34; outline(c, 0.02); g.add(c);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.1, 16), toon(0xffffff)); band.position.y = 0.36; g.add(band);
+  const base = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.06, 0.46, 2, 0.02), toon(0xff7a1a)); base.position.y = 0.03; g.add(base);
+  return g;
+}
 function addBox(x, z, w, d, h, kind) {
   let mat;
   if (kind === 'container') {
@@ -156,11 +221,19 @@ function addBox(x, z, w, d, h, kind) {
     mat = toon(0xffffff, t);
   }
   boxN++;
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, h / 2, z);
+  let m;
+  if (kind === 'barrier') m = jerseyBarrier(w, d, h, mat);
+  else {
+    const r = kind === 'wall' ? 0.18 : kind === 'container' ? 0.1 : 0.07;
+    m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat);
+    m.position.set(x, h / 2, z);
+  }
+  m.position.x = x; m.position.z = z;
   m.castShadow = m.receiveShadow = true;
   outline(m, 0.05);
   scene.add(m); solids.push(m);
+  if (kind === 'container') containerDetail(m, w, d, h);
+  if (kind === 'crate') crateDetail(m, w, d, h);
   colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h });
   return m;
 }
@@ -186,6 +259,22 @@ const half = [
 ];
 for (const [x, z, w, d, h, k] of half) { addBox(x, z, w, d, h, k); addBox(-x, -z, w, d, h, k); }
 addBox(0, 0, 3, 3, 3.2, 'wall'); // centre block
+// Props (point-symmetric, so both spawns stay fair)
+for (const sgn of [1, -1]) {
+  addProp(barrel(0xff2e93), sgn * 12, sgn * -14, 0.38, 1.05);
+  addProp(barrel(0x20e3b2), sgn * 12.8, sgn * -14.6, 0.38, 1.05);
+  addProp(barrel(0xffe600), sgn * -6, sgn * -17.5, 0.38, 1.05);
+  addProp(tireStack(4), sgn * 20.3, sgn * -20.3, 0.6, 1.3);
+  addProp(tireStack(3), sgn * -20.3, sgn * -20.3, 0.6, 1.0);
+  for (const [cx, cz] of [[3.6, -14.8], [-3.6, -14.8], [-15.2, 0]]) { const c = cone(); c.position.set(sgn * cx, 0, sgn * cz); c.rotation.y = Math.random(); scene.add(c); }
+}
+// Rounded pillars along the perimeter walls
+for (let u = -ARENA; u <= ARENA; u += 8.8) for (const [px, pz] of [[u, -ARENA - 0.5], [u, ARENA + 0.5], [-ARENA - 0.5, u], [ARENA + 0.5, u]]) {
+  if (Math.abs(px) > ARENA && Math.abs(u) < 3) continue; // leave the announcer side clear
+  const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, WALL_H + 0.3, 20), toon(0xf2f2f2)); pil.position.set(px, (WALL_H + 0.3) / 2, pz);
+  pil.castShadow = true; outline(pil, 0.04); scene.add(pil);
+  const capb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff2e93)); capb.position.y = (WALL_H + 0.3) / 2; outline(capb, 0.03); pil.add(capb);
+}
 
 const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
 
@@ -193,9 +282,21 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
 for (let i = 0; i < 60; i++) {
   const a = (i / 60) * Math.PI * 2 + Math.random() * 0.05, r = 45 + Math.random() * 30;
   const w = 5 + Math.random() * 7, h = 10 + Math.random() * 30;
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), toon(pick([0x3b2a6e, 0x4b3a8e, 0x2a5a8e, 0x6a2a6e, 0x2f2a44])));
+  const bmat = toon(pick([0x3b2a6e, 0x4b3a8e, 0x2a5a8e, 0x6a2a6e, 0x2f2a44]));
+  const b = new THREE.Mesh(new RoundedBoxGeometry(w, h, w, 2, 0.6), bmat);
   b.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); b.rotation.y = -a;
   outline(b, 0.25);
+  const roof = Math.random();
+  if (roof < 0.3) { // water tank
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.6, 16), toon(0xb3700f)); tank.position.set(w * 0.2, h / 2 + 1.4, 0); outline(tank, 0.08); b.add(tank);
+    const top = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.8, 16), toon(0x6a2a6e)); top.position.y = 1.2; tank.add(top);
+    for (const lx of [-0.6, 0.6]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.2, 6), toon(0x14101e)); leg.position.set(lx, -1.1, 0); tank.add(leg); }
+  } else if (roof < 0.55) { // antenna with a light
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5, 6), toon(0x14101e)); ant.position.y = h / 2 + 2.5; b.add(ant);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2e93 })); bulb.position.y = 2.6; ant.add(bulb);
+  } else if (roof < 0.75) { // dome
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(w * 0.4, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x20e3b2)); dome.position.y = h / 2 - 0.1; outline(dome, 0.12); b.add(dome);
+  }
   // lit windows
   const win = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.7, h * 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(32, 64, (g, cw, ch) => {
     for (let y = 2; y < ch; y += 6) for (let x = 2; x < cw; x += 6) { g.fillStyle = Math.random() < 0.35 ? '#ffe98a' : 'rgba(0,0,0,0)'; g.fillRect(x, y, 3, 3); }
@@ -228,7 +329,7 @@ const ray = new THREE.Raycaster();
 function blocked(from, to) {
   const dir = to.clone().sub(from); const dist = dir.length(); dir.normalize();
   ray.set(from, dir); ray.far = dist;
-  return ray.intersectObjects(solids, false).length > 0;
+  return ray.intersectObjects(solids, true).length > 0;
 }
 
 // ---------- Audio (synthesized) ----------
@@ -271,29 +372,58 @@ function makeRival(c = {}) {
   const g = new THREE.Group();
   const jacket = toon(c.jacket ?? 0xff2e93), pants = toon(c.pants ?? 0x2f2a44), shoe = toon(c.shoe ?? 0xffe600), sole = toon(0xffffff);
   const skin = toon(c.skin ?? 0x9a6a4a), hair = toon(c.hair ?? 0x20e3b2), phones = toon(0x14101e), visor = toon(c.visor ?? 0x28b4ff);
-  const part = (geo, mat, x, y, z, tag, parent = g) => {
+  const stripe = toon(c.stripe ?? 0xffe600);
+  const part = (geo, mat, x, y, z, tag, parent = g, t = 0.022) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.userData.part = tag;
-    outline(m, 0.025); parent.add(m); return m;
+    outline(m, t); parent.add(m); return m;
   };
-  // legs first (animated in updateBot): baggy pants with chunky sneakers
-  const legL = part(new THREE.BoxGeometry(0.26, 0.8, 0.28), pants, -0.15, 0.5, 0, 'body');
-  const legR = part(new THREE.BoxGeometry(0.26, 0.8, 0.28), pants, 0.15, 0.5, 0, 'body');
-  for (const leg of [legL, legR]) {
-    const s = part(new THREE.BoxGeometry(0.3, 0.16, 0.44), shoe, 0, -0.42, 0.06, 'body', leg);
-    part(new THREE.BoxGeometry(0.31, 0.05, 0.45), sole, 0, -0.08, 0, 'body', s);
+  const joint = (x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); g.add(j); return j; };
+  const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 6, 14);
+  const ball = (r) => new THREE.SphereGeometry(r, 18, 14);
+
+  // [0],[1] legs: pivot at the hip so they swing naturally (animated in updateBot)
+  for (const sx of [-1, 1]) {
+    const hip = joint(sx * 0.13, 0.95, 0);
+    part(cap(0.125, 0.3), pants, 0, -0.24, 0, 'body', hip);                         // thigh (baggy)
+    const shin = part(cap(0.115, 0.28), pants, 0, -0.6, 0.01, 'body', hip);        // shin
+    shin.scale.set(1.05, 1, 1.05);
+    part(new THREE.TorusGeometry(0.1, 0.03, 8, 16).rotateX(Math.PI / 2), stripe, 0, -0.78, 0.01, 'body', hip, 0.01); // cuff
+    const sneaker = part(cap(0.1, 0.2).rotateX(Math.PI / 2), shoe, 0, -0.87, 0.06, 'body', hip); // chunky sneaker
+    sneaker.scale.set(1.25, 0.85, 1);
+    part(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 16).scale(1, 1, 1.75), sole, 0, -0.935, 0.06, 'body', hip, 0.012);
   }
-  part(new THREE.BoxGeometry(0.62, 0.6, 0.36), jacket, 0, 1.18, 0, 'body');            // jacket
-  part(new THREE.BoxGeometry(0.64, 0.1, 0.38), toon(c.stripe ?? 0xffe600), 0, 1.06, 0, 'body');     // jacket stripe
-  part(new THREE.BoxGeometry(0.17, 0.58, 0.17), jacket, -0.4, 1.16, 0.1, 'body');
-  part(new THREE.BoxGeometry(0.17, 0.58, 0.17), jacket, 0.4, 1.16, 0.1, 'body');
-  part(new THREE.BoxGeometry(0.36, 0.36, 0.34), skin, 0, 1.68, 0, 'head');              // big head
-  part(new THREE.BoxGeometry(0.38, 0.12, 0.1), visor, 0, 1.72, 0.17, 'head');           // shades
-  part(new THREE.BoxGeometry(0.4, 0.08, 0.38), hair, 0, 1.89, 0, 'head');               // hair base
-  for (let i = 0; i < 4; i++) part(new THREE.ConeGeometry(0.07, 0.24, 4), hair, -0.13 + i * 0.09, 2.0, -0.04, 'head'); // spikes
-  part(new THREE.BoxGeometry(0.46, 0.06, 0.08), phones, 0, 1.88, 0, 'head');            // headphone band
-  part(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12).rotateZ(Math.PI / 2), phones, -0.21, 1.68, 0, 'head');
-  part(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12).rotateZ(Math.PI / 2), phones, 0.21, 1.68, 0, 'head');
-  part(new THREE.BoxGeometry(0.1, 0.16, 0.75), toon(0x7a5cff), 0.14, 1.3, 0.45, 'body'); // blaster
+  // [2] torso: rounded jacket, slightly flattened front-to-back
+  const torso = part(cap(0.25, 0.32), jacket, 0, 1.27, 0, 'body'); torso.scale.set(1, 1, 0.78);
+  // [3] waist band
+  part(new THREE.TorusGeometry(0.23, 0.05, 10, 24).rotateX(Math.PI / 2).scale(1, 1, 0.8), stripe, 0, 1.02, 0, 'body', g, 0.015);
+  // [4],[5] arms: pivot at the shoulder
+  for (const sx of [-1, 1]) {
+    const sh = joint(sx * 0.32, 1.47, 0);
+    part(ball(0.1), jacket, 0, 0, 0, 'body', sh);                                  // shoulder
+    part(cap(0.08, 0.2), jacket, 0, -0.16, 0, 'body', sh);                          // upper arm
+    part(new THREE.TorusGeometry(0.075, 0.022, 8, 14).rotateX(Math.PI / 2), stripe, 0, -0.28, 0, 'body', sh, 0.01); // sleeve band
+    part(cap(0.068, 0.2), skin, 0, -0.42, 0, 'body', sh);                           // forearm
+    part(ball(0.075), skin, 0, -0.58, 0.01, 'body', sh);                            // hand
+    sh.rotation.x = -0.35; sh.rotation.z = sx * 0.08;
+  }
+  // head and face
+  part(new THREE.CylinderGeometry(0.08, 0.09, 0.12, 12), skin, 0, 1.58, 0, 'head');  // neck
+  part(new THREE.TorusGeometry(0.13, 0.045, 8, 20).rotateX(Math.PI / 2), jacket, 0, 1.55, 0, 'body', g, 0.015); // collar
+  const head = part(ball(0.18), skin, 0, 1.75, 0, 'head'); head.scale.set(0.95, 1.05, 1);
+  part(ball(0.035), skin, 0, 1.73, 0.18, 'head', g, 0.01);                          // nose
+  part(cap(0.05, 0.22).rotateZ(Math.PI / 2), visor, 0, 1.78, 0.155, 'head', g, 0.015); // wraparound shades
+  const crown = part(ball(0.19), hair, 0, 1.82, -0.02, 'head'); crown.scale.set(1, 0.62, 1.02);
+  for (let i = 0; i < 5; i++) {                                                     // spiky hair, swept back
+    const sp = part(new THREE.ConeGeometry(0.07, 0.3, 8), hair, -0.14 + i * 0.07, 1.95, -0.06, 'head', g, 0.012);
+    sp.rotation.x = -0.5; sp.rotation.z = (2 - i) * 0.18;
+  }
+  part(new THREE.TorusGeometry(0.2, 0.024, 8, 24, Math.PI), phones, 0, 1.76, -0.01, 'head', g, 0.01); // headphone band
+  for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 16).rotateZ(Math.PI / 2), phones, sx * 0.2, 1.74, 0, 'head', g, 0.012);
+  // last child: the blaster (rounded body, barrel, mag)
+  const gun = new THREE.Group(); gun.position.set(0.14, 1.28, 0.42); g.add(gun);
+  part(cap(0.065, 0.45).rotateX(Math.PI / 2), toon(0x7a5cff), 0, 0, 0, 'body', gun, 0.015);
+  part(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 10).rotateX(Math.PI / 2), toon(0x2f2a44), 0, 0.01, 0.38, 'body', gun, 0.01);
+  part(cap(0.035, 0.1), toon(0x20e3b2), 0, -0.1, 0.05, 'body', gun, 0.01);
   return g;
 }
 
@@ -301,15 +431,19 @@ function makeRival(c = {}) {
 const viewGun = new THREE.Group();
 {
   const body = toon(0x7a5cff), trim = toon(0xffe600), grip = toon(0x2f2a44), tip = toon(0x20e3b2);
-  const add = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); outline(b, 0.006); viewGun.add(b); };
-  add(0.08, 0.1, 0.55, body, 0, 0, -0.2);       // receiver
-  add(0.085, 0.03, 0.5, trim, 0, 0.035, -0.2);  // stripe
-  add(0.04, 0.04, 0.32, grip, 0, 0.01, -0.62);  // barrel
-  add(0.06, 0.06, 0.05, tip, 0, 0.01, -0.79);   // muzzle cap
-  add(0.07, 0.09, 0.22, trim, 0, -0.02, 0.15);  // stock
-  add(0.05, 0.16, 0.07, tip, 0, -0.11, -0.12);  // magazine
-  add(0.045, 0.1, 0.05, grip, 0, -0.08, 0.02);  // grip
-  add(0.03, 0.04, 0.1, grip, 0, 0.075, -0.18);  // sight
+  const add = (geo, m, x, y, z) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); outline(b, 0.006); viewGun.add(b); return b; };
+  const rb = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 3, r);
+  const tube = (r, len) => new THREE.CylinderGeometry(r, r, len, 16).rotateX(Math.PI / 2);
+  add(rb(0.085, 0.11, 0.55, 0.035), body, 0, 0, -0.2);                 // receiver
+  add(rb(0.09, 0.03, 0.46, 0.012), trim, 0, 0.04, -0.2);               // stripe
+  add(tube(0.022, 0.34), grip, 0, 0.012, -0.62);                        // barrel
+  add(tube(0.035, 0.1), tip, 0, 0.012, -0.8);                          // muzzle brake
+  add(new THREE.TorusGeometry(0.03, 0.008, 6, 14), trim, 0, 0.012, -0.72); // barrel ring
+  add(rb(0.07, 0.095, 0.24, 0.03), trim, 0, -0.02, 0.15);              // stock
+  add(new THREE.CapsuleGeometry(0.03, 0.11, 4, 10), tip, 0, -0.12, -0.12).rotation.x = 0.25; // curved mag
+  add(new THREE.CapsuleGeometry(0.024, 0.07, 4, 10), grip, 0, -0.085, 0.02).rotation.x = -0.3; // grip
+  add(tube(0.025, 0.13), grip, 0, 0.09, -0.18);                        // scope
+  add(new THREE.TorusGeometry(0.035, 0.008, 6, 14), tip, 0, 0.09, -0.245); // scope ring
 }
 const HIP = new THREE.Vector3(0.17, -0.16, -0.3), ADS = new THREE.Vector3(0, -0.085, -0.25);
 viewGun.position.copy(HIP);
@@ -345,9 +479,9 @@ const MC_GAP = 4; // no fans in front of the announcer booth (east side, middle)
   }
   const n = crowd.fans.length;
   const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m; };
-  crowd.bodies = mk(new THREE.BoxGeometry(0.5, 0.75, 0.3), toon(0xffffff));
-  crowd.heads = mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), toon(0xffffff));
-  crowd.arms = mk(new THREE.BoxGeometry(0.62, 0.12, 0.12), toon(0xffffff));
+  crowd.bodies = mk(new THREE.CapsuleGeometry(0.2, 0.4, 3, 10).scale(1.1, 1, 0.75), toon(0xffffff));
+  crowd.heads = mk(new THREE.SphereGeometry(0.16, 12, 10), toon(0xffffff));
+  crowd.arms = mk(new THREE.CapsuleGeometry(0.055, 0.55, 3, 8).rotateZ(Math.PI / 2), toon(0xffffff));
   const c = new THREE.Color(), skins = [0x9a6a4a, 0xe0a77e, 0x6b4630, 0xf0c8a0];
   crowd.fans.forEach((f, i) => {
     c.set(f.team === 'mint' ? pick([0x20e3b2, 0x1fc79c, 0x7affd9, 0xffe600]) : pick([0xff2e93, 0xe0207a, 0xff7ac0, 0x7a5cff]));
@@ -400,9 +534,10 @@ const mc = makeRival({ jacket: 0xffe600, stripe: 0x14101e, hair: 0x14101e, shoe:
   const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.38, 16), toon(0xff2e93)); hat.position.set(0, 2.17, 0); outline(hat, 0.02); mc.add(hat);
   mc.children.forEach((ch) => { if (ch.geometry?.type === 'ConeGeometry') ch.visible = false; }); // no spikes under the hat
   const micArm = mc.children[5]; // right arm
-  const mic = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), toon(0xdddddd)); mic.position.set(0, 0.32, 0.05); micArm.add(mic);
-  micArm.rotation.x = -2.2; micArm.position.y = 1.35;
-  mc.children.forEach((ch) => { ch.userData.part = null; });
+  const mic = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), toon(0xdddddd)); mic.position.set(0, -0.68, 0.06); micArm.add(mic);
+  const micH = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.14, 8), toon(0x14101e)); micH.position.set(0, -0.6, 0.06); micArm.add(micH);
+  micArm.rotation.x = -2.4;
+  mc.traverse((ch) => { ch.userData.part = null; });
   scene.add(mc);
 }
 const caster = { talk: 0, voice: true };
@@ -432,7 +567,7 @@ function updateMC(dt) {
   mc.rotation.y += (Math.atan2(Math.sin(target - mc.rotation.y), Math.cos(target - mc.rotation.y))) * Math.min(1, dt * 3);
   const talking = caster.talk > 0;
   mc.position.y = WALL_H + 1.4 + (talking ? Math.abs(Math.sin(t * 9)) * 0.08 : 0);
-  mc.children[4].rotation.x = talking ? -1.2 - Math.sin(t * 6) * 0.9 : 0; // free arm gestures
+  mc.children[4].rotation.x = talking ? -1.2 - Math.sin(t * 6) * 0.9 : -0.2; // free arm gestures
 }
 
 // ---------- Effects ----------
@@ -725,7 +860,7 @@ function playerShoot() {
     origin.addScaledVector(dir, Math.max(0, eye.sub(camera.position).dot(dir)));
   }
   ray.set(origin, dir); ray.far = 200;
-  const hits = ray.intersectObjects([...solids, ...(bot.dead ? [] : botMesh.children)], false);
+  const hits = ray.intersectObjects([...solids, ...(bot.dead ? [] : [botMesh])], true);
   const muzzle = (thirdPerson ? playerGunTip : flash).getWorldPosition(tmpV).clone();
   const end = hits.length ? hits[0].point : origin.clone().addScaledVector(dir, 200);
   tracer(muzzle, end);
