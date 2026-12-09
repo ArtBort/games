@@ -1613,6 +1613,7 @@ const statsBtn = $('trackStats');
 const showTrack = () => { statsBtn.textContent = 'WEAPON STATS: ' + (trackStats ? 'TRACKING ON' : 'OFF'); };
 statsBtn.onclick = () => { trackStats = !trackStats; saveNum('deadair.trackStats', trackStats ? 'on' : 'off'); try { localStorage.setItem('deadair.trackStats', trackStats ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } showTrack(); };
 $('openProfile').onclick = () => openProfile();
+$('openSettings').onclick = () => { const on = $('settings').classList.toggle('hidden'); $('openSettings').classList.toggle('on', !on); uiSound('click'); };
 const voiceBtn = $('voice');
 const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
 showVoice(); showTrack();

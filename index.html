@@ -496,6 +496,25 @@
   .pf-t td { padding: 5px 8px; border-bottom: 1px solid #ffffff18; } .pf-t td:first-child { font-family: var(--disp); font-size: 15px; } .pf-t td i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid #14101e; }
   .pf-none, .pf-note { font-family: var(--lab); font-size: 13px; color: #d8d4ca; margin: 0; } .pf-note { color: #ffffff88; font-size: 11px; }
   @media (max-height: 520px), (max-width: 820px) { .pf-tiles { grid-template-columns: repeat(5, 1fr); gap: 4px; } .pf-tiles div { padding: 3px 5px; } .pf-tiles b { font-size: 12px; } .pf-tiles em { font-size: 8px; } .pf-head b { font-size: 18px; } .pf-t { font-size: 10px; } .pf-t td, .pf-t th { padding: 2px 4px; } .pf-t td:first-child { font-size: 11px; } #openProfile, #trackStats { font-size: 11px; padding: 2px 8px; } }
+  /* ---------- Decluttered menus ---------- */
+  #menu { gap: 14px; }
+  #menu #playBot { font-size: clamp(24px, 3vw, 34px); padding: 10px 40px; }
+  .mn-links { display: flex; gap: 22px; }
+  .mn-links button { background: none !important; border: none !important; box-shadow: none !important; color: #ffffffcc !important; font-family: var(--lab); font-size: 15px !important; letter-spacing: 3px; padding: 2px 4px !important; cursor: pointer; text-decoration: underline 2px #ff2e9300; transition: color .15s; }
+  .mn-links button:hover, .mn-links button.on { color: #ffe03a !important; text-decoration-color: #ff2e93; }
+  #settings { display: flex; flex-direction: column; align-items: center; gap: 8px; background: rgba(14,12,22,.88); border: 2px solid #ffffff33; padding: 12px 18px; max-width: 640px; }
+  #settings.hidden { display: none; }
+  #settings label { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; color: #ffffffaa; display: flex; gap: 10px; align-items: center; }
+  #settings select, #settings button { font-size: 13px !important; padding: 4px 12px !important; background: #1c1d26 !important; color: #fff !important; border: 2px solid #ffffff55 !important; box-shadow: none !important; }
+  #settings .controls { font-size: 11px; opacity: .8; } #settings #record { font-size: 12px; margin: 0; opacity: .8; }
+  /* secondary chrome off: REC/barcode strips, kana/eq backdrops, sponsor stickers, callouts, serials, key hints */
+  .lo-sub, .lo-kana, .lo-eq, .lo-cd, .lo-stripes, .lo-sponsor, #loCallouts, #loLabels, .lo-tag, .lo-stamp-mini, .lo-keys, .cr-record, .cr-kind-b small, .cr-crime small, .cr-quick em, #crBug, #loBug, .mg-top small { display: none !important; }
+  .lo-head, .md-head { border-bottom-width: 4px; }
+  .cr-mods .cr-slot h4 small, .lo-stats h3 small, .lo-perks h3 small, .cr-dossier h3 small { display: none; }
+  .md-card .md-tag { opacity: .75; } .md-desc { font-size: 13px; }
+  .lo-fighter { display: none !important; }
+  .lo-head h2, .cr-head h2 { font-size: clamp(24px, 3.4vw, 44px) !important; }
+  .lo-head, .cr-head, .mg-top { padding-right: min(190px, 22vw) !important; }
 </style>
 </head>
 <body>
@@ -555,27 +574,24 @@
 </div>
 <div id="menu">
   <h1>DEAD AIR<small>デッド・エアー</small></h1>
-  <p class="sub ink">DEATH ROW LIVE · ONE LIFE · BEST OF THREE</p>
-  <div class="row">
-    <button id="playBot">PLAY ▶ GO LIVE</button>
-    <select id="view" aria-label="Camera view">
-      <option value="1p">1st person</option>
-      <option value="3p">3rd person</option>
-    </select>
+  <p class="sub ink">DEATH ROW LIVE · ONE PARDON ON THE LINE</p>
+  <button id="playBot">PLAY ▶ GO LIVE</button>
+  <div class="mn-links"><button id="openProfile" type="button">PROFILE</button><button id="openSettings" type="button">SETTINGS</button></div>
+  <div id="settings" class="hidden">
+    <label>CAMERA <select id="view" aria-label="Camera view"><option value="1p">1st person</option><option value="3p">3rd person</option></select></label>
+    <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
+    <button id="trackStats" type="button">WEAPON STATS: TRACKING ON</button>
+    <p id="record" class="ink"></p>
+    <div class="controls" id="ctlDesktop">
+      <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
+      <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
+    </div>
+    <div class="controls hidden" id="ctlTouch">
+      <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
+      <b>FIRE</b> hold to shoot · <b>AIM</b> · <b>JUMP</b> · <b>DUCK</b> · <b>R</b> reload · <b>☰</b> scoreboard · <b>CAM</b> 1st/3rd person
+    </div>
   </div>
-  <p id="record" class="ink"></p>
-  <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
-  <div class="row"><button id="openProfile" type="button">PLAYER PROFILE</button><button id="trackStats" type="button">WEAPON STATS: TRACKING ON</button></div>
-  <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
-  <div class="controls" id="ctlDesktop">
-    <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
-    <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
-  </div>
-  <div class="controls hidden" id="ctlTouch">
-    <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
-    <b>FIRE</b> hold to shoot (drag it to aim while shooting) · <b>AIM</b> · <b>JUMP</b> · <b>DUCK</b> · <b>R</b> reload · <b>☰</b> scoreboard · <b>CAM</b> 1st/3rd person<br>
-    Play in landscape.
-  </div>
+  <button id="playOnline" disabled hidden>ONLINE 1V1 — SOON</button>
 </div>
 
 <div id="pause" class="hidden">PAUSED — TAP TO RESUME</div>
