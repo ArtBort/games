@@ -42,3 +42,12 @@ Three.js r170 is vendored in `vendor/` (MIT, see `vendor/THREE-LICENSE`).
 - Has its own ammo: falls back to cover to reload or when losing, then peeks out again.
 - Pushes when you're reloading or hurt, hunts your last spot, flanks, and hears your shots.
 - Aim settles the longer it tracks you; harder levels track moving targets better and land more headshots.
+
+### Fighters & signature weapons (Dec 9)
+From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blaster.
+- MOCHI DROP + 45 SLINGER: vinyl discs that bounce once; on-beat shots +25%, 3 on-beat hits fire a free bonus disc.
+- GASKET + SPLATTERJET: lobbed paint with splash damage, slowing puddles, and a TAG that shows VOLT through walls.
+- SHUTTER + FLASHBULB: close-range flash cone that blinds VOLT for 1.5 s.
+- PIXIE TAPE + CAPSULE CANNON: random GLUE / SMOKE / BOUNCY BOMB / HEAL capsules; the hopper shows the next one.
+- Japanese signage uses Dela Gothic One (OFL 1.1, Google Fonts).
+- Kenney / Quaternius CC0 packs could not be downloaded from the build machine, so VFX are hand-made flat shapes following the doc's recolor guide.

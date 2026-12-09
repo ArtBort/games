@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DUSTLINE — 1v1 Arena</title>
-<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with rounded characters and props with black outlines, set inside a roofed stadium with moody colored spotlights and a jumbotron. Fight a spiky-haired rival bot in a small city-street arena lined with shopfronts, doors and windows; one life per round, best of three. A crowd in the stands cheers the action and an announcer, MC Decibel, introduces the fighters and calls each round. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
+<meta name="claude:search" content="A 3D first-person 1v1 arena shooter played in the browser, drawn in a bold cel-shaded street-art style with rounded characters and props with black outlines, set inside a roofed stadium with moody colored spotlights and a jumbotron. Pick one of four original fighters, each with a quirky street-tech weapon (a vinyl-disc launcher, a paint sprayer, a flash camera, a capsule-toy cannon), and fight a spiky-haired rival bot in a small city-street arena lined with shopfronts, doors and windows; one life per round, best of three. A crowd in the stands cheers the action and an announcer, MC Decibel, introduces the fighters and calls each round. Switch between first-person and third-person over-the-shoulder views. Has a scoreboard with kills, damage, accuracy and headshots, and remembers your win record. Works with mouse and keyboard or on-screen touch controls on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Dela+Gothic+One&family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
 <style>
   /* VOICE: loud, playful street crew. IDEA: a spray-painted arena poster. PICTURE: the live 3D arena itself.
      COLOUR: hot pink, mint, sun yellow on deep ink. TYPE: Bangers. LAYOUT: full-screen game, HUD in corners. */
@@ -104,6 +104,16 @@
   body.touch #health { bottom: auto; top: 14px; } body.touch #ammo { bottom: auto; top: 8px; right: 16px; } body.touch #ammo .count { font-size: 40px; }
   #rotate { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; text-align: center; background: var(--ink); color: var(--sun); font-size: 32px; padding: 24px; }
   @media (orientation: portrait) { body.touch.ingame #rotate { display: flex; } }
+  #fighters button { min-width: 0; font-size: 20px; padding: 6px 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--ink); color: #fff; border-color: #fff; box-shadow: 3px 3px 0 #000; }
+  #fighters button small { font-size: 13px; letter-spacing: 1px; opacity: .8; }
+  #fighters button.on { background: var(--sun); color: var(--ink); border-color: var(--ink); box-shadow: 5px 5px 0 var(--pink); transform: rotate(-2deg); }
+  #fighters .sw { display: flex; gap: 3px; } #fighters .sw i { width: 14px; height: 10px; border: 2px solid #000; }
+  #fighterHint { margin: 0; max-width: 640px; text-align: center; font-family: system-ui, sans-serif; font-size: 14px; color: #fff; text-shadow: 1px 1px 0 #000; }
+  #wpn { font-size: 16px; letter-spacing: 1px; color: #fff; opacity: .9; }
+  #beatPop { position: absolute; left: 50%; top: 58%; transform: translate(-50%,-50%); font-size: 30px; color: var(--sun); opacity: 0; pointer-events: none; }
+  #beatPop.pop { animation: pop .6s steps(6) forwards; }
+  @keyframes pop { 0% { opacity: 1; transform: translate(-50%,-50%) scale(1.4) rotate(-6deg); } 70% { opacity: 1; transform: translate(-50%,-70%) scale(1) rotate(-3deg); } 100% { opacity: 0; transform: translate(-50%,-80%) scale(1); } }
+  #flashFx { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -122,6 +132,8 @@
       <option value="3p">3rd person</option>
     </select>
   </div>
+  <div class="row" id="fighters" aria-label="Pick your fighter"></div>
+  <p id="fighterHint"></p>
   <p id="record" class="ink"></p>
   <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
   <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
@@ -153,7 +165,9 @@
     <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>
   </div>
   <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
-  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div></div>
+  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div></div>
+  <div id="beatPop" class="ink"></div>
+  <div id="flashFx"></div>
 </div>
 
 <div id="touch" class="hidden">
