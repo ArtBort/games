@@ -589,6 +589,14 @@
     #menu #lbDiff button { font-size: 11px; padding: 2px 7px; } #lbDiff em { display: none; }
     .lb-play { right: 10px; bottom: 10px; gap: 5px; } #menu .lb-play #playBot { min-width: 150px; padding: 4px 22px; font-size: 28px !important; } #menu #lbWpn { font-size: 11px; padding: 2px 8px; }
   }
+  #hitDirs { position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 6; }
+  .hitdir { position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(from -22deg, rgba(255,40,60,.95) 0 44deg, transparent 44deg 360deg);
+    -webkit-mask: radial-gradient(circle, transparent 112px, #000 113px, #000 126px, transparent 127px); mask: radial-gradient(circle, transparent 112px, #000 113px, #000 126px, transparent 127px);
+    filter: drop-shadow(0 0 0 #000); }
+  .hitdir.big { background: conic-gradient(from -30deg, rgba(255,230,0,.95) 0 60deg, transparent 60deg 360deg); }
+  @media (max-height: 520px) { .hitdir { transform-origin: center; left: -95px; top: -95px; width: 190px; height: 190px;
+    -webkit-mask: radial-gradient(circle, transparent 80px, #000 81px, #000 92px, transparent 93px); mask: radial-gradient(circle, transparent 80px, #000 81px, #000 92px, transparent 93px); } }
 </style>
 </head>
 <body>
@@ -691,7 +699,8 @@
 <div id="hud" class="hidden">
   <div id="bug">● LIVE</div>
   <div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
-  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitDirs"></div>
+<div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>
   <div id="reloading" class="hidden ink">RELOADING…</div>
   <div id="banner"></div>

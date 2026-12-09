@@ -1327,6 +1327,22 @@ const $ = (id) => document.getElementById(id);
 const hud = { menu: $('menu'), hud: $('hud'), pause: $('pause'), banner: $('banner') };
 let hitTimer = 0;
 function showHit(head) { $('hitmarker').className = head ? 'head' : ''; $('hitmarker').style.opacity = 1; hitTimer = 0.12; }
+// damage direction: a red arc on a ring around the crosshair points at whoever shot you, and keeps pointing there as you turn
+const hitDirs = [];
+function hitDir(from, big) {
+  const el = document.createElement('div'); el.className = 'hitdir' + (big ? ' big' : ''); $('hitDirs').appendChild(el);
+  const old = hitDirs.find((h) => h.from.distanceToSquared(from) < 4); if (old) { old.el.remove(); hitDirs.splice(hitDirs.indexOf(old), 1); }
+  hitDirs.push({ el, from: from.clone(), t: 1.4 }); updateHitDirs(0);
+}
+function updateHitDirs(dt) {
+  for (let i = hitDirs.length - 1; i >= 0; i--) {
+    const h = hitDirs[i]; h.t -= dt;
+    if (h.t <= 0 || match.state === 'menu') { h.el.remove(); hitDirs.splice(i, 1); continue; }
+    const dx = h.from.x - player.pos.x, dz = h.from.z - player.pos.z, y = player.yaw;
+    const fwd = dx * -Math.sin(y) + dz * -Math.cos(y), rt = dx * Math.cos(y) + dz * -Math.sin(y);
+    h.el.style.transform = `rotate(${Math.atan2(rt, fwd)}rad)`; h.el.style.opacity = Math.min(1, h.t / 0.5);
+  }
+}
 function hurtFlash(big) {
   $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(170,0,20,.65)';
   setTimeout(() => $('damage').style.boxShadow = 'inset 0 0 160px 40px rgba(170,0,20,0)', 140);
@@ -1938,6 +1954,7 @@ function updatePlayer(dt) {
   camera.fov += ((player.ads ? (wid() === 'rail' ? (thirdPerson ? 44 : 34) : thirdPerson ? 58 : 50) : player.slide > 0 ? 78 : sprint ? 74 : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
   $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
+  updateHitDirs(dt);
   player.cd -= dt; updateRailCharge(dt); player.bloom = Math.max(0, (player.bloom || 0) - dt * (player.mouseDown ? 0.02 : 0.12));
   if ((player.tetherOff -= dt) <= 0) player.tether = 0;
   if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = magSize(); player.reload = 0; } }
@@ -2173,7 +2190,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (hit) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
-    player.hp -= dmg; player.hurtT = 0; wardenHit(null);
+    player.hp -= dmg; player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head);
     hurtFlash(head); (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
