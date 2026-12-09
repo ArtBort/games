@@ -1859,7 +1859,7 @@ function updatePlayer(dt) {
   player.eye += ((player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * 12);
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
   camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
-  camera.rotation.set(player.pitch, player.yaw, match.state === 'countdown' && match.timer > 2.2 ? 0.08 : 0); // dutch tilt on intros
+  camera.rotation.set(player.pitch, player.yaw, 0);
   viewGun.visible = !thirdPerson && player.hp > 0;
   playerMesh.visible = thirdPerson;
   if (thirdPerson) {
