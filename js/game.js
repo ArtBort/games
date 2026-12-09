@@ -1091,7 +1091,7 @@ function hurtFlash(big) {
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
   const hpPct = Math.max(0, player.hp) / MAX_HP;
-  $('hpFill').style.width = hpPct * 100 + '%';
+  $('hpFill').style.width = Math.min(1, hpPct) * 100 + '%';
   $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
   $('hpNum').textContent = '✚ ' + Math.ceil(Math.max(0, player.hp));
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
@@ -1149,7 +1149,7 @@ for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
-  Object.assign(player, { hp: MAX_HP, ammo: W().mag, nextCap: rollCapsule(), beatCombo: 0, boomHits: 0, clampT: [-9, -9], clampSide: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
+  Object.assign(player, { hp: MAX_HP, ammo: magSize(), nextCap: rollCapsule(), beatCombo: 0, boomHits: 0, clampT: [-9, -9], clampSide: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
@@ -1158,7 +1158,7 @@ function resetRound() {
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
-  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = MODE().clock; match.sd = false; player.hp = bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
+  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = MODE().clock; match.sd = false; player.hp = pMax(); bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
   const n = match.round;
   if (n === 1) {
     match.timer = 12;
@@ -1193,7 +1193,7 @@ function showRecord() {
 function renderBoard() {
   const acc = (s) => (s.shots ? Math.round((s.hits / s.shots) * 100) : 0) + '%';
   const row = (name, cls, wins, s) => `<tr class="${cls}"><td>${name}</td><td>${wins}</td><td>${s.kills}</td><td>${Math.round(s.dmg)}</td><td>${acc(s)}</td><td>${s.heads}</td></tr>`;
-  $('boardBody').innerHTML = row('YOU', 'you', match.you, stats.you) + row('VOLT', 'bot', match.bot, stats.bot);
+  $('boardBody').innerHTML = row(F().name, 'you', match.you, stats.you) + row('VOLT', 'bot', match.bot, stats.bot);
   $('boardRound').textContent = match.state === 'matchEnd' ? 'FINAL' : `ROUND ${match.round} · ${stats.diff.toUpperCase()}`;
 }
 function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
@@ -1201,6 +1201,7 @@ function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidd
 function startMatch(diff, mode = 'duel') {
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
+  $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
   lockPointer(); // first, while the tap still counts as a user gesture
   bot.diff = DIFF[diff] || DIFF.normal;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
@@ -1309,7 +1310,7 @@ function applyReloadPose() {
 }
 const BPM = 112;
 function beatBob() { return Math.abs(Math.sin(performance.now() / 1000 * Math.PI * BPM / 60)); }
-function startReload() { if (player.reload <= 0 && player.ammo < W().mag && match.state === 'playing') { player.reload = reloadTime(); player.reloadStep = 0; } }
+function startReload() { if (player.reload <= 0 && player.ammo < magSize() && match.state === 'playing') { player.reload = reloadTime(); player.reloadStep = 0; } }
 
 // ---------- Touch controls (phones / tablets) ----------
 const touch = { mx: 0, my: 0, stickId: null, sx: 0, sy: 0, look: new Map() };
@@ -1443,7 +1444,7 @@ function updatePlayer(dt) {
   const touchSprint = Math.hypot(touch.mx, touch.my) > 0.95 && touch.my > 0.7;
   const sprint = (keys.ShiftLeft || touchSprint) && fwd > 0 && !player.ads && !player.crouch;
   if (sprint) player.crouch = false;
-  const speed = player.crouch ? 2.2 : player.ads ? 3 : sprint ? 6.6 : 4.5;
+  const speed = (player.crouch ? 2.2 : player.ads ? 3 : sprint ? 6.6 : 4.5) * (F().crimeId === 'chassis' ? 1.06 : 1); // OVERCLOCKED STRIDE
   const wish = new THREE.Vector3(
     -Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * side, 0,
     -Math.cos(player.yaw) * fwd - Math.sin(player.yaw) * side);
@@ -1507,7 +1508,7 @@ function updatePlayer(dt) {
   $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
   player.cd -= dt;
-  if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = W().mag; player.reload = 0; } }
+  if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = magSize(); player.reload = 0; } }
   if (match.state === 'playing' && player.mouseDown && player.cd <= 0 && player.reload <= 0 && player.ammo > 0) fireWeapon();
 }
 
@@ -1720,7 +1721,7 @@ const outside = (pos, r) => Math.abs(pos.x) > r || Math.abs(pos.z) > r;
 function updateBroadcast(dt) {
   if (match.state !== 'playing') return;
   player.hurtT = (player.hurtT || 0) + dt;
-  if (F().kind === 'Humanoid' && player.hurtT > 3 && player.hp > 0 && MODE().hp > 1) player.hp = Math.min(MAX_HP, player.hp + 3 * dt); // BIO-MOD
+  if (F().kind === 'Humanoid' && player.hurtT > 3 && player.hp > 0 && MODE().hp > 1) player.hp = Math.min(pMax(), player.hp + 3 * dt); // BIO-MOD
   if (!isFinite(match.clock)) return; // BOT TRIALS: no clock
   match.clock = Math.max(0, match.clock - dt);
   if (!match.sd && match.clock <= MODE().sd) {
@@ -1736,7 +1737,7 @@ function updateBroadcast(dt) {
   });
   if (match.sd) { // outside the closing broadcast zone: the collar shocks you
     if (player.hp > 0 && outside(player.pos, zone.r)) {
-      player.hp -= 14 * dt * (F().kind === 'Robot' ? 0.85 : 1); player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
+      player.hp -= 14 * dt * (F().kind === 'Robot' ? 0.85 : 1) * (F().crimeId === 'pirate' ? 0.75 : 1); // RIOT PLATING, SIGNAL JAMMER player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
       if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); return; }
     }
     if (!bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
@@ -1972,6 +1973,275 @@ const FIGHTERS = {
     },
   },
 };
+// ---------- Convict Creator: data + model builder for the player's custom convict ----------
+const PALETTES = [
+  { name: 'HAZARD POP', c: ['#FFD400', '#2A2244', '#FF2E93'] },
+  { name: 'CYAN RIOT', c: ['#2BF0FF', '#3B2A78', '#FF2E93'] },
+  { name: 'TOKYO SODA', c: ['#FF5FA2', '#F4EEE0', '#20E3B2'] },
+  { name: 'ACID NIGHT', c: ['#B6FF2E', '#2A1E5C', '#FF7A1A'] },
+  { name: 'CHROME MINT', c: ['#E8ECF5', '#20E3B2', '#7A5CFF'] },
+  { name: 'SUNSET VHS', c: ['#FF7A1A', '#5B2A6E', '#FFE03A'] },
+  { name: 'BLUE SCREEN', c: ['#2E6BFF', '#F2F2F5', '#FFD400'] },
+  { name: 'BUBBLEGUM RIOT', c: ['#FF8BD1', '#1E1A3A', '#2BF0FF'] },
+];
+const SKINS = { // skin tones, bio-mod tints, chassis finishes
+  Human: [['#9A6A4A', 'BROWN'], ['#E0B48A', 'TAN'], ['#6B4330', 'DEEP'], ['#F2D2B8', 'PALE']],
+  Humanoid: [['#B9A6FF', 'LILAC'], ['#7FE0C0', 'MINT'], ['#8FA8C8', 'STEEL'], ['#E8C25A', 'GOLD']],
+  Robot: [['#B9BFD0', 'CHROME'], ['#EEE8DA', 'VINYL'], ['#4A4462', 'GUNMETAL'], ['#FFD23A', 'CAUTION']],
+};
+const CRIMES = {
+  pirate: { name: 'PIRATE BROADCASTING', jp: '海賊放送', perk: 'SIGNAL JAMMER', text: 'The DEAD AIR zone shocks you 25% less.' },
+  heist: { name: 'MEGACORP DATA HEIST', jp: 'データ強盗', perk: 'SKIMMED MAGS', text: '+2 rounds in every magazine.' },
+  chassis: { name: 'ILLEGAL CHASSIS MODS', jp: '違法改造', perk: 'OVERCLOCKED STRIDE', text: 'Move 6% faster.' },
+  vandal: { name: 'VANDALIZING OMNIPARDON PROPERTY', jp: '器物損壊', perk: 'THICK HIDE', text: '+10 max HP (not in one-hit mode).' },
+};
+const KINDS = ['Human', 'Humanoid', 'Robot'];
+const KIND_BLURB = {
+  Human: 'Lanky street punk. Anime face, street gear.',
+  Humanoid: 'Bio-modded. Glowing visor eyes, mech parts, horns.',
+  Robot: 'Vinyl-toy chassis. CRT heads, boombox torso, claws.',
+};
+const MODS = {
+  head: { label: 'HEAD / VISOR / CHASSIS', jp: '頭部', opts: [
+    ['phones', 'DJ HEADPHONES', ['Human', 'Humanoid']], ['shades', 'SPIKES + VISOR SHADES', ['Human', 'Humanoid']], ['mohawk', 'NEON FIN MOHAWK', ['Human']],
+    ['jaw', 'EXPOSED CYBER-JAW', ['Humanoid']], ['horns', 'MUTANT HORNS', ['Humanoid']], ['helmet', 'WELDED RIOT HELMET', KINDS],
+    ['crt', 'CRACKED CRT TV', ['Robot']], ['dish', 'SAT-DISH DOME', ['Robot']], ['lens', 'CAMERA-LENS HEAD', ['Robot']] ] },
+  torso: { label: 'TORSO / STREETWEAR & ARMOR', jp: '胴体', opts: [
+    ['crop', 'CROPPED JACKET', ['Human', 'Humanoid']], ['hoodie', 'OVERSIZED HOODIE', ['Human']], ['jump', 'PRISON JUMPSUIT', KINDS],
+    ['rig', 'HAZARD CHEST RIG', KINDS], ['plate', 'STICKERED STEEL PLATING', ['Humanoid', 'Robot']], ['boombox', 'BOOMBOX TORSO', ['Robot']] ] },
+  limbs: { label: 'LIMBS / HARDWARE', jp: '手足', opts: [
+    ['gloves', 'OVERSIZED STREET GLOVES', ['Human', 'Humanoid']], ['platform', 'CHUNKY PLATFORM BOOTS', ['Human', 'Humanoid']], ['pads', 'KNEE PADS + WRAPS', ['Human']],
+    ['cyberleg', 'MISMATCHED CYBER LEG', ['Humanoid', 'Human']], ['robo', 'HYDRAULIC ROBO-ARMS', ['Humanoid', 'Robot']],
+    ['claw', 'INDUSTRIAL CLAWS', ['Robot']], ['treads', 'TANK TREADS', ['Robot']], ['springs', 'COIL-SPRING LEGS', ['Robot']] ] },
+};
+const DECALS = [['none', 'NONE'], ['star', '★'], ['nosig', 'NO SIGNAL'], ['kana', 'デッド'], ['smile', 'SMILE'], ['e404', '404'], ['pardon', 'PARDON ME']];
+const CALL_A = ['STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL', 'SODA'];
+const CALL_B = ['RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH', 'DRIFT', 'CRASH', 'BOLT', 'HISS'];
+
+function randomCallsign() {
+  const r = Math.random();
+  return r < 0.35 ? `${pick(CALL_A)}-${1 + Math.floor(Math.random() * 99)}` : r < 0.7 ? `${pick(CALL_A)}-${pick(CALL_B)}` : `${pick(CALL_A)} ${pick(CALL_B)}`;
+}
+const modOk = (slot, id, kind) => MODS[slot].opts.some((o) => o[0] === id && o[2].includes(kind));
+const modName = (slot, id) => (MODS[slot].opts.find((o) => o[0] === id) || [, '—'])[1];
+let custom = { name: '', kind: 'Human', crime: 'heist', head: 'phones', torso: 'crop', limbs: 'gloves', pal: 0, skin: 0, decal: 'star', inmate: String(1000 + Math.floor(Math.random() * 8999)) };
+try { Object.assign(custom, JSON.parse(localStorage.getItem('deadair.custom') || '{}')); } catch (e) { /* storage unavailable */ }
+if (!custom.name) custom.name = randomCallsign();
+function fixCustom() { // keep every slot legal for the chosen species
+  for (const slot of Object.keys(MODS)) if (!modOk(slot, custom[slot], custom.kind)) custom[slot] = MODS[slot].opts.find((o) => o[2].includes(custom.kind))[0];
+  if (!CRIMES[custom.crime]) custom.crime = 'heist';
+}
+const hexN = (h) => parseInt(h.slice(1), 16);
+const decalCache = {};
+function decalTex(id) {
+  if (decalCache[id]) return decalCache[id];
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const label = DECALS.find((d) => d[0] === id)[1];
+  const bg = { star: '#FFE03A', nosig: '#2BF0FF', kana: '#FF2E93', smile: '#FFE03A', e404: '#FFFFFF', pardon: '#FF7A1A' }[id];
+  g.lineJoin = 'round';
+  g.translate(128, 128); g.rotate(-0.12);
+  g.fillStyle = '#fff'; g.strokeStyle = '#14101e'; g.lineWidth = 14;
+  const rr = (w, h, r) => { g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, r); };
+  if (id === 'star' || id === 'smile') { g.beginPath(); g.arc(0, 0, 108, 0, Math.PI * 2); } else rr(232, 150, 26);
+  g.fill(); g.lineWidth = 10; g.stroke(); // white die-cut border
+  g.fillStyle = bg;
+  if (id === 'star' || id === 'smile') { g.beginPath(); g.arc(0, 0, 92, 0, Math.PI * 2); } else rr(210, 128, 18);
+  g.fill(); g.lineWidth = 8; g.stroke();
+  g.fillStyle = '#14101e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (id === 'star') { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 30 : 72; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fillStyle = '#FF2E93'; g.fill(); g.lineWidth = 8; g.stroke(); }
+  else if (id === 'smile') { g.lineWidth = 12; g.beginPath(); g.arc(0, 10, 46, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); g.fillRect(-36, -38, 18, 34); g.fillRect(18, -38, 18, 34); }
+  else { g.font = `bold ${id === 'pardon' ? 40 : id === 'nosig' ? 44 : 64}px 'Dela Gothic One', 'Noto Sans JP', Impact, sans-serif`; g.fillText(label, 0, 6); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; decalCache[id] = t; return t;
+}
+let crtTexCache = null;
+function crtTex() { // cracked CRT face: pixel eyes on a glowing screen
+  if (crtTexCache) return crtTexCache;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 96; const g = c.getContext('2d');
+  g.fillStyle = '#1d6b5a'; g.fillRect(0, 0, 128, 96);
+  for (let y = 0; y < 96; y += 4) { g.fillStyle = '#ffffff10'; g.fillRect(0, y, 128, 2); }
+  g.fillStyle = '#7dffc4'; g.fillRect(28, 30, 18, 22); g.fillRect(82, 30, 18, 22); g.fillRect(44, 66, 40, 8); g.fillRect(36, 60, 8, 8); g.fillRect(84, 60, 8, 8);
+  g.strokeStyle = '#ffffffcc'; g.lineWidth = 2; g.beginPath(); g.moveTo(104, 4); g.lineTo(92, 26); g.lineTo(110, 40); g.lineTo(96, 58); g.moveTo(92, 26); g.lineTo(78, 20); g.stroke();
+  crtTexCache = new THREE.CanvasTexture(c); crtTexCache.colorSpace = THREE.SRGBColorSpace; return crtTexCache;
+}
+function numberTex(text) {
+  const key = 'num' + text; if (decalCache[key]) return decalCache[key];
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(8, 8, 240, 112); g.lineWidth = 8; g.strokeStyle = '#14101e'; g.strokeRect(8, 8, 240, 112);
+  g.fillStyle = '#14101e'; g.font = "bold 54px monospace"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; decalCache[key] = t; return t;
+}
+const DECAL_AT = { crop: [0.1, 1.48, 0.2], hoodie: [0.1, 1.46, 0.215], jump: [0.1, 1.48, 0.2], rig: [0.12, 1.46, 0.178], plate: [0.12, 1.48, 0.25], boombox: [0, 1.56, 0.206] };
+function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
+  const [P, S, A] = PALETTES[c.pal].c.map(hexN);
+  const metal = M(c.kind === 'Robot' ? hexN(SKINS.Robot[c.skin][0]) : 0xb9bfd0), dark = M(0x241c3a), acc = M(A), pri = M(P), sec = M(S);
+  const glow = (col) => new THREE.MeshBasicMaterial({ color: col });
+  const near = (a, b) => Math.abs(a - b) < 0.003;
+  const hideIf = (parent, pred) => parent.children.forEach((ch) => { if (ch.isMesh && pred(ch.position, ch)) ch.visible = false; });
+  const headParts = (pred) => hideIf(g, (p, ch) => ch.userData.part === 'head' && pred(p));
+  const phones = (p) => (near(p.y, 1.88) && Math.abs(p.x) > 0.2) || (near(p.y, 1.92) && near(p.z, -0.01));
+  const arms = [g.children[4], g.children[5]], hips = [g.children[0], g.children[1]];
+  const hideHands = () => arms.forEach((a) => hideIf(a, (p) => near(p.y, -0.6)));
+  const hideBoots = () => hips.forEach((h) => hideIf(h, (p) => p.y < -0.68));
+  const cyl = (r1, r2, h, n = 10) => new THREE.CylinderGeometry(r1, r2, h, n);
+  const robot = c.kind === 'Robot';
+  if (robot) { // vinyl-toy chassis: no human head, piston spine
+    headParts(() => true); g.children[3].visible = false;
+    part(cyl(0.07, 0.07, 0.3), dark, 0, 1.12, 0, 'body', g, 0.01);
+    part(cyl(0.06, 0.06, 0.14), metal, 0, 1.7, 0, 'head', g, 0.01);
+  }
+  if (c.kind === 'Humanoid' && c.head !== 'helmet') { // glowing visor eyes
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), glow(A)); band.position.set(0, 1.895, 0.175); band.userData.part = 'head'; g.add(band);
+  }
+  switch (c.head) {
+    case 'shades':
+      headParts((p) => phones(p) || near(p.y, 2.03));
+      part(box(0.42, 0.085, 0.08), acc, 0, 1.915, 0.17, 'head', g, 0.012);
+      part(box(0.44, 0.03, 0.04), dark, 0, 1.965, 0.18, 'head', g, 0.006);
+      break;
+    case 'mohawk':
+      hideSpikes(); headParts((p) => phones(p) || near(p.y, 2.03));
+      for (let i = 0; i < 5; i++) { const f = part(new THREE.ConeGeometry(0.06, 0.38 - Math.abs(i - 1.5) * 0.05, 4), acc, 0, 2.14, 0.1 - i * 0.075, 'head', g, 0.01); f.rotation.x = -0.25 - i * 0.16; f.scale.x = 0.45; }
+      for (const sx of [-1, 1]) part(ball(0.03), M(0xe8e8f0), sx * 0.185, 1.86, 0.02, 'head', g, 0.006);
+      break;
+    case 'helmet': {
+      if (!robot) headParts((p) => !(near(p.y, 1.68) || near(p.y, 1.84)));
+      const y = robot ? 1.9 : 1.93;
+      const dome = part(ball(robot ? 0.28 : 0.25), pri, 0, y, 0, 'head', g, 0.026); dome.scale.set(1, 0.95, 1.05);
+      part(new THREE.TorusGeometry(0.255, 0.022, 4, 14).rotateY(Math.PI / 2), sec, 0, y, 0, 'head', g, 0.008);   // weld seam
+      part(box(0.34, 0.07, 0.07), glow(A), 0, y - 0.01, 0.22, 'head', g, 0.012);                                // slit visor
+      part(box(0.26, 0.11, 0.07), dark, 0, y - 0.13, 0.19, 'head', g, 0.01);                                     // grille
+      for (const sx of [-1, 1]) part(ball(0.035), acc, sx * 0.25, y, 0.02, 'head', g, 0.006);                  // bolts
+      break;
+    }
+    case 'jaw':
+      headParts((p) => near(p.y, 1.84));
+      part(box(0.24, 0.13, 0.22), metal, 0, 1.79, 0.04, 'head', g, 0.016);
+      for (let i = 0; i < 4; i++) part(box(0.035, 0.05, 0.02), M(0xf4f4f4), -0.06 + i * 0.04, 1.79, 0.16, 'head', g, 0.004);
+      for (const sx of [-1, 1]) part(cyl(0.02, 0.02, 0.16, 6), acc, sx * 0.13, 1.83, 0.05, 'head', g, 0.004).rotation.x = 0.5;
+      break;
+    case 'horns':
+      hideSpikes();
+      for (const sx of [-1, 1]) {
+        const h = part(new THREE.ConeGeometry(0.075, 0.42, 6), M(0xf2e6cc), sx * 0.16, 2.17, 0.02, 'head', g, 0.014); h.rotation.z = -sx * 0.45; h.rotation.x = -0.25;
+        part(new THREE.ConeGeometry(0.04, 0.12, 6), acc, sx * 0.25, 2.36, -0.03, 'head', g, 0.008).rotation.z = -sx * 0.45;
+      }
+      break;
+    case 'crt': {
+      part(box(0.5, 0.4, 0.42), sec, 0, 1.92, 0, 'head', g, 0.026);
+      part(box(0.42, 0.32, 0.03), dark, 0, 1.92, 0.205, 'head', g, 0.006);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.26), new THREE.MeshBasicMaterial({ map: crtTex() })); scr.position.set(0, 1.92, 0.224); scr.userData.part = 'head'; g.add(scr);
+      for (const sx of [-1, 1]) {
+        const ant = part(cyl(0.012, 0.012, 0.32, 5), dark, sx * 0.1, 2.24, -0.04, 'head', g, 0.004); ant.rotation.z = -sx * 0.45;
+        part(ball(0.035), acc, sx * 0.17, 2.38, -0.04, 'head', g, 0.006);
+      }
+      part(cyl(0.04, 0.04, 0.03, 10).rotateZ(Math.PI / 2), acc, 0.26, 1.86, 0.1, 'head', g, 0.004);
+      break;
+    }
+    case 'dish':
+      part(ball(0.22), metal, 0, 1.92, 0, 'head', g, 0.022);
+      for (const sx of [-1, 1]) part(cyl(0.055, 0.055, 0.05, 12).rotateX(Math.PI / 2), glow(A), sx * 0.08, 1.93, 0.2, 'head', g, 0.008);
+      { const d = part(new THREE.ConeGeometry(0.24, 0.09, 14, 1, true), pri, 0.04, 2.2, -0.04, 'head', g, 0.012); d.rotation.set(Math.PI + 0.35, 0, 0.3);
+        part(cyl(0.012, 0.012, 0.2, 5), dark, 0.04, 2.18, -0.04, 'head', g, 0.004); part(ball(0.03), acc, 0.07, 2.28, 0.0, 'head', g, 0.004); }
+      break;
+    case 'lens':
+      part(cyl(0.21, 0.21, 0.36, 14).rotateX(Math.PI / 2), sec, 0, 1.92, 0, 'head', g, 0.022);
+      part(cyl(0.16, 0.18, 0.08, 14).rotateX(Math.PI / 2), dark, 0, 1.92, 0.2, 'head', g, 0.01);
+      part(cyl(0.1, 0.1, 0.02, 14).rotateX(Math.PI / 2), glow(A), 0, 1.92, 0.245, 'head', g, 0.006);
+      part(ball(0.04), glow(0xff2e55), 0.12, 2.14, 0.04, 'head', g, 0.006); // tally light
+      break;
+    default: break; // phones: the base headphones
+  }
+  switch (c.torso) {
+    case 'hoodie': {
+      const hood = part(ball(0.25), pri, 0, 1.76, -0.17, 'body', g, 0.02); hood.scale.set(1, 0.75, 0.75);
+      part(box(0.3, 0.12, 0.06), sec, 0, 1.3, 0.18, 'body', g, 0.01);
+      for (const sx of [-1, 1]) part(box(0.02, 0.16, 0.02), M(0xf4f4f4), sx * 0.05, 1.52, 0.21, 'body', g, 0.004);
+      break;
+    }
+    case 'jump': {
+      part(box(0.03, 0.4, 0.02), dark, 0, 1.4, 0.2, 'body', g, 0.004);
+      const n = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: numberTex(c.inmate), transparent: true }));
+      n.position.set(0, 1.48, -0.215); n.rotation.y = Math.PI; g.add(n);
+      break;
+    }
+    case 'rig':
+      part(box(0.5, 0.34, 0.33), acc, 0, 1.42, 0, 'body', g, 0.02);
+      for (const x of [-0.14, 0.02, 0.18]) part(box(0.06, 0.3, 0.335), dark, x, 1.42, 0, 'body', g, 0.002).rotation.z = 0.6;
+      for (const x of [-0.13, 0, 0.13]) part(box(0.1, 0.12, 0.07), sec, x, 1.3, 0.18, 'body', g, 0.008);
+      break;
+    case 'plate':
+      for (const z of [0.2, -0.2]) part(box(0.52, 0.38, 0.06), metal, 0, 1.44, z, 'body', g, 0.016).rotation.x = z > 0 ? -0.08 : 0.08;
+      for (const sx of [-1, 1]) { const p = part(ball(0.16), metal, sx * 0.36, 1.64, 0, 'body', g, 0.016); p.scale.set(1, 0.7, 1); }
+      for (const [x, y] of [[-0.2, 1.6], [0.2, 1.6], [-0.2, 1.28], [0.2, 1.28]]) part(ball(0.025), acc, x, y, 0.235, 'body', g, 0.004);
+      break;
+    case 'boombox':
+      part(box(0.66, 0.48, 0.4), pri, 0, 1.38, 0, 'body', g, 0.03);
+      for (const sx of [-1, 1]) {
+        part(cyl(0.13, 0.13, 0.04, 16).rotateX(Math.PI / 2), dark, sx * 0.17, 1.34, 0.2, 'body', g, 0.008);
+        part(cyl(0.065, 0.075, 0.03, 12).rotateX(Math.PI / 2), acc, sx * 0.17, 1.34, 0.22, 'body', g, 0.004);
+        part(box(0.04, 0.12, 0.04), sec, sx * 0.2, 1.68, 0, 'body', g, 0.006);
+      }
+      part(box(0.48, 0.04, 0.05), sec, 0, 1.74, 0, 'body', g, 0.008);
+      part(box(0.18, 0.07, 0.02), sec, 0, 1.53, 0.2, 'body', g, 0.004);
+      break;
+    default: break; // crop: the base jacket
+  }
+  switch (c.limbs) {
+    case 'gloves': arms.forEach((a) => { part(box(0.23, 0.25, 0.18), sec, 0, -0.62, 0.02, 'body', a, 0.024); part(box(0.24, 0.06, 0.19), acc, 0, -0.5, 0.02, 'body', a, 0.008); }); break;
+    case 'platform': hips.forEach((h) => { part(box(0.3, 0.32, 0.36), acc, 0, -0.6, 0.04, 'body', h, 0.024); for (const y of [-0.53, -0.67]) part(box(0.31, 0.04, 0.37), dark, 0, y, 0.04, 'body', h, 0.004); }); break;
+    case 'pads':
+      hips.forEach((h) => part(box(0.2, 0.17, 0.09), acc, 0, -0.42, 0.12, 'body', h, 0.012));
+      arms.forEach((a) => part(box(0.13, 0.13, 0.13), M(0xf4f4f4), 0, -0.47, 0, 'body', a, 0.008));
+      break;
+    case 'cyberleg':
+      part(cap(0.105, 0.28), metal, 0, -0.6, 0.01, 'body', hips[1], 0.014);
+      part(ball(0.09), dark, 0, -0.42, 0.06, 'body', hips[1], 0.01);
+      part(cyl(0.025, 0.025, 0.34, 6), acc, 0, -0.6, -0.11, 'body', hips[1], 0.004);
+      part(cap(0.072, 0.2), metal, 0, -0.42, 0, 'body', arms[0], 0.01);
+      break;
+    case 'robo':
+      hideHands();
+      arms.forEach((a) => {
+        part(box(0.2, 0.3, 0.2), metal, 0, -0.42, 0, 'body', a, 0.02);
+        for (const sx of [-1, 1]) part(cyl(0.022, 0.022, 0.28, 6), acc, sx * 0.08, -0.42, 0.11, 'body', a, 0.004);
+        part(box(0.25, 0.22, 0.21), dark, 0, -0.66, 0.02, 'body', a, 0.022);
+      });
+      if (robot) hips.forEach((h) => { part(cyl(0.035, 0.035, 0.5, 6), acc, 0.12, -0.5, -0.06, 'body', h, 0.004); part(cyl(0.05, 0.05, 0.2, 8), metal, 0.12, -0.32, -0.06, 'body', h, 0.006); });
+      break;
+    case 'claw':
+      hideHands();
+      arms.forEach((a) => {
+        part(cyl(0.09, 0.07, 0.1, 10), metal, 0, -0.56, 0, 'body', a, 0.008);
+        for (let k = 0; k < 3; k++) { const ang = k * Math.PI * 2 / 3; const f = part(new THREE.ConeGeometry(0.035, 0.22, 4), k ? metal : acc, Math.cos(ang) * 0.06, -0.7, Math.sin(ang) * 0.06, 'body', a, 0.006); f.rotation.set(Math.PI - Math.sin(ang) * 0.4, 0, Math.cos(ang) * 0.4); }
+      });
+      break;
+    case 'treads':
+      hideBoots();
+      hips.forEach((h) => { part(box(0.28, 0.22, 0.58), sec, 0, -0.86, 0.06, 'body', h, 0.02); for (const z of [-0.18, 0.06, 0.3]) part(cyl(0.08, 0.08, 0.3, 8).rotateZ(Math.PI / 2), acc, 0, -0.88, z, 'body', h, 0.006); });
+      break;
+    case 'springs':
+      hideBoots();
+      hips.forEach((h) => { for (let k = 0; k < 4; k++) part(new THREE.TorusGeometry(0.09, 0.024, 5, 12).rotateX(Math.PI / 2), acc, 0, -0.7 - k * 0.06, 0.02, 'body', h, 0.004); part(box(0.3, 0.07, 0.42), dark, 0, -0.96, 0.06, 'body', h, 0.012); });
+      break;
+    default: break;
+  }
+  if (c.decal !== 'none') { // sticker stamps: chest + thigh
+    const mat = new THREE.MeshBasicMaterial({ map: decalTex(c.decal), transparent: true, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -2 });
+    const [x, y, z] = DECAL_AT[c.torso] || DECAL_AT.crop;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), mat); d.position.set(x, y, z); d.rotation.set(-0.12, 0.25, 0.12); g.add(d);
+    const t = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), mat); t.position.set(0, -0.2, 0.145); t.rotation.z = -0.2; hips[0].add(t);
+  }
+}
+function customFighter() {
+  fixCustom();
+  const c = { ...custom }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
+  const look = { jacket: P, pants: c.torso === 'jump' ? P : S, shoe: A, stripe: A, hair: A, visor: A, glove: S, iris: pal[2], rim: 0xffffff, skin: hexN(SKINS[c.kind][c.skin][0]) };
+  return {
+    name: c.name || 'NO-NAME', kind: c.kind, inmate: c.inmate, crime: cr.name, crimeId: c.crime, sentence: 'LIVE FOR THE RATINGS', custom: true,
+    tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, look, extras: (k) => buildMods(k, c),
+  };
+}
+FIGHTERS.custom = customFighter();
 let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
 const F = () => FIGHTERS[fighterId];
@@ -2005,8 +2275,10 @@ WEAPONS.jump.model = (mk) => {
 let weaponId = null;
 try { if (WEAPONS[localStorage.getItem('dustline.weapon')]) weaponId = localStorage.getItem('dustline.weapon'); } catch (e) { /* storage unavailable */ }
 const W = () => WEAPONS[weaponId || F().weapon];
+const magSize = () => W().mag + (F().crimeId === 'heist' ? 2 : 0); // SKIMMED MAGS
+const pMax = () => (MODE().hp > 1 && F().crimeId === 'vandal' ? MODE().hp + 10 : MODE().hp); // THICK HIDE
 const wid = () => (WEAPONS[weaponId] ? weaponId : F().weapon);
-const signature = () => F().weapon === wid();
+const signature = () => !F().custom && F().weapon === wid();
 const PASSIVE = {
   Human: ['STREET SMART', 'Reload 20% faster.'],
   Humanoid: ['BIO-MOD', 'Regenerate 3 HP/s after 3 s without getting hit.'],
@@ -2042,7 +2314,7 @@ function applyLoadout() {
   viewTip = built.tip; viewCapsule = built.capsule || null;
   flash.position.copy(built.tip); flashMesh.position.copy(built.tip);
   document.querySelectorAll('#fighters button').forEach((b) => b.classList.toggle('on', b.dataset.id === fighterId));
-  player.ammo = W().mag; player.reload = 0;
+  player.ammo = magSize(); player.reload = 0;
 }
 
 // ---- Shared hit logic ----
@@ -2277,7 +2549,7 @@ function fireCapsule(muzzle, dir) {
   const kind = player.nextCap; player.nextCap = rollCapsule();
   sfx('pon', 1.2);
   if (kind === 'heal') { // drink it: heal yourself
-    player.hp = Math.min(MAX_HP, player.hp + 35); boostRing(player.pos, 0x7dffc4); paintBurst(new THREE.Vector3(player.pos.x, 1, player.pos.z), 0x7dffc4, 8, 3);
+    player.hp = Math.min(pMax(), player.hp + 35); boostRing(player.pos, 0x7dffc4); paintBurst(new THREE.Vector3(player.pos.x, 1, player.pos.z), 0x7dffc4, 8, 3);
     beatPop('+35 HEAL'); return;
   }
   const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(kind === 'bomb' ? 20 : 26); v.y += 2.5;
@@ -2314,7 +2586,7 @@ function fireRing(muzzle, dir, onBeat) { // BOOMBLOCK: expanding sound ring
         const big = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0x2bf0ff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
         big.rotation.x = -Math.PI / 2; big.position.set(bot.pos.x, 0.05, bot.pos.z); scene.add(big); fx.push({ obj: big, life: 0.4, max: 0.4, expand: 7 });
         damageBot(20, false, botCenter(), nd); bot.kb = nd.clone().multiplyScalar(11);
-        hype(1); hype(1, 'mint'); player.hp = Math.min(MAX_HP, player.hp + 15); boostRing(player.pos, 0x7dffc4); // RATINGS SPIKE
+        hype(1); hype(1, 'mint'); player.hp = Math.min(pMax(), player.hp + 15); boostRing(player.pos, 0x7dffc4); // RATINGS SPIKE
       }
     } };
   p.mesh.userData.grow = true; spawnProj(p);
@@ -2334,7 +2606,7 @@ function fireLash(muzzle, dir) { // JUMPSTART: short jumper-cable lash, alternat
   if (d < 7.5 && look.dot(to.normalize()) > Math.cos(0.3) && !blocked(eye, c)) {
     stats.you.hits++; impact(c, 0xffe03a);
     const now = performance.now() / 1000; player.clampT[side] = now;
-    if (bot.stun > 0) { player.ammo = W().mag; beatPop('COMMUTED!'); } // COMMUTED SENTENCE: hitting a stunned convict refills the battery
+    if (bot.stun > 0) { player.ammo = magSize(); beatPop('COMMUTED!'); } // COMMUTED SENTENCE: hitting a stunned convict refills the battery
     damageBot(20, false, c, to);
     if (now - player.clampT[1 - side] < 60 / BPM && !bot.dead) { // both clamps inside one beat: circuit closed
       bot.stun = 1; bot.seeTime = 0; player.clampT = [-9, -9];
@@ -2562,10 +2834,10 @@ function renderConvicts() {
   $('loConvicts').querySelectorAll('.cv').forEach((b) => b.onclick = () => { setFighter(b.dataset.id); uiSound('click'); renderConvicts(); selectGear(lo.sel, true); });
   const [pn, pt] = PASSIVE[f.kind];
   $('loFighter').innerHTML = `<span class="lo-id">INMATE #${f.inmate}</span><b>${f.name}</b><span class="lo-class" style="background:${KIND_COLOR[f.kind]}">${f.kind.toUpperCase()}</span>` +
-    `<span class="lo-crime"><em>CRIME</em>${f.crime}</span><span class="lo-crime"><em class="ps">PASSIVE</em>${pn}: ${pt}</span>`;
+    `<span class="lo-crime"><em>CRIME</em>${f.crime}</span><span class="lo-crime"><em class="ps">PASSIVE</em>${pn}: ${pt}${f.crimeId ? ` · ${CRIMES[f.crimeId].perk}: ${CRIMES[f.crimeId].text}` : ''}</span>`;
 }
 function closeLoadout(toMenu = true) {
-  lo.open = false; $('loadout').classList.add('hidden'); if (toMenu) $('modes').classList.remove('hidden');
+  lo.open = false; $('loadout').classList.add('hidden'); if (toMenu) openCreator();
 }
 $('loBack').onclick = () => { uiSound('click'); channelSwitch(() => closeLoadout()); };
 $('loEquip').onclick = () => { // LOCK IN // GO LIVE
@@ -2616,7 +2888,7 @@ const MODE = () => MODES[match.mode || modeId];
 function openModes() { uiSound('click'); channelSwitch(() => { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }); }
 function pickMode(id) {
   modeId = id; uiSound('scratch');
-  channelSwitch(() => { $('modes').classList.add('hidden'); openLoadout(); });
+  channelSwitch(() => { $('modes').classList.add('hidden'); openCreator(); });
 }
 $('playBot').onclick = openModes;
 $('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); hud.menu.classList.remove('hidden'); }); };
@@ -2634,6 +2906,128 @@ function channelSwitch(swap) {
   })();
   setTimeout(swap, 300);
   setTimeout(() => el.classList.add('hidden'), 820);
+}
+
+// ---------- Convict Creator screen: CONVICT INTAKE // BUILD YOUR CONTENDER ----------
+const cr = { open: false, rdr: null, t: 0, rot: 0.5, rotT: 0.5, drag: null, mug: false, model: null, idle: 0 };
+const crPresetOn = () => fighterId !== 'custom';
+function saveCustom() { try { localStorage.setItem('deadair.custom', JSON.stringify(custom)); } catch (e) { /* storage unavailable */ } }
+function crInit() {
+  const canvas = $('crCanvas');
+  cr.rdr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  cr.rdr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  cr.scene = new THREE.Scene();
+  cr.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.5, 2.5, 2.5); cr.scene.add(key);
+  cr.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 30); cr.cam.position.set(0, 1.25, 5.6); cr.cam.lookAt(0, 1.1, 0);
+  cr.holder = new THREE.Group(); cr.scene.add(cr.holder);
+  // drag to spin
+  canvas.addEventListener('pointerdown', (e) => { cr.drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (cr.drag === null) return; cr.rotT += (e.clientX - cr.drag) * 0.012; cr.drag = e.clientX; });
+  const up = () => { cr.drag = null; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  document.querySelectorAll('#creator .cr-rot button').forEach((b) => b.onclick = () => {
+    uiSound('click');
+    if (b.dataset.a) cr.rotT += +b.dataset.a * Math.PI / 4;
+    else { const r = +b.dataset.r, k = Math.round((cr.rotT - r) / (Math.PI * 2)); cr.rotT = r + k * Math.PI * 2; }
+  });
+  $('crName').addEventListener('input', () => {
+    custom.name = $('crName').value.toUpperCase().replace(/[^A-Z0-9 \-_.!]/g, '').slice(0, 14);
+    if ($('crName').value !== custom.name) $('crName').value = custom.name;
+    toCustom(false); crChanged(false);
+  });
+  $('crName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('crName').blur(); });
+  $('crRand').onclick = () => { custom.name = randomCallsign(); $('crName').value = custom.name; uiSound('scratch'); toCustom(false); crChanged(false); $('crName').classList.remove('pop'); void $('crName').offsetWidth; $('crName').classList.add('pop'); };
+  $('crMugBtn').onclick = () => { cr.mug = !cr.mug; uiSound('static'); if (cr.mug) { const k = Math.round(cr.rotT / (Math.PI * 2)); cr.rotT = k * Math.PI * 2; } crRender(); };
+  $('crBack').onclick = () => { uiSound('click'); channelSwitch(() => { closeCreator(); $('modes').classList.remove('hidden'); }); };
+  $('crNext').onclick = () => { uiSound('scratch'); saveCustom(); channelSwitch(() => { closeCreator(); openLoadout(); }); };
+  addEventListener('resize', () => { if (cr.open) crSize(); });
+  addEventListener('keydown', (e) => { if (cr.open && e.code === 'Escape') $('crBack').click(); });
+}
+function toCustom(render = true) { if (fighterId !== 'custom') { setFighter('custom'); if (render) crRender(); } }
+function crSize() {
+  const c = $('crCanvas'), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
+  cr.rdr.setSize(w, h, false); cr.cam.aspect = w / h;
+  cr.baseZ = Math.max(5.2, 4.3 / Math.min(1, w / h * 1.1)); cr.cam.position.set(0, 1.2, cr.baseZ); cr.cam.lookAt(0, 1.12, 0); cr.cam.updateProjectionMatrix();
+}
+function crModel() {
+  const f = F();
+  if (cr.model) cr.holder.remove(cr.model);
+  cr.model = makeRival({ ...f.look, extras: f.extras, weapon: W().model });
+  cr.model.children[5].rotation.x = -0.15; cr.model.children[4].rotation.x = -0.1; // relaxed arms on the turntable
+  cr.model.children[cr.model.children.length - 1].visible = false; // the weapon is picked on the next screen
+  cr.holder.add(cr.model); cr.squash = 1;
+}
+function crChanged(rebuild = true) {
+  FIGHTERS.custom = customFighter(); saveCustom();
+  if (fighterId === 'custom') { applyLoadout(); if (rebuild) crModel(); }
+  crRender();
+}
+function chip(slot, id, label, on, extra = '') { return `<button class="cr-chip ${on ? 'on' : ''}" data-slot="${slot}" data-id="${id}" ${extra}>${label}</button>`; }
+function crRender() {
+  const f = F(), preset = crPresetOn(), kind = custom.kind;
+  $('creator').classList.toggle('preset', preset);
+  // quick-pick presets
+  $('crQuick').innerHTML = `<em>QUICK-PICK</em>` + Object.entries(FIGHTERS).filter(([id]) => id !== 'custom').map(([id, x]) =>
+    `<button class="cv ${id === fighterId ? 'on' : ''}" data-id="${id}" style="--k:${KIND_COLOR[x.kind]}"><span class="sw">${x.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${x.name}</button>`).join('') +
+    `<button class="cv cr-own ${preset ? '' : 'on'}" data-id="custom" style="--k:#ffe03a">★ BUILD YOUR OWN: ${custom.name || 'NO-NAME'}</button>`;
+  $('crQuick').querySelectorAll('.cv').forEach((b) => b.onclick = () => { setFighter(b.dataset.id); uiSound('click'); crModel(); crRender(); });
+  // dossier
+  if (document.activeElement !== $('crName')) $('crName').value = custom.name;
+  $('crKind').innerHTML = KINDS.map((k) => `<button class="cr-kind-b ${k === kind ? 'on' : ''}" data-k="${k}" style="--k:${KIND_COLOR[k]}"><b>${k.toUpperCase()}</b><small>${KIND_BLURB[k]}</small></button>`).join('');
+  $('crKind').querySelectorAll('button').forEach((b) => b.onclick = () => { custom.kind = b.dataset.k; uiSound('scratch'); toCustom(false); crChanged(); });
+  $('crCrimes').innerHTML = Object.entries(CRIMES).map(([id, x], i) => `<button class="cr-crime ${id === custom.crime ? 'on' : ''}" data-id="${id}" style="--r:${[-3, 2, -1.5, 3][i]}deg">${x.name}<small>${x.jp}</small></button>`).join('');
+  $('crCrimes').querySelectorAll('button').forEach((b) => b.onclick = () => { custom.crime = b.dataset.id; uiSound('click'); toCustom(false); crChanged(false); });
+  const cx = CRIMES[custom.crime], [pn, pt] = PASSIVE[kind];
+  $('crPerk').innerHTML = `<span><em>CRIME PERK</em>${cx.perk}: ${cx.text}</span><span><em class="ps">${kind.toUpperCase()}</em>${pn}: ${pt}</span>`;
+  // mods
+  let html = '';
+  for (const [slot, m] of Object.entries(MODS)) {
+    html += `<div class="cr-slot"><h4>${m.label}<small>${m.jp}</small></h4><div class="cr-chips">` +
+      m.opts.filter((o) => o[2].includes(kind)).map((o) => chip(slot, o[0], o[1], custom[slot] === o[0])).join('') + `</div></div>`;
+  }
+  html += `<div class="cr-slot"><h4>${kind === 'Robot' ? 'CHASSIS FINISH' : kind === 'Humanoid' ? 'BIO-MOD TINT' : 'SKIN TONE'}<small>肌</small></h4><div class="cr-chips">` +
+    SKINS[kind].map(([hex, n], i) => chip('skin', i, `<i class="dot" style="background:${hex}"></i>${n}`, custom.skin === i)).join('') + `</div></div>`;
+  html += `<div class="cr-slot"><h4>3-COLOR STREET PALETTE<small>配色</small></h4><div class="cr-pals">` +
+    PALETTES.map((p, i) => `<button class="cr-pal ${custom.pal === i ? 'on' : ''}" data-slot="pal" data-id="${i}" title="${p.name}">${p.c.map((c) => `<i style="background:${c}"></i>`).join('')}<small>${p.name}</small></button>`).join('') + `</div></div>`;
+  html += `<div class="cr-slot"><h4>STICKER STAMPS<small>ステッカー</small></h4><div class="cr-chips">` +
+    DECALS.map(([id, n]) => chip('decal', id, n, custom.decal === id)).join('') + `</div></div>`;
+  $('crMods').innerHTML = html;
+  $('crMods').querySelectorAll('[data-slot]').forEach((b) => b.onclick = () => {
+    const slot = b.dataset.slot; custom[slot] = slot === 'pal' || slot === 'skin' ? +b.dataset.id : b.dataset.id;
+    uiSound('click'); toCustom(false); crChanged(); b.classList.add('slam');
+  });
+  // mugshot / broadcast card
+  $('crStage').classList.toggle('mug', cr.mug);
+  $('crMugBtn').textContent = cr.mug ? 'TURNTABLE VIEW' : 'MUGSHOT CARD';
+  const mods = f.custom ? [modName('head', custom.head), modName('torso', custom.torso), modName('limbs', custom.limbs)] : [f.tag];
+  $('crMug').innerHTML = `<div class="mg-top"><span class="mg-live">● LIVE</span> DEAD AIR <span>//</span> CONVICT PROFILE <small>デッド・エアー</small></div>
+    <div class="mg-card" style="--p:${f.css[0]};--s:${f.css[1]};--a:${f.css[2]}"><b>${f.name}</b><span class="mg-id">INMATE #${f.inmate} · ${f.kind.toUpperCase()}</span>
+    <span class="mg-crime"><em>CRIME</em>${f.crime}</span><span class="mg-mods">${mods.join(' · ')}</span><span class="mg-sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span></div>`;
+  $('crBug').textContent = `● LIVE // MODE: ${MODES[modeId].name}`; $('crBug').style.setProperty('--c', MODES[modeId].color);
+  $('creator').style.setProperty('--acc', f.css[2] === '#FFFFFF' ? '#ff2e93' : f.css[0]);
+}
+function openCreator() {
+  if (!cr.rdr) crInit();
+  $('creator').classList.remove('hidden'); cr.open = true;
+  crSize(); crModel(); crRender(); crTick();
+}
+function closeCreator() { cr.open = false; $('creator').classList.add('hidden'); }
+function crTick() {
+  if (!cr.open) return;
+  requestAnimationFrame(crTick);
+  const dt = 1 / 60; cr.t += dt;
+  cr.rot += (cr.rotT - cr.rot) * Math.min(1, dt * 10);
+  cr.holder.rotation.y = cr.rot;
+  const fy = cr.mug ? 1.62 : 1.12, fz = cr.mug ? cr.baseZ * 0.55 : cr.baseZ; // mugshot: head-and-shoulders framing
+  cr.cam.position.y += (fy + 0.08 - cr.cam.position.y) * Math.min(1, dt * 8); cr.cam.position.z += (fz - cr.cam.position.z) * Math.min(1, dt * 8); cr.cam.lookAt(0, cr.cam.position.y - 0.08, 0);
+  if (cr.model) { // beat-driven idle bounce with a little squash
+    const beat = cr.t * BPM / 60, ph = beat % 1, b = Math.pow(1 - ph, 3);
+    cr.model.position.y = Math.abs(Math.sin(beat * Math.PI)) * 0.05;
+    cr.squash += (1 - cr.squash) * dt * 8;
+    cr.model.scale.set(cr.squash * (1 + b * 0.025), (2 - cr.squash) * (1 - b * 0.035), cr.squash * (1 + b * 0.025));
+    cr.model.children[4].rotation.z = -0.1 - b * 0.08; cr.model.children[5].rotation.z = 0.1 + b * 0.08;
+  }
+  cr.rdr.render(cr.scene, cr.cam);
 }
 
 // ---------- Main loop ----------
@@ -2686,4 +3080,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, projs, fireWeapon, smokes, zones };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };

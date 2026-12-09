@@ -66,3 +66,10 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Screens change with a CRT channel switch and a spray wipe. A `LIVE // MODE` bug shows the mode in the loadout and HUD.
 - The intake screen has a convict bar by class (Human, Humanoid, Robot). Class passives: STREET SMART (Human, faster reload), BIO-MOD (Humanoid, regen), RIOT PLATING (Robot, -15% damage taken).
 - LOCK IN // GO LIVE stamps CLEARED FOR ARENA and starts the match.
+
+### Convict Creator (CONVICT INTAKE // BUILD YOUR CONTENDER)
+- Sits between mode select and the weapon loadout. Quick-pick a preset convict, or build your own.
+- Dossier: alias with RANDOMIZE CALLSIGN, species (Human / Humanoid / Robot), crime tag with a small perk: SIGNAL JAMMER (zone shocks -25%), SKIMMED MAGS (+2 mag), OVERCLOCKED STRIDE (+6% speed), THICK HIDE (+10 HP).
+- Mods per species: head, torso, limbs, skin/tint/finish, 8 three-color street palettes, sticker stamps. All parts are built in code (`MODS`, `buildMods`).
+- Live turntable: drag to spin, preset angles, beat bounce, MUGSHOT CARD view.
+- Your alias, species, colors and mods carry into the loadout, the HUD score bug, the scoreboard and your 3rd-person model. Saved in localStorage (`deadair.custom`).
