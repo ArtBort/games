@@ -14,9 +14,10 @@ const MAX_HP = 150;
 const DIFF = {
   // react: s before first shot · settle: s for aim to fully lock · track: how well it follows moving targets
   // cover/push/flank/dodge: how often it uses those tactics · range: preferred fighting distance
-  easy:   { react: 0.7,  hit: 0.26, gap: 0.16, speed: 3.3, settle: 1.3, track: 0.45, head: 0.06, turn: 6,  cover: 0.35, push: 0.15, flank: 0.15, dodge: 0.25, strafeMin: 0.8,  range: 10 },
-  normal: { react: 0.4,  hit: 0.4,  gap: 0.13, speed: 4.0, settle: 0.8, track: 0.65, head: 0.12, turn: 9,  cover: 0.7,  push: 0.4,  flank: 0.4,  dodge: 0.55, strafeMin: 0.45, range: 11 },
-  hard:   { react: 0.22, hit: 0.55, gap: 0.11, speed: 4.6, settle: 0.45, track: 0.85, head: 0.2, turn: 13, cover: 1.01, push: 0.7, flank: 0.7,  dodge: 0.85, strafeMin: 0.25, range: 12 },
+  // expose: s a bot stays in the open before ducking to re-peek · read: how well it reads your weapon, reloads and incoming shots
+  easy:   { react: 0.6,  hit: 0.3,  gap: 0.15, speed: 3.6, settle: 1.1, track: 0.5,  head: 0.07, turn: 7,  cover: 0.45, push: 0.25, flank: 0.3,  dodge: 0.35, strafeMin: 0.7,  range: 10, expose: 3.5, read: 0.35 },
+  normal: { react: 0.35, hit: 0.45, gap: 0.12, speed: 4.3, settle: 0.7, track: 0.7,  head: 0.13, turn: 10, cover: 0.85, push: 0.55, flank: 0.6,  dodge: 0.7,  strafeMin: 0.4,  range: 11, expose: 2.2, read: 0.7 },
+  hard:   { react: 0.2,  hit: 0.58, gap: 0.1,  speed: 4.9, settle: 0.4, track: 0.88, head: 0.2,  turn: 14, cover: 1.01, push: 0.85, flank: 0.85, dodge: 0.95, strafeMin: 0.22, range: 12, expose: 1.5, read: 1 },
 };
 const BOT_DMG = 13;
 
@@ -1473,6 +1474,17 @@ function rollRival() {
   bot.anim = {};
   $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
 }
+function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight
+  rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
+  const pAim = playerAimPoint(); let best = null, bs = Infinity;
+  for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
+  bot.pos.set(best ? best.x : -player.pos.x, 0, best ? best.z : -player.pos.z);
+  Object.assign(bot, { hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
+  bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
+  match.lowBot = false;
+  banner(rival.name, `WAVE ${match.round} · ${rival.tag}`); hype(0.5, 'pink'); sfx('boom', 0.8);
+  setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
+}
 function startMatch(diff, mode = 'duel') {
   match.firstBlood = false; match.post = false; $('postMatch').classList.add('hidden');
   match.mode = MODES[mode] ? mode : 'duel';
@@ -1484,7 +1496,7 @@ function startMatch(diff, mode = 'duel') {
   bot.diff = DIFF[diff] || DIFF.normal; match.baseDiff = DIFF[diff] ? diff : 'normal'; match.nextWave = false;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
-  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank();
+  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0;
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
@@ -1540,9 +1552,10 @@ function endRound(playerWon) {
   if (playerWon) match.you++; else match.bot++;
   updateHud();
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
-    if (playerWon) {
-      match.state = 'roundEnd'; match.timer = 3; match.nextWave = true; match.carry = Math.min(pMax(), player.hp + 50);
-      banner(`WAVE ${match.you} CLEARED`, `+50 HP · ${rival.name} IS DOWN · NEXT CONVICT INCOMING`); hype(0.8);
+    if (playerWon) { // no break: the next convict drops in while you keep playing
+      player.hp = Math.min(pMax(), player.hp + 50); match.respawnT = 1.6; match.round++;
+      banner(`WAVE ${match.you} CLEARED`, `+50 HP · NEXT CONVICT INCOMING`); hype(0.8); boostRing(player.pos, 0x7dffc4);
+      setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1400);
     } else {
       const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false);
       match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
@@ -1952,8 +1965,36 @@ function botMoveTo(target, speed) {
   const d = target.clone().sub(bot.pos).setY(0);
   return d.lengthSq() < 0.04 ? new THREE.Vector3() : d.normalize().multiplyScalar(speed);
 }
+// ---- Tactics ----
+// Range it wants against the weapon you carry: stay out of reach of close-range guns, crowd long guns.
+const PLAYER_REACH = { flash: 'close', smg: 'close', jump: 'close', splatter: 'mid', slinger: 'mid', plasma: 'mid', rifle: 'long', rail: 'long', capsule: 'long' };
+function wantRange(D) {
+  if (Math.random() > D.read) return D.range;
+  const r = PLAYER_REACH[wid()] || 'mid';
+  return r === 'close' ? 17 : r === 'long' ? 6.5 : D.range;
+}
+function playerVulnerable() { // reloading, venting, charging the rail or badly hurt
+  return player.reload > 0 || player.railCharge > 0 || player.hp < MAX_HP * 0.35 || (wid() === 'capsule' && player.cd > 0.5);
+}
+function incomingShot() { // a projectile heading at the bot in the next ~0.35 s: returns its velocity
+  for (const p of projs) {
+    const rel = bot.pos.clone().sub(p.mesh.position).setY(0), v = p.vel.clone().setY(0), sp = v.length(); if (sp < 1) continue;
+    const t = rel.dot(v) / (sp * sp); if (t < 0 || t > 0.35) continue;
+    const miss = rel.clone().addScaledVector(v, -t).length(); if (miss < 1.2) return v;
+  }
+  return null;
+}
+function inHazard(pos) { return zones.some((z) => z.dps && (pos.x - z.x) ** 2 + (pos.z - z.z) ** 2 < (z.r + 0.4) ** 2); }
+function findPeekFresh() { // re-peek from a different angle than last time, so you can't pre-aim it
+  const pAim = playerAimPoint(), last = bot.lastPeek;
+  return sampleSpot(8, (w, d) => (seesFrom(w, pAim) && !inHazard(w) ? d * 0.6 + Math.abs(w.distanceTo(player.pos) - bot.wantR) * 0.25 - (last ? Math.min(4, w.distanceTo(last)) : 0) : Infinity));
+}
 function updateBot(dt) {
-  if (bot.dead) { if (bot.death) updateDeath(botMesh, bot.death, dt); return; }
+  if (bot.dead) {
+    if (bot.death) updateDeath(botMesh, bot.death, dt);
+    if (match.respawnT > 0 && match.state === 'playing' && (match.respawnT -= dt) <= 0) spawnNextWave();
+    return;
+  }
   if (match.state !== 'playing') return;
   const D = bot.diff;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt); bot.corrode = Math.max(0, (bot.corrode || 0) - dt);
@@ -1981,13 +2022,18 @@ function updateBot(dt) {
   bot.think -= dt;
   if (bot.think <= 0) {
     bot.think = 0.25 + Math.random() * 0.2;
+    bot.wantR = wantRange(D);
     const losing = bot.hp < MAX_HP * 0.4 && player.hp > bot.hp;
-    const needCover = (bot.reload > 0 || bot.ammo < 4 || losing) && bot.brave < D.cover;
-    const chance = player.reload > 0 || player.hp < bot.hp * 0.6;
-    if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); }
-    else if (bot.mode === 'cover' && !(needCover)) { bot.mode = 'peek'; bot.target = findPeek(); }
+    const exposed = sees && bot.mode === 'fight' && (bot.exposedT || 0) > D.expose * (0.8 + Math.random() * 0.4);
+    const needCover = ((bot.reload > 0 || bot.ammo < 4 || losing) && bot.brave < D.cover) || (exposed && Math.random() < D.cover && !playerVulnerable());
+    const chance = (playerVulnerable() && Math.random() < D.read) || player.hp < bot.hp * 0.6;
+    if (bot.mode === 'cover') bot.holdT = (bot.holdT || 0) - 0.3;
+    if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); bot.exposedT = 0; bot.holdT = 0.5 + Math.random() * 0.6; }
+    else if (bot.mode === 'cover' && chance && bot.reload <= 0 && bot.ammo > 6) { bot.mode = 'push'; bot.target = player.pos.clone(); } // you reloaded: punish it
+    else if (bot.mode === 'cover' && !(needCover && !exposed) && bot.holdT <= 0 && bot.reload <= 0) { bot.mode = 'peek'; bot.target = findPeekFresh() || findPeek(); if (bot.target) bot.lastPeek = bot.target.clone(); }
     else if (bot.mode === 'cover' && !bot.target && sees) bot.target = findCover();
     else if (sees && chance && Math.random() < D.push && bot.mode !== 'cover') { bot.mode = 'push'; bot.target = player.pos.clone(); }
+    else if (!sees && bot.unseenT > 2.5 && bot.lastSeen && bot.mode === 'hunt' && Math.random() < D.flank) { bot.mode = 'flank'; bot.target = findFlank(); } // you're camping: go around
     else if (sees && bot.mode !== 'cover') bot.mode = 'fight';
     else if (!sees && bot.mode !== 'cover') {
       if (bot.mode !== 'hunt' && bot.mode !== 'flank') {
@@ -2010,11 +2056,13 @@ function updateBot(dt) {
     if (bot.strafeT <= 0) { bot.strafe = Math.random() < 0.5 ? -1 : 1; bot.strafeT = D.strafeMin + Math.random() * 0.7; }
   }
   const right = new THREE.Vector3(flat.z, 0, -flat.x).normalize();
+  if (sees && bot.mode === 'fight') bot.exposedT = (bot.exposedT || 0) + dt; else if (!sees) bot.exposedT = 0;
+  const wantR = bot.wantR || D.range;
   if (bot.mode === 'fight' && sees) {
-    move.copy(right).multiplyScalar(bot.strafe * D.speed * 0.7);
+    move.copy(right).multiplyScalar(bot.strafe * D.speed * 0.75);
     const fwd = flat.clone().normalize();
-    if (dist > D.range + 5) move.addScaledVector(fwd, D.speed * 0.6);
-    else if (dist < D.range - 4) move.addScaledVector(fwd, -D.speed * 0.5);
+    if (dist > wantR + 4) move.addScaledVector(fwd, D.speed * 0.6);
+    else if (dist < wantR - 3) move.addScaledVector(fwd, -D.speed * 0.6);
   } else if (bot.mode === 'cover' || bot.mode === 'peek' || bot.mode === 'push') {
     move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? 0.7 : 1));
     if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * 0.4);
@@ -2022,6 +2070,11 @@ function updateBot(dt) {
   } else {
     move = botMoveTo(bot.target, D.speed);
   }
+  // read the fight: sidestep incoming projectiles, break line when the rail starts charging, get out of acid
+  const shot = Math.random() < D.read * dt * 30 ? incomingShot() : null;
+  if (shot) { const side = new THREE.Vector3(shot.z, 0, -shot.x).normalize(); bot.strafe = Math.sign(side.dot(right)) || 1; move.addScaledVector(side, bot.strafe * D.speed * 1.2); if (Math.random() < D.dodge * 0.15 && !(bot.hop > 0)) bot.vy = 4.6; }
+  if (sees && player.railCharge > 0 && Math.random() < D.read * dt * 10) { bot.strafe *= -1; bot.strafeT = 0.4; }
+  if (inHazard(bot.pos)) { const z = zones.find((q) => q.dps && (bot.pos.x - q.x) ** 2 + (bot.pos.z - q.z) ** 2 < (q.r + 0.4) ** 2); if (z) move.add(new THREE.Vector3(bot.pos.x - z.x, 0, bot.pos.z - z.z).setLength(D.speed)); }
   if (move.lengthSq() > D.speed * D.speed) move.setLength(D.speed);
   if (bot.blind > 0) { const t = performance.now(); move.set(Math.sin(t / 210) * 1.6, 0, Math.cos(t / 270) * 1.6); } // stumbling, blinded
   if (match.sd && outside(bot.pos, zone.r - 1.5)) move.set(-bot.pos.x, 0, -bot.pos.z).setLength(D.speed); // get inside the closing zone
@@ -2133,7 +2186,7 @@ function updateBroadcast(dt) {
   }
 }
 const sdMult = () => (match.sd ? 1.25 : 1); // PERKS OVERLOAD: everything hits harder on dead air
-function fmtClock(t) { if (!isFinite(t)) return 'PRACTICE'; const s = Math.ceil(t); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
+function fmtClock(t) { if (!isFinite(t)) return '∞'; const s = Math.ceil(t); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
 
 // ---------- Death-row broadcast dressing: stencils, sponsor banners, barcodes, blast walls, camera drones ----------
 {
@@ -3932,8 +3985,8 @@ addEventListener('resize', () => { if (lo.open) sizePreview(); });
 const MODES = {
   duel: { name: '1V1 PARDON DUEL', jp: '恩赦デュエル', ch: '01', tag: 'BEST OF 3 ROUNDS', color: '#ff2e93', clock: 90, sd: 20, hp: MAX_HP,
     desc: 'The classic. 150 HP, 90-second rounds, DEAD AIR sudden death in the last 20. First to two rounds wins. Goes on your record.' },
-  waves: { name: 'ENDLESS WAVES', jp: '無限ウェーブ', ch: '02', tag: 'ONE LIFE · NEW RIVAL EVERY WAVE', color: '#ffe03a', clock: 60, sd: 15, hp: MAX_HP, waves: true,
-    desc: 'One life. Every kill sends in a fresh convict. You heal 50 between waves and the rivals get sharper every 3 waves. How long can you stay on air?' },
+  waves: { name: 'ENDLESS WAVES', jp: '無限ウェーブ', ch: '02', tag: 'ONE LIFE · NO BREAKS', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, waves: true,
+    desc: 'One life, no breaks. Drop a convict and the next one is already coming. Each kill heals 50 and the rivals get sharper every 3 waves. How long can you stay on air?' },
   tourney: { name: 'PARDON TOURNAMENT', jp: '恩赦トーナメント', ch: '03', tag: 'QUARTER → SEMI → GRAND FINAL', color: '#2bf0ff', clock: 90, sd: 20, hp: MAX_HP, tourney: true,
     desc: 'Three best-of-3 bouts in a row, each rival tougher than the last. Lose once and you are out. Win the Grand Final for the pardon.' },
 };

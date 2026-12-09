@@ -163,3 +163,7 @@ Six weapons on one 12-point budget (Damage / Fire rate / Range / Handling), each
 - Post-match panel: REMATCH / NEXT BOUT / RUN IT BACK, CHANGE WEAPONS (back to loadout), MAIN MENU.
 - Full-auto guns: YARD RIFLE, CELL BUZZER (SMG), ION SPITTER (plasma). Light aim assist, floating damage numbers.
 - Weapon stats are tracked in the background per player preset (saved convict or preset fighter) in localStorage `deadair.wstats`; toggle on the main menu. PLAYER PROFILE (main menu, or PROFILE on a roster card) shows per-weapon rounds, W–L, win %, accuracy, damage per round, headshots, kills.
+
+## Smarter rivals + continuous waves
+- Bots read your weapon (stay out of reach of FLASHBULB/SMG/tether, crowd long guns), punish reloads, rail charges and slug cooldowns, re-peek from new angles after 1.5–3.5 s exposed, sidestep incoming projectiles, step out of acid, and flank when you camp. Knobs: `expose`, `read` in DIFF.
+- ENDLESS WAVES has no round breaks: each kill heals 50 and the next rival spawns out of sight ~1.6 s later.
