@@ -610,6 +610,16 @@
   #menu.lobby::after { opacity: .12; }
   @media (max-height: 520px), (max-width: 820px) { body:not(.ingame) #creator, body:not(.ingame) #loadout, body:not(.ingame) #modes, body:not(.ingame) #roster { top: 38px !important; }
     #lbBar .lb-tabs button { font-size: 12px; padding: 3px 7px; } #lbClose { font-size: 12px; padding: 1px 8px; margin-right: 150px; } }
+  /* throwables */
+  #nadeHud { font-family: 'Share Tech Mono', monospace; font-size: 14px; color: #ffe03a; margin-top: 2px; text-shadow: 1px 1px 0 #000; }
+  #nadeHud b { color: #fff; }
+  .lo-nades { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .lo-nades em { font-family: 'Special Elite', monospace; font-style: normal; font-size: 12px; color: #f2ead8aa; margin-right: 2px; }
+  #loadout .lo-nades button { font-size: 13px !important; padding: 3px 9px !important; background: #1c1d26 !important; color: #f2ead8 !important; border: 2px solid #f2ead855 !important; box-shadow: none !important; min-height: 0; }
+  #loadout .lo-nades button.on { background: #ffe03a !important; color: #14101e !important; border-color: #14101e !important; }
+  #tNade { right: 104px; bottom: 228px; width: 56px; height: 56px; font-size: 13px; background: #ffa21a; }
+  #flashFx.white { background: #fff; }
+  @media (max-height: 520px), (max-width: 820px) { #loadout .lo-nades button { font-size: 10px !important; padding: 1px 5px !important; } .lo-nades em { display: none; } }
 </style>
 </head>
 <body>
@@ -665,7 +675,7 @@
   <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-ptype" id="loPType"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
   <section class="lo-stats" id="loStats"></section>
   <section class="lo-perks" id="loPerks"></section>
-  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
+  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><div id="loNades" class="lo-nades"></div><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
 </div>
 <header class="lb-top" id="lbBar">
     <div class="lb-logo">DEAD AIR<small>デッド・エアー</small></div>
@@ -698,7 +708,7 @@
     <p id="record" class="ink"></p>
     <div class="controls" id="ctlDesktop">
       <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
-      <b>Shift</b> sprint · <b>C</b> crouch (running: slide) · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
+      <b>Shift</b> sprint · <b>C</b> crouch (running: slide) · <b>Space</b> jump · <b>R</b> reload · <b>G</b> throw · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
     </div>
     <div class="controls hidden" id="ctlTouch">
       <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
@@ -727,7 +737,7 @@
     <table><thead><tr><th>PLAYER</th><th>ROUNDS</th><th>KILLS</th><th>DAMAGE</th><th>ACCURACY</th><th>HEADSHOTS</th></tr></thead><tbody id="boardBody"></tbody></table>
   </div>
   <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
-  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div></div>
+  <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div><div id="nadeHud"></div></div>
   <div id="postMatch" class="hidden"><h2 id="pmTitle">PARDON GRANTED</h2><p id="pmSub"></p>
     <div class="pm-row"><button id="pmRematch" type="button">REMATCH <span>▶</span></button><button id="pmWeapons" type="button">CHANGE WEAPONS</button><button id="pmMenu" type="button">◀ MAIN MENU</button></div><small>試合終了 · MATCH OVER</small></div>
   <div id="beatPop" class="ink"></div>
@@ -743,6 +753,7 @@
   <button class="tb" id="tCrouch">DUCK</button>
   <button class="tb" id="tSlide">SLIDE</button>
   <button class="tb" id="tReload">R</button>
+  <button class="tb" id="tNade">NADE</button>
   <button class="tb" id="tPause" aria-label="Pause">II</button>
   <button class="tb" id="tBoard" aria-label="Scoreboard">☰</button>
   <button class="tb" id="tCam" aria-label="Switch camera">CAM</button>

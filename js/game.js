@@ -1445,6 +1445,7 @@ function hurtFlash(big) {
 }
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
+  if (nadesReady) { const N = NADES[nadeId], n = player.nades ?? 0; $('nadeHud').innerHTML = `${'●'.repeat(n)}${'○'.repeat(Math.max(0, NADE_COUNT - n))} <b>${N.name}</b> [G]`; }
   const hpPct = Math.max(0, player.hp) / MAX_HP;
   $('hpFill').style.width = Math.min(1, hpPct) * 100 + '%';
   $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
@@ -1509,6 +1510,7 @@ function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
   Object.assign(player, { hp: MAX_HP, ammo: magSize(), orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
+  if (nadesReady) { player.nades = NADE_COUNT; bot.nades = NADE_COUNT; bot.nadeCd = 4; clearNades(); }
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0); player.ground = 0; player.camY = null; player.air = false;
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
@@ -1589,6 +1591,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   const pAim = playerAimPoint(); let best = null, bs = Infinity;
   for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
   bot.pos.set(best ? best.x : -player.pos.x, best ? best.y : 0, best ? best.z : -player.pos.z);
+  bot.nades = NADE_COUNT; bot.nadeCd = 5; bot.nadeType = oneOf(NADE_ORDER);
   Object.assign(bot, { baseY: bot.pos.y, vy: 0, hop: 0, hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
@@ -1663,7 +1666,7 @@ function endRound(playerWon) {
   updateHud();
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
     if (playerWon) { // no break: the next convict drops in while you keep playing
-      dropHeal(bot.pos); match.respawnT = 1.6; match.round++;
+      dropHeal(bot.pos); match.respawnT = 1.6; match.round++; player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1);
       banner(`WAVE ${match.you} CLEARED`, `MED KIT DROPPED · NEXT CONVICT INCOMING`); hype(0.8);
       setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1400);
     } else {
@@ -1754,6 +1757,7 @@ function slideOrCrouch() {
 addEventListener('keydown', (e) => {
   keys[e.code] = true; if (e.code.startsWith('Arrow') && match.state !== 'menu') e.preventDefault();
   if (e.code === 'KeyR') startReload();
+  if ((e.code === 'KeyG' || e.code === 'KeyQ') && !e.repeat) throwNade();
   if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
   if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
   if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) { e.preventDefault(); slideOrCrouch(); }
@@ -1841,6 +1845,7 @@ if (IS_TOUCH) {
   btn('tCrouch', () => { slideOrCrouch(); $('tCrouch').classList.toggle('on', player.crouch); });
   btn('tSlide', () => { if (Math.hypot(player.vel.x, player.vel.z) > MOVE.walk * 0.8) slideOrCrouch(); else { player.vel.add(new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).multiplyScalar(MOVE.walk)); slideOrCrouch(); } });
   btn('tReload', () => startReload());
+  btn('tNade', () => throwNade());
   btn('tCam', () => setView(!thirdPerson));
   $('tBoard').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (match.state !== 'matchEnd') setBoard($('board').classList.contains('hidden')); });
   $('tPause').addEventListener('pointerdown', (e) => { e.stopPropagation(); setPaused(true); });
@@ -1974,7 +1979,8 @@ function updatePlayer(dt) {
   if (sprint) player.crouch = false;
   const busy = player.cd > 0 || player.railCharge > 0, H = HANDLING[wid()];
   const onPuddle = wid() === 'splatter' && zones.some((z) => z.dps && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r); // HAZMAT
-  const speed = (player.crouch ? MOVE.crouch : player.ads ? MOVE.ads : sprint && !busy ? MOVE.sprint : MOVE.walk) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
+  player.shockT = Math.max(0, (player.shockT || 0) - dt);
+  const speed = (player.shockT > 0 ? 0.45 : 1) * (player.crouch ? MOVE.crouch : player.ads ? MOVE.ads : sprint && !busy ? MOVE.sprint : MOVE.walk) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
   const wish = new THREE.Vector3(
     -Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * side, 0,
     -Math.cos(player.yaw) * fwd - Math.sin(player.yaw) * side);
@@ -2274,6 +2280,7 @@ function updateBot(dt) {
     botShoot(dist, aim, move.length());
   }
 
+  botMaybeThrow(dt, sees, dist);
   // turn smoothly (faster on harder levels)
   let dy = desiredYaw - bot.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   bot.yaw += dy * Math.min(1, dt * D.turn);
@@ -3474,15 +3481,16 @@ function updateProjs(dt) {
   for (let i = zones.length - 1; i >= 0; i--) {
     const z = zones[i]; z.t -= dt;
     z.mesh.material.opacity = Math.min(z.alpha, z.t * 1.5) * (z.dps ? 0.8 + Math.sin(performance.now() / 120) * 0.2 : 1);
-    if (z.dps && !bot.dead && (z.tick = (z.tick || 0) - dt) <= 0 && (bot.pos.x - z.x) ** 2 + (bot.pos.z - z.z) ** 2 < z.r * z.r) { // acid burn
+    if (z.dps && !z.byBot && !bot.dead && (z.tick = (z.tick || 0) - dt) <= 0 && (bot.pos.x - z.x) ** 2 + (bot.pos.z - z.z) ** 2 < z.r * z.r) { // acid burn
       z.tick = 0.5; damageBot(z.dps * 0.5, false, botCenter().setY(0.3), _UP); paintBurst(new THREE.Vector3(bot.pos.x, 0.2, bot.pos.z), ACID, 4, 2);
     }
+    if (z.byBot && player.hp > 0 && (z.ptick = (z.ptick || 0) - dt) <= 0 && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r && player.pos.y < 0.6) { z.ptick = 0.5; hurtPlayer(z.dps * 0.5, new THREE.Vector3(z.x, 0, z.z), false); }
     if (z.t <= 0) { scene.remove(z.mesh); zones.splice(i, 1); }
   }
   for (let i = smokes.length - 1; i >= 0; i--) {
     const s = smokes[i]; s.t -= dt;
     const k = Math.min(1, s.t / 1.2, (s.max - s.t) / 0.4);
-    s.group.scale.setScalar(Math.max(0.01, k)); s.r = 2.7 * k;
+    s.group.scale.setScalar(Math.max(0.01, k) * (s.R ? s.R / 2.7 : 1)); s.r = (s.R || 2.7) * k;
     s.group.rotation.y += dt * 0.2;
     if (s.t <= 0) { scene.remove(s.group); smokes.splice(i, 1); }
   }
@@ -5060,7 +5068,7 @@ function tick() {
     }
     updatePlayer(dt);
     updateBot(dt);
-    if (!paused) { updateProjs(dt); updateBroadcast(dt); }
+    if (!paused) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); }
     updateHud();
   } else {
     // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
@@ -5087,7 +5095,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -5104,7 +5112,7 @@ function lbRefresh() {
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
   $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModeBtn').style.setProperty('--mc', m.color);
-  $('lbWpn').textContent = `WEAPON: ${w.name} ✎`;
+  $('lbWpn').textContent = `WEAPON: ${w.name} · ${typeof nadesReady !== 'undefined' && nadesReady ? NADES[nadeId].name : ''} ✎`;
   document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
   const key = fighterId + '|' + wid() + '|' + JSON.stringify(fighterId === 'custom' ? custom : '');
   if (false && key !== lb.key) {
@@ -5228,3 +5236,132 @@ $('quality').onclick = () => { applyQuality({ low: 'medium', medium: 'high', hig
 setTimeout(snapStatic, 300);
 setTimeout(() => { mergeStatic(); applyQuality(quality); }, 1600);
 window.__dustline.PERF = PERF;
+
+// ---------- THROWABLES: salvaged grenades and smoke tins (G / Q, or NADE on phones) ----------
+// Two per round (waves: +1 per convict dropped). Pick the type in LOADOUT. The rival carries its own and throws them too.
+const NADES = {
+  frag:    { name: 'SHIV FRAG', jp: '破片', desc: 'Tin-can frag. Bounces, 2 s fuse, big blast.', color: 0x8a8f5a, fuse: 2.0, bounce: 0.45 },
+  whiteout:{ name: 'WHITEOUT', jp: '閃光', desc: 'One blinding white pop. Blinds anyone looking at it.', color: 0xe8e8f0, fuse: 1.4, bounce: 0.45 },
+  shock:   { name: 'SPARK PLUG', jp: '電撃', desc: 'Shock charge. Stuns and slows everyone close by.', color: 0x2bf0ff, fuse: 1.6, bounce: 0.4 },
+  molotov: { name: 'BOTTLE FIRE', jp: '火炎', desc: 'Breaks on impact. Fire pool blocks a lane for 5 s.', color: 0x9a5a2a, fuse: 0, bounce: 0 },
+  smoke:   { name: 'SMOKE TIN', jp: '煙幕', desc: 'Thick smoke for 10 s. Nobody sees through it.', color: 0x8a7fb8, fuse: 1.2, bounce: 0.35 },
+};
+const NADE_ORDER = Object.keys(NADES), NADE_COUNT = 2, nades = [];
+var nadesReady = true; // eslint-disable-line no-var -- read by updateHud before this point runs
+let nadeId = 'frag';
+try { if (NADES[localStorage.getItem('deadair.nade')]) nadeId = localStorage.getItem('deadair.nade'); } catch (e) { /* storage unavailable */ }
+function setNade(id) { nadeId = NADES[id] ? id : 'frag'; try { localStorage.setItem('deadair.nade', nadeId); } catch (e) { /* storage unavailable */ } renderNadePick(); lbRefresh(); }
+function renderNadePick() {
+  const el = $('loNades'); if (!el) return;
+  el.innerHTML = '<em>THROWABLE</em>' + NADE_ORDER.map((id) => `<button type="button" data-n="${id}" class="${id === nadeId ? 'on' : ''}" title="${NADES[id].desc}">${NADES[id].name}</button>`).join('');
+  el.querySelectorAll('button').forEach((b) => b.onclick = () => { setNade(b.dataset.n); uiSound('click'); });
+}
+renderNadePick();
+function nadeMesh(type) {
+  const N = NADES[type], g = new THREE.Group();
+  if (type === 'molotov') {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.22, 10), toon(N.color)); g.add(b);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.1, 8), toon(N.color)); neck.position.y = 0.15; g.add(neck);
+    const rag = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 6), new THREE.MeshBasicMaterial({ color: 0xff8a1f })); rag.position.y = 0.25; g.add(rag);
+  } else {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 12), toon(N.color)); g.add(c); outline(c, 0.015);
+    const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.05, 12), toon(type === 'shock' ? 0x14101e : 0xffd400)); g.add(tape);
+    const pin = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 4, 10), toon(0xcfcfcf)); pin.position.y = 0.13; g.add(pin);
+  }
+  return g;
+}
+function launchNade(type, from, vel, byBot) {
+  const m = nadeMesh(type); m.position.copy(from); scene.add(m);
+  nades.push({ type, mesh: m, pos: from.clone(), vel, fuse: NADES[type].fuse || 4, byBot, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, 0) });
+  sfx('hop', 0.6);
+}
+function throwNade() {
+  if (!canShoot() || player.hp <= 0 || !(player.nades > 0) || player.reload > 0 || match.state !== 'playing') return;
+  player.nades--; updateHud();
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const from = new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z).addScaledVector(dir, 0.5);
+  const vel = dir.clone().multiplyScalar(17).add(new THREE.Vector3(0, 3.5, 0)).add(new THREE.Vector3(player.vel.x * 0.5, 0, player.vel.z * 0.5));
+  launchNade(nadeId, from, vel, false); botHeard(player.pos);
+  player.recoil = Math.max(player.recoil, 0.3);
+}
+function clearNades() { for (const n of nades) scene.remove(n.mesh); nades.length = 0; }
+function updateNades(dt) {
+  for (let i = nades.length - 1; i >= 0; i--) {
+    const n = nades[i], N = NADES[n.type];
+    n.vel.y -= 16 * dt;
+    const step = n.vel.clone().multiplyScalar(dt), len = step.length();
+    let impact = false;
+    if (len > 1e-5) {
+      _pr.set(n.pos, step.clone().normalize()); _pr.far = len + 0.1;
+      const h = _pr.intersectObjects(solids, true)[0];
+      if (h && h.face) {
+        impact = true; const nrm = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        if (N.bounce) { n.vel.reflect(nrm).multiplyScalar(N.bounce); n.pos.copy(h.point).addScaledVector(nrm, 0.1); sfx('clang', 0.25); }
+        else n.pos.copy(h.point).addScaledVector(nrm, 0.1);
+      } else n.pos.add(step);
+    }
+    // direct hit on a body also counts as impact for the bottle
+    if (!n.byBot && !bot.dead && Math.hypot(n.pos.x - bot.pos.x, n.pos.z - bot.pos.z) < 0.5 && n.pos.y > bot.pos.y && n.pos.y < bot.pos.y + 2) impact = true;
+    if (n.byBot && Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) < 0.5 && n.pos.y > player.pos.y && n.pos.y < player.pos.y + 2) impact = true;
+    const g = groundAt(n.pos.x, n.pos.z, n.pos.y + 0.05, 0.1, 0.3);
+    if (n.pos.y < g + 0.09) { n.pos.y = g + 0.09; impact = true; if (N.bounce) { if (n.vel.y < -1.2) sfx('clang', 0.2); n.vel.y = Math.abs(n.vel.y) * N.bounce; n.vel.x *= 0.7; n.vel.z *= 0.7; } }
+    n.mesh.position.copy(n.pos); n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.z += n.spin.y * dt;
+    n.fuse -= dt;
+    if ((N.fuse === 0 && impact) || (N.fuse > 0 && n.fuse <= 0) || n.pos.y < -5) { detonate(n); scene.remove(n.mesh); nades.splice(i, 1); }
+  }
+}
+function hurtPlayer(dmg, from, big) {
+  if (player.hp <= 0 || match.state !== 'playing') return;
+  dmg *= (F().kind === 'Robot' ? 0.85 : 1);
+  player.hp -= dmg; player.hurtT = 0; hitDir(from, big); hurtFlash(big); sfx('hurt'); addShake(big ? 0.2 : 0.1);
+  stats.bot.dmg += dmg;
+  if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
+  updateHud();
+}
+function looksAt(eye, fwd, p) { const to = p.clone().sub(eye); const d = to.length(); return d < 16 && to.normalize().dot(fwd) > 0.3 && !blocked(eye, p); }
+function detonate(n) {
+  const p = n.pos.clone(), dir = new THREE.Vector3(0, 1, 0), pc = playerAimPoint();
+  const pl = (r) => player.hp > 0 && pc.distanceTo(p) < r && !blocked(p.clone().setY(Math.max(p.y, 0.3)), pc);
+  if (n.type === 'frag') {
+    starBurst(p.clone().setY(Math.max(0.6, p.y)), 0xff8a1f, 1.8); boostRing(p, 0xff8a1f); dustPuff(p, 10, 0.35); sfx('boom', 1.5); sfx('shot', 1.2); addShake(0.25);
+    if (n.byBot) { if (pl(5.5)) hurtPlayer(90 * (1 - 0.6 * pc.distanceTo(p) / 5.5), p, true); }
+    else { splash(p, 5.5, 90, dir); if (pl(5.5)) hurtPlayer(45 * (1 - 0.6 * pc.distanceTo(p) / 5.5), p, false); }
+  } else if (n.type === 'whiteout') {
+    starBurst(p.clone().setY(Math.max(0.6, p.y)), 0xffffff, 1.3); sfx('flash', 1.2);
+    const bEye = botEye(), bFwd = new THREE.Vector3(Math.sin(bot.yaw), 0, Math.cos(bot.yaw));
+    if (!bot.dead && (n.byBot ? false : looksAt(bEye, bFwd, p) || bEye.distanceTo(p) < 4)) { bot.blind = Math.max(bot.blind, 2.4); bot.seeTime = 0; hype(0.45, 'mint'); }
+    const eye = camera.position.clone(), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    if (player.hp > 0 && (looksAt(eye, fwd, p) || eye.distanceTo(p) < 3.5)) { // one white pop, then a slow fade (no strobing)
+      const k = Math.min(1, 1.2 - eye.distanceTo(p) / 16), el = $('flashFx');
+      el.style.transition = 'none'; el.style.opacity = 0.95 * k; requestAnimationFrame(() => { el.style.transition = `opacity ${(1.6 + 1.2 * k).toFixed(1)}s ease-in`; el.style.opacity = 0; });
+    }
+  } else if (n.type === 'shock') {
+    boostRing(p, 0x2bf0ff); boostRing(p.clone().setY(p.y + 0.5), 0x2bf0ff); starBurst(p.clone().setY(Math.max(0.6, p.y)), 0x2bf0ff, 1.2); sfx('zap', 1.2);
+    if (!n.byBot && !bot.dead && botCenter().distanceTo(p) < 4.5 && !blocked(p.clone().setY(Math.max(p.y, 0.3)), botCenter())) { damageBot(25, false, botCenter(), dir); bot.stun = Math.max(bot.stun || 0, 1.3); bot.seeTime = 0; }
+    if (pl(4.5)) { hurtPlayer(n.byBot ? 25 : 10, p, false); player.shockT = 1.5; }
+  } else if (n.type === 'molotov') {
+    sfx('splash', 1.2); starBurst(p.clone().setY(Math.max(0.4, p.y)), 0xff6a1a, 1.1);
+    paintZone(p.x, p.z, 2.8, 0xff6a1a, 5, 0.75, 24); zones[zones.length - 1].byBot = n.byBot;
+    for (let k = 0; k < 6; k++) paintBurst(p.clone().setY(0.3), 0xffb02a, 4, 3);
+  } else if (n.type === 'smoke') {
+    sfx('splash', 0.8); smokeCloud(p); const sm = smokes[smokes.length - 1]; sm.t = sm.max = 10; sm.R = 4;
+  }
+}
+// The rival throws too: frag/fire at you when you hide, smoke when it's hurt and backing off, flash/shock before a push
+function botMaybeThrow(dt, sees, dist) {
+  bot.nadeCd = (bot.nadeCd ?? 4) - dt;
+  if (!(bot.nades > 0) || bot.nadeCd > 0 || bot.dead || bot.blind > 0 || bot.stun > 0 || match.state !== 'playing') return;
+  const t = bot.nadeType || (bot.nadeType = oneOf(NADE_ORDER)), D = bot.diff;
+  let at = null;
+  if ((t === 'frag' || t === 'molotov') && !sees && bot.lastSeen && bot.unseenT > 1 && bot.unseenT < 6 && bot.lastSeen.distanceTo(bot.pos) > 7 && bot.lastSeen.distanceTo(bot.pos) < 24) at = bot.lastSeen.clone();
+  if ((t === 'whiteout' || t === 'shock') && sees && dist > 6 && dist < 16 && (bot.mode === 'push' || Math.random() < 0.3)) at = player.pos.clone();
+  if (t === 'smoke' && bot.hp < MAX_HP * 0.45 && sees && dist < 22) at = bot.pos.clone().lerp(player.pos, 0.35);
+  if (!at || Math.random() > D.push * dt * 6) return;
+  bot.nades--; bot.nadeCd = 7 + Math.random() * 4;
+  const from = new THREE.Vector3(bot.pos.x, bot.baseY + 1.7, bot.pos.z);
+  const dx = at.x - from.x, dz = at.z - from.z, dh = Math.hypot(dx, dz), T = Math.min(1.4, Math.max(0.5, dh / 14)), miss = (1 - D.track) * 2.5;
+  const vel = new THREE.Vector3(dx / T + (Math.random() - 0.5) * miss, (at.y + 0.2 - from.y + 0.5 * 16 * T * T) / T, dz / T + (Math.random() - 0.5) * miss);
+  launchNade(t, from, vel, true);
+}
+window.__nadeStep = (dt) => updateNades(dt);
+lbRefresh();
