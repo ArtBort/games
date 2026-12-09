@@ -153,3 +153,7 @@ Six weapons on one 12-point budget (Damage / Fire rate / Range / Handling), each
 - **SPLATTERJET** (CORROSIVE GLOB): gravity arc, 22 direct, puddle 30/s for 3 s, corroded targets take +15%.
 - **FLASHBULB** (FLAK BURST): 9 hitscan shards in a 25° cone, 14 each, falls to 0 at 10 m, 5+ shards blind 0.8 s.
 - **JUMPSTART** (ARC TETHER): hold fire, 12 m sticky tether, 90 dmg/s, 1.5 s unbroken = 0.6 s stun, 3 s heat then 1.5 s vent.
+
+## Body motion and random rivals
+- `animateBody()` drives both fighters: distance-based gait, hips shifting over the planted foot, lean into speed (with lag), strafe steps, airborne tuck, gun at the shoulder when aiming, carried lower on a run, recoil kick, breathing at rest, and a flinch on every hit.
+- Every match rolls a new rival (`rollRival()`): usually a freshly generated convict with a random callsign, sometimes a preset fighter, with a random weapon model. Name shows on the scoreboard, intro and board.

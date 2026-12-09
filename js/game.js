@@ -465,7 +465,7 @@ function drawJumbotron() {
     if (lead === 'you' || lead === 'bot') { g.fillStyle = lead === 'you' ? '#1fa6a0' : '#ff2e93'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let x = -h; x < w; x += 60) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 26, h); g.lineTo(x + 26 + h, 0); g.lineTo(x + h, 0); g.fill(); } }
     g.font = '900 30px "Russo One", Impact, sans-serif'; g.fillStyle = match.sd ? '#ffe600' : '#ff2e55'; g.fillText(match.sd ? '☠ DEAD AIR · SUDDEN DEATH' : '● LIVE · DEAD AIR', w / 2, 30);
     g.font = '900 92px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffffff'; g.strokeStyle = '#14101e'; g.lineWidth = 10;
-    const name = lead === 'you' ? F().name : lead === 'bot' ? 'VOLT' : 'DEAD EVEN';
+    const name = lead === 'you' ? F().name : lead === 'bot' ? rival.name : 'DEAD EVEN';
     g.strokeText(name, w / 2, 108, w - 30); g.fillText(name, w / 2, 108, w - 30);
     g.font = '900 34px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffe600';
     g.fillText(lead === 'even' ? `ROUND ${match.round}` : `LEADS THE DUEL · ROUND ${match.round}`, w / 2, 168, w - 30);
@@ -1410,7 +1410,7 @@ function resetRound() {
     match.intro = [
       { t: 11.9, b: 'DEATH ROW LIVE', sub: 'ONE PARDON ON THE LINE', say: 'intro', hype: 0.5 },
       { t: 8.0, b: F().name, sub: F().tag, say: 'mint', team: 'mint' },
-      { t: 5.5, b: 'VOLT', sub: 'INMATE #0001 · GRID SABOTAGE', say: 'pink', team: 'pink' },
+      { t: 5.5, b: rival.name, sub: rival.tag, say: 'pink', team: 'pink' },
       { t: 2.1, say: 'round1' },
     ];
   } else {
@@ -1433,21 +1433,42 @@ function saveResult(won) {
 function showRecord() {
   const r = loadRecord(), names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
   const parts = Object.keys(names).filter((k) => r[k]).map((k) => `${names[k]} ${r[k].w}–${r[k].l}`);
-  $('record').textContent = parts.length ? 'Your record vs VOLT (W–L): ' + parts.join(' · ') : 'No matches played yet';
+  $('record').textContent = parts.length ? 'Your record vs the cellblock (W–L): ' + parts.join(' · ') : 'No matches played yet';
 }
 function renderBoard() {
   const acc = (s) => (s.shots ? Math.round((s.hits / s.shots) * 100) : 0) + '%';
   const row = (name, cls, wins, s) => `<tr class="${cls}"><td>${name}</td><td>${wins}</td><td>${s.kills}</td><td>${Math.round(s.dmg)}</td><td>${acc(s)}</td><td>${s.heads}</td></tr>`;
-  $('boardBody').innerHTML = row(F().name, 'you', match.you, stats.you) + row('VOLT', 'bot', match.bot, stats.bot);
+  $('boardBody').innerHTML = row(F().name, 'you', match.you, stats.you) + row(rival.name, 'bot', match.bot, stats.bot);
   $('boardRound').textContent = match.state === 'matchEnd' ? 'FINAL' : `ROUND ${match.round} · ${stats.diff.toUpperCase()}`;
 }
 function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
 
+
+// ---------- Random rival: a new AI convict (look, name, gear) every match ----------
+const rival = { name: 'VOLT', tag: 'INMATE #0001 · GRID SABOTAGE', css: ['#ff2e93', '#14101e', '#ffe03a'] };
+function rollRival() {
+  let f, name;
+  const presets = Object.keys(FIGHTERS).filter((id) => id !== 'custom' && id !== fighterId);
+  if (Math.random() < 0.35 && presets.length) { f = FIGHTERS[pick(presets)]; name = f.name; }
+  else { // a fresh convict off the intake belt
+    const keep = JSON.stringify(custom); randomizeBuild();
+    const c = JSON.parse(JSON.stringify(custom)); Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(keep));
+    c.inmate = String(1000 + Math.floor(Math.random() * 8999)); f = customFighter(c); name = c.name;
+  }
+  const w = pick(GEAR_ORDER);
+  Object.assign(rival, { name, tag: f.tag, css: f.css, kind: f.kind });
+  const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0xffc0e0 });
+  botMesh.clear(); while (r.children.length) botMesh.add(r.children[0]);
+  for (const k of Object.keys(botMesh.userData)) delete botMesh.userData[k]; Object.assign(botMesh.userData, r.userData);
+  bot.anim = {};
+  $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
+}
 function startMatch(diff, mode = 'duel') {
   match.firstBlood = false;
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
   $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
+  rollRival();
   lockPointer(); // first, while the tap still counts as a user gesture
   bot.diff = DIFF[diff] || DIFF.normal;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
@@ -1557,7 +1578,6 @@ function applyReloadPose() {
   while (r >= 0 && player.reloadStep < steps.length && r >= steps[player.reloadStep][0]) sfx(steps[player.reloadStep++][1], 1.2);
 }
 const BPM = 112;
-function beatBob() { return Math.abs(Math.sin(performance.now() / 1000 * Math.PI * BPM / 60)); }
 function startReload() { if (player.reload <= 0 && player.ammo < magSize() && match.state === 'playing') { player.reload = reloadTime(); player.reloadStep = 0; } }
 
 // ---------- Touch controls (phones / tablets) ----------
@@ -1680,10 +1700,47 @@ function updateDeath(mesh, d, dt) {
     pool.scale.set(0.05, 0.05, 1); fx.push({ obj: pool, life: 1, max: 1, grow: 1.1, keep: true });
   }
 }
+// Procedural body motion (shared by the player's body and the rival): distance-driven gait with weight shift,
+// lean into acceleration, strafe steps, a gun held at the shoulder, breathing at rest, and a flinch on every hit.
+const _zero3 = new THREE.Vector3();
+function animateBody(mesh, st, vel, dt, opt = {}) {
+  st.phase = st.phase || 0; st.flinch = Math.max(0, (st.flinch || 0) - dt * 4); st.lean = st.lean || new THREE.Vector2();
+  const yaw = mesh.rotation.y, fx_ = Math.sin(yaw), fz = Math.cos(yaw);
+  const fwd = vel.x * fx_ + vel.z * fz, side = vel.x * fz - vel.z * fx_, sp = Math.hypot(vel.x, vel.z);
+  const k = Math.min(1, sp / 6.6), air = !!opt.air;
+  st.phase += (air ? 0 : sp * dt / 1.25) * Math.PI; // one stride ≈ 2.5 m at a run
+  const ph = st.phase, t = performance.now() / 1000;
+  // lean follows speed with some lag, so starts and stops have weight
+  st.lean.x += ((fwd / 6.6) * 0.16 - st.lean.x) * Math.min(1, dt * 6);
+  st.lean.y += ((-side / 6.6) * 0.12 - st.lean.y) * Math.min(1, dt * 6);
+  const sway = Math.sin(ph) * 0.045 * k; // hips shift over the planted foot
+  mesh.rotation.order = 'YXZ';
+  mesh.rotation.x = st.lean.x - st.flinch * 0.28 + (sp < 0.3 ? Math.sin(t * 1.7) * 0.008 : 0);
+  mesh.rotation.z = st.lean.y + sway + (opt.twitch || 0);
+  // legs: forward/back swing with a strafe component; airborne tucks
+  const dirF = sp > 0.05 ? fwd / sp : 1, dirS = sp > 0.05 ? side / sp : 0;
+  const amp = (0.25 + 0.5 * k) * Math.min(1, sp / 1.2);
+  const L = mesh.children[0], R = mesh.children[1];
+  if (air) { L.rotation.set(-0.5, 0, 0); R.rotation.set(0.25, 0, 0); }
+  else {
+    L.rotation.x = Math.sin(ph) * amp * dirF; R.rotation.x = -Math.sin(ph) * amp * dirF;
+    L.rotation.z = Math.max(0, Math.sin(ph)) * amp * 0.5 * dirS; R.rotation.z = Math.max(0, -Math.sin(ph)) * amp * 0.5 * dirS;
+  }
+  // arms: gun up at the shoulder; carried lower and swinging a little on a run when not aiming; recoil kicks the arms
+  if (!opt.keepArms) {
+    const aim = opt.aim ? 1 : 0, carry = (1 - aim) * k;
+    const bob = Math.sin(ph * 2) * 0.05 * k, kick = (opt.recoil || 0) * 0.25;
+    mesh.children[4].rotation.set(-0.35 + carry * 0.3 + bob - kick - st.flinch * 0.3, 0, -0.08);
+    mesh.children[5].rotation.set(-0.35 + carry * 0.3 - bob - kick - st.flinch * 0.2, 0, 0.08);
+  }
+  // vertical: two dips per stride, breathing at rest
+  return air ? 0 : sp > 0.3 ? -Math.abs(Math.cos(ph)) * 0.05 * (0.4 + k) + 0.03 * (0.4 + k) : Math.sin(t * 1.7) * 0.006;
+}
 function resetPose(mesh) {
   mesh.scale.set(1, 1, 1);
   mesh.children[4].rotation.set(-0.35, 0, -0.08); mesh.children[5].rotation.set(-0.35, 0, 0.08);
   mesh.children[0].rotation.set(0, 0, 0); mesh.children[1].rotation.set(0, 0, 0);
+  mesh.rotation.order = 'YXZ'; mesh.rotation.x = 0; mesh.rotation.z = 0;
 }
 function updatePlayer(dt) {
   const canMove = match.state === 'playing' || match.state === 'roundEnd';
@@ -1728,9 +1785,7 @@ function updatePlayer(dt) {
     const air = player.pos.y > 0.01 ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
     playerMesh.scale.set(1 / Math.sqrt(st), (player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
-    if (player.vel.length() < 0.5 && player.pos.y < 0.01) playerMesh.position.y += beatBob() * 0.035;
-    const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.round(Math.sin(performance.now() / (sprint ? 80 : 110)) * 2) / 2 * 0.5 : 0; // pose-to-pose
-    playerMesh.children[0].rotation.x = sw; playerMesh.children[1].rotation.x = -sw;
+    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.pos.y > 0.01, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
     if (player.hp > 0) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
       playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
@@ -1830,8 +1885,7 @@ function updateBot(dt) {
     bot.pos.addScaledVector(bot.kb, dt); const bx = bot.pos.x, bz = bot.pos.z; bot.kb.multiplyScalar(Math.max(0, 1 - dt * 6)); resolveCircle(bot.pos, PLAYER_R);
     if (bot.slam > 0 && bot.kb.length() > 3 && Math.hypot(bot.pos.x - bx, bot.pos.z - bz) > 0.004) { bot.kb.set(0, 0, 0); wallSlam(); }
   }
-  if (bot.stun > 0) { bot.stun -= dt; botMesh.rotation.z = Math.sin(performance.now() / 40) * 0.06; return; } // shocked: twitching in place
-  botMesh.rotation.z = 0;
+  if (bot.stun > 0) { bot.stun -= dt; animateBody(botMesh, bot.anim || (bot.anim = {}), bot.kb && bot.kb.lengthSq() > 0.1 ? bot.kb : _zero3, dt, { twitch: Math.sin(performance.now() / 40) * 0.06 }); return; } // shocked/staggered: twitching in place
   const eye = botEye(), aim = playerAimPoint();
   const toPlayer = aim.clone().sub(eye), flat = toPlayer.clone().setY(0);
   const dist = toPlayer.length();
@@ -1921,10 +1975,8 @@ function updateBot(dt) {
   bot.stuckT += dt;
   if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
-  const legs = [botMesh.children[0], botMesh.children[1]];
-  const sw = move.lengthSq() > 0.1 ? Math.round(Math.sin(performance.now() / 110) * 2) / 2 * 0.5 : 0; // pose-to-pose
-  bot.pos.y = bot.hop > 0 ? bot.hop : move.lengthSq() > 0.1 ? 0 : beatBob() * 0.035; // idle: nodding to the beat
-  legs[0].rotation.x = sw; legs[1].rotation.x = -sw;
+  const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, aim: sees || bot.cd < 0.3 });
+  bot.pos.y = bot.hop > 0 ? bot.hop : Math.max(0, bob);
 }
 function botShoot(dist, aim, selfSpeed = 0) {
   const D = bot.diff;
@@ -1948,7 +2000,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg; player.hurtT = 0; wardenHit(null);
-    hurtFlash(head); sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
+    hurtFlash(head); (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
     if (player.hp > 0 && player.hp <= MAX_HP * 0.3 && !match.lowYou) { match.lowYou = true; if (caster.talk <= 0) say('youlow'); }
@@ -2983,7 +3035,7 @@ function damageBot(dmg, head, point, dir) {
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
   stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) stats.you.heads++; wardenHit(null);
   bot.hp -= dmg;
-  showHit(head); sfx(head ? 'head' : 'hit');
+  showHit(head); sfx(head ? 'head' : 'hit'); (bot.anim || (bot.anim = {})).flinch = head ? 1.4 : 1;
   hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
   if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['head1', 'head2', 'head3']));
   if (bot.hp > 0 && bot.hp <= MAX_HP * 0.3 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('voltlow'); }
@@ -3696,7 +3748,7 @@ const MODES = {
   sudden: { name: 'DEAD AIR SUDDEN DEATH', jp: '一撃必殺', ch: '02', tag: '1-HIT · FAST ROUNDS', color: '#ffe03a', clock: 30, sd: 15, hp: 1,
     desc: 'One hit kills. 30-second rounds, and the arena starts closing at 0:15. Best of 3.' },
   trials: { name: 'BOT TRIALS', jp: '練習試合', ch: '03', tag: 'PRACTICE VS AI CONVICT', color: '#2bf0ff', clock: Infinity, sd: 0, hp: MAX_HP,
-    desc: 'Practice against VOLT with no round clock. Nothing goes on your record.' },
+    desc: 'Practice against a random AI convict with no round clock. Nothing goes on your record.' },
 };
 const MODE_ICON = {
   duel: '<circle cx="18" cy="20" r="11"/><circle cx="46" cy="20" r="11"/><text x="32" y="26" text-anchor="middle" class="a" font-size="16" font-weight="900">VS</text>',
@@ -4503,7 +4555,7 @@ function tick() {
       while (match.intro?.length && match.timer <= match.intro[0].t) {
         const e = match.intro.shift();
         if (e.say) say(e.say, { urgent: true });
-        if (e.b === 'YOU' || e.b === 'VOLT') { /* fighter intro */ }
+        if (e.b === 'YOU' || e.b === rival.name) { /* fighter intro */ }
         if (e.b) banner(e.b, e.sub);
         if (e.hype) hype(e.hype);
         if (e.team) hype(0.9, e.team);
