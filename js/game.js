@@ -1764,7 +1764,7 @@ function fmtClock(t) { const s = Math.ceil(t); return `${(s / 60) | 0}:${String(
   // the pardon line itself: a hazard stripe across the middle of the arena
   plane(ARENA * 2, 0.45, (g, w, h) => { for (let x = 0; x < w; x += 32) { g.fillStyle = (x / 32) % 2 ? '#14101e' : '#ffe03a'; g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); } }, 0, 0.013, 0, 0, -Math.PI / 2);
   // wall signage, facing into the arena
-  const SPONSORS = [['NEO-FIZZ', 'ネオフィズ', '#ff2e93'], ['PON-PON CO.', 'ポンポン', '#ff7a1a'], ['OMNIVISION', '全視テレビ', '#2bf0ff'], ['KROMACOAT', 'クロマ塗料', '#ffe03a']];
+  const SPONSORS = [['NEKOCOLA', 'ネコーラ', '#ff8ac4'], ['KABOOM NOODLE', 'カブーム麺', '#ff7a1a'], ['DENPA MOBILE', '電波モバイル', '#2bf0ff'], ['OMNIPARDON', 'オムニパードン', '#ffd75a']];
   for (let side = 0; side < 4; side++) {
     const ang = side * Math.PI / 2, nx = Math.sin(ang), nz = Math.cos(ang), tx = Math.cos(ang), tz = -Math.sin(ang), d = ARENA - 0.25;
     const at = (off, y) => [-nx * d + tx * off, y, -nz * d + tz * off];
@@ -2349,32 +2349,32 @@ const PERK_ICON = {
 };
 const GEAR = {
   slinger: { cat: 'SONIC', jp: 'レコード・ランチャー', serial: 'DL-45RPM-01', stats: [3, 5, 4, 1],
-    desc: 'A confiscated DJ deck that inmates rigged into a forearm disc launcher. Bounce vinyl off the walls and keep the rhythm: on-beat throws hit harder.', sponsor: ['NEO-FIZZ', 'ネオフィズ'], hype: 4,
+    desc: 'A confiscated DJ deck that inmates rigged into a forearm disc launcher. Bounce vinyl off the walls and keep the rhythm: on-beat throws hit harder.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 4,
     perks: [['bounce', 'B-SIDE BOUNCE', 'Discs ricochet once off walls.'], ['beat', 'ON THE ONE', 'Shots on the beat deal +25% damage.'], ['combo', 'ENCORE', '3 on-beat hits fire a free bonus disc and pump the crowd.']],
     syn: [['MOCHI DROP', 'Human', 'mochi'], ['B-SIDE', 'Robot']],
     calls: [[[0, 0.02, -0.2], 'PLATTER', 'ターンテーブル'], [[0.1, 0.05, -0.17], 'TONE-ARM SIGHT', '照準'], [[-0.13, -0.05, -0.08], '45 RPM MAG', 'マガジン']] },
   splatter: { cat: 'CHEMICAL', jp: 'ペンキ・ジェット', serial: 'DL-PNT-08', stats: [3, 3, 2, 4],
-    desc: 'A riot-control foam sprayer refilled with neon paint by the yard crew. Lob blobs that splash, leave sticky puddles, and tag your rival for the cameras.', sponsor: ['KROMACOAT', 'クロマ塗料'], hype: 3,
+    desc: 'A riot-control foam sprayer refilled with neon paint by the yard crew. Lob blobs that splash, leave sticky puddles, and tag your rival for the cameras.', sponsor: ['NEKOCOLA', 'ネコーラ'], hype: 3,
     perks: [['drop', 'OVER-SPRAY', 'Leaves a paint puddle that slows enemies.'], ['eye', 'NEON TAG', 'Tagged enemies show through walls for 3 s.'], ['bolt', 'COLLAR OVERLOAD', '+25% damage while you are under 30% HP.']],
     syn: [['GASKET', 'Human', 'gasket'], ['SHELLBACK', 'Humanoid']],
     calls: [[[0, 0, -0.5], 'BRASS NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'TRIGGER VALVE', 'バルブ'], [[0, -0.15, 0.08], 'PRESSURE TANK', 'タンク']] },
   flash: { cat: 'TECH', jp: 'フラッシュ・カメラ', serial: 'DL-ISO-400', stats: [5, 1, 2, 5],
-    desc: 'An evidence camera smuggled out of the property room. Get in close, pop the flash bar, and the whole broadcast watches your rival stumble blind.', sponsor: ['OMNIVISION', '全視テレビ'], hype: 5,
+    desc: 'An evidence camera smuggled out of the property room. Get in close, pop the flash bar, and the whole broadcast watches your rival stumble blind.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 5,
     perks: [['flash', 'WHITEOUT', 'Blinds the target for 1.5 s.'], ['close', 'CLOSE-UP', 'Up to 52 damage point blank, less with range.'], ['eye', 'PAPARAZZI', 'Every blinding shot spikes crowd hype.']],
     syn: [['SHUTTER', 'Human', 'shutter'], ['UNIT 404', 'Robot']],
     calls: [[[0, 0.115, -0.3], 'FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'WIDE LENS', 'レンズ'], [[-0.1, 0.1, -0.2], 'FILM WHEEL', '巻き上げ']] },
   capsule: { cat: 'HEAVY', jp: 'ガチャ・キャノン', serial: 'DL-GCH-100', stats: [4, 3, 1, 4],
-    desc: 'The commissary capsule machine, hacked into a hand cannon. Every crank is a gamble: glue, smoke, a bouncy bomb, or a sponsor-paid heal. The hopper shows what is next.', sponsor: ['PON-PON CO.', 'ポンポン'], hype: 5,
-    perks: [['gacha', 'GACHA ROLL', 'Each crank loads glue, smoke, a bouncy bomb or a heal.'], ['bomb', 'BOUNCY BOMB', 'Bombs bounce up to 3 times and blow on contact.'], ['next', 'SPONSOR GIFT', 'Heal capsules restore 35 HP, courtesy of PON-PON.']],
+    desc: 'The commissary capsule machine, hacked into a hand cannon. Every crank is a gamble: glue, smoke, a bouncy bomb, or a sponsor-paid heal. The hopper shows what is next.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 5,
+    perks: [['gacha', 'GACHA ROLL', 'Each crank loads glue, smoke, a bouncy bomb or a heal.'], ['bomb', 'BOUNCY BOMB', 'Bombs bounce up to 3 times and blow on contact.'], ['next', 'SPONSOR GIFT', 'Heal capsules restore 35 HP, courtesy of KABOOM NOODLE.']],
     syn: [['PIXIE TAPE', 'Human', 'pixie'], ['GACHA GRAN', 'Human']],
     calls: [[[0, 0.13, -0.2], 'CAPSULE HOPPER', 'ホッパー'], [[0.1, 0.05, -0.2], 'CRANK', 'クランク'], [[0, 0, -0.55], 'WIDE MUZZLE', '砲口']] },
   boom: { cat: 'SONIC', jp: 'ブーム・ブロック', serial: 'DL-BASS-97', stats: [2, 3, 3, 6],
-    desc: 'A hijacked broadcast boombox, cranked past the legal limit. Sound rings shove your rival around the arena; land the beat and they carry farther.', sponsor: ['DECIBEL REC.', 'デシベル'], hype: 6,
+    desc: 'A hijacked broadcast boombox, cranked past the legal limit. Sound rings shove your rival around the arena; land the beat and they carry farther.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 6,
     perks: [['bass', 'BASS DROP', 'Every 4th hit releases a knockback shockwave.'], ['beat', 'DROP ON THE ONE', 'On-beat rings travel 50% farther.'], ['push', 'RATINGS SPIKE', 'Every BASS DROP maxes crowd hype and heals you 15.']],
     syn: [['STATIC NANA', 'Human'], ['B-SIDE', 'Robot']],
     calls: [[[0.09, 0.02, -0.34], 'TWIN CONES', 'スピーカー'], [[0, 0.16, -0.25], 'CARRY HANDLE', 'ハンドル'], [[0, 0.07, -0.165], 'TAPE DOOR', 'カセット']] },
   jump: { cat: 'TECH', jp: 'ジャンプ・スタート', serial: 'DL-12V-404', stats: [3, 2, 5, 5],
-    desc: 'Shock-collar cables torn off the cell-block generator and clamped to a car battery. Lash fast, alternate clamps, and close the circuit to lock your rival up.', sponsor: ['AMPERE AUTO', 'アンペア'], hype: 4,
+    desc: 'Shock-collar cables torn off the cell-block generator and clamped to a car battery. Lash fast, alternate clamps, and close the circuit to lock your rival up.', sponsor: ['OMNIPARDON CORP', 'オムニパードン'], hype: 4,
     perks: [['bolt', 'CLOSE THE CIRCUIT', 'Hit with both clamps within one beat to stun for 1 s.'], ['whip', 'LIVE WIRE', 'Fast lashes, 7.5 m reach, 10 per battery.'], ['cell', 'COMMUTED SENTENCE', 'Hitting a stunned enemy refills your battery.']],
     syn: [['UNIT 404', 'Robot'], ['HAULER 9', 'Humanoid']],
     calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], '12V BATTERY', 'バッテリー'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
