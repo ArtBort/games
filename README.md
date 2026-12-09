@@ -144,3 +144,12 @@ Tabs: BUILD | HAIR | HATS | SHIRTS | PANTS | SHOES | PROPS | FACE | MODS, with i
 - **SAVED ROSTER [n]** in Mode Select, Creator and Loadout opens mugshot cards (up to 10): LOAD / EDIT, EQUIP FOR 1V1, DUPLICATE, COPY CODE, EXPUNGE FILE (click twice).
 - Saved per convict: full look, wardrobe, washes and preferred weapon (updated on LOCK IN). Stored in localStorage `deadair.roster`.
 - Convict codes (`DA1-...`) share a convict; paste into IMPORT CODE. Three starter convicts: STATIC-9, MOTH QUEEN, RUST-BYTE.
+
+## Arsenal rework (no music or beat mechanics)
+Six weapons on one 12-point budget (Damage / Fire rate / Range / Handling), each with its own recoil, sound and handling:
+- **THIRD RAIL** (PRECISION RAIL, replaces BOOMBLOCK): 0.3 s coil charge, hitscan 50 m, 67 body / 100 head, pierces one thin surface, afterimage line, marks target 2 s. Moves 30% slower while busy; deep ADS zoom.
+- **CAPSULE CANNON** (HEAVY SLUG): hand-cranked rebar slug, 120 m/s, 82 / 123, staggers, freeze-frame on hit, crater decals.
+- **45 SLINGER** (ENERGY ORB): 30 m/s, banks twice (+20%), shockwave pop 15 in 2.5 m, 3 hits in a row split the next orb.
+- **SPLATTERJET** (CORROSIVE GLOB): gravity arc, 22 direct, puddle 30/s for 3 s, corroded targets take +15%.
+- **FLASHBULB** (FLAK BURST): 9 hitscan shards in a 25° cone, 14 each, falls to 0 at 10 m, 5+ shards blind 0.8 s.
+- **JUMPSTART** (ARC TETHER): hold fire, 12 m sticky tether, 90 dmg/s, 1.5 s unbroken = 0.6 s stun, 3 s heat then 1.5 s vent.
