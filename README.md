@@ -5,7 +5,8 @@ Original 3D 1v1 arena shooter prototype (browser, Three.js).
 - Two players, small walled arena, no loot, no storm.
 - One life per round, best of 3. Sides swap each round.
 - Mode now: vs bot (Easy / Normal / Hard). Online 1v1 is next.
-- Cel-shaded street-art look: toon shading, black outlines, graffiti walls.
+- Art direction: early-2000s street cel-shading (see project brief). 3-band toon ramp; characters get bright self-illumination, a hard rim light and hand-inked outlines of varied weight; the backdrop has no heavy ink so fighters pop. Faceted low/mid-poly characters: lanky, thin waist, big gloved hands, chunky inline skates, cargo pants, cropped jackets, oversized headphones, painted anime faces. Zone palette: neon orange + twilight purple. No graffiti (Bort's call).
+- Motion & VFX: rhythmic idle bob, squash & stretch jumps, landing dust, boost rings, star muzzle flash, angular sparks, spiky blood splats, speed lines when sprinting.
 - Scoreboard (Tab / ☰): rounds, kills, damage, accuracy, headshots; shown at match end. Win/loss record per difficulty is saved in the browser.
 - Camera: 1st or 3rd person (menu, V key, CAM button).
 - Health: 150 HP each, big HUD bar with numbers, floating bar over VOLT.
