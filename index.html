@@ -549,6 +549,46 @@
   #menu::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
     background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(0,0,0,.16) 3px 4px); }
   @media (max-height: 520px), (max-width: 820px) { .lo-head h2, .md-head h2, .cr-head h2 { font-size: 22px !important; white-space: nowrap; } }
+
+  /* ---------- LOBBY HUB ---------- */
+  #menu.lobby { display: block; padding: 0; }
+  .lb-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 22px; padding: 12px 20px; background: linear-gradient(#0a0910ee, #0a091000); z-index: 2; }
+  .lb-logo { font-family: 'Rubik Dirt', Impact, sans-serif; font-size: 34px; color: #f2ead8; text-shadow: 3px 3px 0 #ff2e55, 5px 5px 0 #000; transform: rotate(-3deg); line-height: .9; white-space: nowrap; }
+  .lb-logo small { display: block; font-family: 'Permanent Marker', cursive; font-size: 12px; color: #ff2e55; letter-spacing: 2px; text-shadow: none; }
+  .lb-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  #menu .lb-tabs button { clip-path: none !important; min-width: 0; min-height: 0; font-size: 17px; padding: 6px 14px; background: transparent; color: #f2ead8cc; border: none; box-shadow: none; clip-path: none; border-bottom: 3px solid transparent; }
+  #menu .lb-tabs button:hover { background: #f2ead822; color: #fff; transform: none; box-shadow: none; }
+  #menu .lb-tabs button.on { color: #14101e; background: #f2ead8; border-bottom-color: #ff2e55; transform: rotate(-1.5deg); }
+  .lb-stage { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); width: min(360px, 42vw); aspect-ratio: 360 / 440; max-height: 68vh; pointer-events: none; }
+  #lbModel { width: 100%; height: 100%; display: block; position: relative; z-index: 1; }
+  .lb-floor { position: absolute; left: 10%; right: 10%; bottom: 2%; height: 14%; border-radius: 50%; background: radial-gradient(#ff2e5555, transparent 70%); }
+  .lb-id { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%) rotate(-1.5deg); text-align: center; z-index: 2; pointer-events: none; }
+  .lb-id b { display: block; font-family: 'Black Ops One', Impact, sans-serif; font-weight: normal; font-size: clamp(22px, 3vw, 36px); color: #f2ead8; text-shadow: 3px 3px 0 #000; white-space: nowrap; }
+  .lb-id span { font-family: 'Special Elite', monospace; font-style: normal; font-size: 13px; color: #ffe03a; }
+  #lbTag { display: inline-block; background: #f2ead8; color: #14101e !important; padding: 0 8px; }
+  .lb-mode { position: absolute; left: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
+  #menu #lbModeBtn { text-align: left; min-width: 260px; max-width: 34vw; padding: 8px 18px; background: #f2ead8; color: #14101e; font-size: 14px; display: flex; flex-direction: column; border-left: 8px solid var(--mc, #ff2e55); }
+  #lbModeBtn small { font-family: 'Special Elite', monospace; font-size: 11px; opacity: .7; }
+  #lbModeBtn b { font-family: 'Rubik Dirt', Impact, sans-serif; font-weight: normal; font-size: clamp(20px, 2.4vw, 30px); line-height: 1; }
+  #lbModeBtn span { font-family: 'Special Elite', monospace; font-size: 12px; }
+  #lbDiff { display: flex; gap: 6px; align-items: center; }
+  #lbDiff em { font-family: 'Special Elite', monospace; font-style: normal; font-size: 12px; color: #f2ead8aa; margin-right: 4px; }
+  #menu #lbDiff button { min-width: 0; min-height: 0; font-size: 14px; padding: 3px 12px; background: #1c1d26; color: #f2ead8; border: 2px solid #f2ead855; box-shadow: none; }
+  #menu #lbDiff button.on { background: #ff2e55; color: #fff; border-color: #14101e; }
+  .lb-play { position: absolute; right: 20px; bottom: 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 2; }
+  #menu #lbWpn { min-width: 0; min-height: 0; font-size: 14px; padding: 4px 14px; background: #1c1d26; color: #ffe03a; border: 2px solid #ffe03a88; box-shadow: none; }
+  #menu .lb-play #playBot { min-width: 240px; font-size: clamp(30px, 4vw, 48px) !important; padding: 8px 46px; }
+  #menu.lobby #settings { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; box-shadow: 6px 6px 0 #000; background: rgba(14,12,22,.97); }
+  #menu.lobby::before { display: none; }
+  @media (max-height: 520px), (max-width: 820px) {
+    .lb-top { padding: 6px 10px; gap: 10px; } .lb-logo { font-size: 20px; } .lb-logo small { display: none; }
+    #menu .lb-tabs button { font-size: 12px; padding: 4px 7px; }
+    .lb-stage { top: 50%; width: auto; height: 62vh; }
+    .lb-id { bottom: 4%; } .lb-id b { font-size: 18px; } .lb-id span { font-size: 10px; }
+    .lb-mode { left: 10px; bottom: 10px; gap: 5px; } #menu #lbModeBtn { min-width: 170px; padding: 4px 10px; } #lbModeBtn small { display: none; } #lbModeBtn span { font-size: 10px; }
+    #menu #lbDiff button { font-size: 11px; padding: 2px 7px; } #lbDiff em { display: none; }
+    .lb-play { right: 10px; bottom: 10px; gap: 5px; } #menu .lb-play #playBot { min-width: 150px; padding: 4px 22px; font-size: 28px !important; } #menu #lbWpn { font-size: 11px; padding: 2px 8px; }
+  }
 </style>
 </head>
 <body>
@@ -582,7 +622,7 @@
     <button id="crMugBtn" class="cr-mugbtn" type="button">MUGSHOT CARD</button>
   </section>
   <section class="cr-mods" id="crMods"></section>
-  <footer class="lo-foot"><button id="crBack" type="button">◀ BACK</button><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><div class="cr-save" id="crSave"><button id="crSaveMain" type="button">SAVE CONVICT <span>//</span> LOCK DOSSIER</button><button id="crSaveAs" class="hidden" type="button">SAVE AS NEW INMATE</button><small>囚人データ保存</small></div><div class="cr-stamp" id="crStamp">DOSSIER FILED<small>READY FOR BROADCAST // 登録完了</small></div><button id="crNext" type="button">WEAPONS <span>▶</span></button></footer>
+  <footer class="lo-foot"><button id="crBack" type="button">◀ BACK</button><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><div class="cr-save" id="crSave"><button id="crSaveMain" type="button">SAVE CONVICT <span>//</span> LOCK DOSSIER</button><button id="crSaveAs" class="hidden" type="button">SAVE AS NEW INMATE</button><small>囚人データ保存</small></div><div class="cr-stamp" id="crStamp">DOSSIER FILED<small>READY FOR BROADCAST // 登録完了</small></div><button id="crNext" type="button">DONE <span>▶</span></button></footer>
 </div>
 <div id="wfeed" aria-hidden="true"><div class="wf-tag"><i class="wf-dot"></i>ON AIR // WARDEN FEED <small>看守</small></div><canvas id="wfCv" width="400" height="136"></canvas></div>
 <div id="tvfx" class="hidden"><canvas id="tvNoise"></canvas><div class="tv-line"></div><div class="tv-spray"></div></div>
@@ -604,13 +644,30 @@
   <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-ptype" id="loPType"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
   <section class="lo-stats" id="loStats"></section>
   <section class="lo-perks" id="loPerks"></section>
-  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> GO LIVE</button></footer>
+  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
 </div>
-<div id="menu">
-  <h1>DEAD AIR<small>デッド・エアー</small></h1>
-  <p class="sub ink">DEATH ROW LIVE · ONE PARDON ON THE LINE</p>
-  <button id="playBot">PLAY ▶ GO LIVE</button>
-  <div class="mn-links"><button id="openProfile" type="button">PROFILE</button><button id="openSettings" type="button">SETTINGS</button></div>
+<div id="menu" class="lobby">
+  <header class="lb-top">
+    <div class="lb-logo">DEAD AIR<small>デッド・エアー</small></div>
+    <nav class="lb-tabs" aria-label="Lobby">
+      <button type="button" data-tab="lobby" class="on">LOBBY</button>
+      <button type="button" data-tab="convict" id="lbConvict">CONVICT</button>
+      <button type="button" data-tab="loadout" id="lbLoadout">LOADOUT</button>
+      <button type="button" data-tab="roster" id="lbRoster">ROSTER</button>
+      <button type="button" data-tab="profile" id="openProfile">PROFILE</button>
+      <button type="button" data-tab="settings" id="openSettings">SETTINGS</button>
+    </nav>
+  </header>
+  <div class="lb-stage"><canvas id="lbModel" width="360" height="440"></canvas><div class="lb-floor"></div></div>
+  <div class="lb-id"><span id="lbTag"></span><b id="lbName"></b><span id="lbKind"></span></div>
+  <div class="lb-mode">
+    <button type="button" id="lbModeBtn"><small>MODE · TAP TO CHANGE</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
+    <div id="lbDiff"><em>RIVAL</em><button type="button" data-d="easy">EASY</button><button type="button" data-d="normal">NORMAL</button><button type="button" data-d="hard">HARD</button></div>
+  </div>
+  <div class="lb-play">
+    <button type="button" id="lbWpn" title="Change weapon"></button>
+    <button id="playBot">PLAY</button>
+  </div>
   <div id="settings" class="hidden">
     <label>CAMERA <select id="view" aria-label="Camera view"><option value="1p">1st person</option><option value="3p">3rd person</option></select></label>
     <button id="voice" type="button">ANNOUNCER VOICE: ON</button>

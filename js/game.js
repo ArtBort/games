@@ -1548,7 +1548,7 @@ function leaveMatch(then) {
 }
 $('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId)); };
 $('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => openLoadout())); };
-$('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => hud.menu.classList.remove('hidden'))); };
+$('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => showLobby())); };
 function endRound(playerWon) {
   commitRound(playerWon);
   if (playerWon) match.you++; else match.bot++;
@@ -4032,15 +4032,14 @@ function renderConvicts() {
 function closeLoadout(toMenu = true) {
   lo.open = false; $('loadout').classList.add('hidden'); if (toMenu) openCreator();
 }
-$('loBack').onclick = () => { uiSound('click'); channelSwitch(() => closeLoadout()); };
+$('loBack').onclick = () => { uiSound('click'); channelSwitch(() => { closeLoadout(false); showLobby(); }); };
 $('loEquip').onclick = () => { // LOCK IN // GO LIVE
   if (lo.locking) return; lo.locking = true;
   setWeapon(GEAR_ORDER[lo.sel]); uiSound('click');
   { const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot); if (e && e.w !== wid()) { e.w = wid(); rosterStore(); } } // remember the preferred weapon sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
-  lockPointer(); // while this click still counts as a user gesture
   $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
   $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
-  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); startMatch(diffId, modeId); }), 900);
+  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); showLobby(); }), 650);
 };
 addEventListener('keydown', (e) => {
   if (!lo.open) return;
@@ -4078,17 +4077,16 @@ const MODE = () => MODES[match.mode || modeId];
       <span class="md-name">${m.name}<small>${m.jp}</small></span><span class="md-tag">${m.tag}</span><span class="md-desc">${m.desc}</span>
     </button>`).join('');
   $('modeCards').querySelectorAll('.md-card').forEach((b) => b.onclick = () => pickMode(b.dataset.id));
-  const showDiff = () => document.querySelectorAll('#modeDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
-  document.querySelectorAll('#modeDiff button').forEach((b) => b.onclick = () => { diffId = b.dataset.d; try { localStorage.setItem('dustline.diff', diffId); } catch (e) { /* storage unavailable */ } uiSound('click'); showDiff(); });
+  const showDiff = () => document.querySelectorAll('#modeDiff button, #lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
+  document.querySelectorAll('#modeDiff button, #lbDiff button').forEach((b) => b.onclick = () => { diffId = b.dataset.d; try { localStorage.setItem('dustline.diff', diffId); } catch (e) { /* storage unavailable */ } uiSound('click'); showDiff(); });
   showDiff();
 }
 function openModes() { uiSound('click'); channelSwitch(() => { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }); }
 function pickMode(id) {
   modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; }
-  channelSwitch(() => { $('modes').classList.add('hidden'); openCreator(); });
+  channelSwitch(() => { $('modes').classList.add('hidden'); showLobby(); });
 }
-$('playBot').onclick = openModes;
-$('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); hud.menu.classList.remove('hidden'); }); };
+$('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); showLobby(); }); };
 // CRT channel switch + spray-paint wipe between screens
 function channelSwitch(swap) {
   const el = $('tvfx'), cv = $('tvNoise'), g = cv.getContext('2d');
@@ -4146,8 +4144,8 @@ function crInit() {
   $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); wardenSay('in_random', { urgent: true }); toCustom(false); crChanged(); $('crName').value = custom.name; };
   $('crRand').onclick = () => { custom.name = randomCallsign(); $('crName').value = custom.name; uiSound('scratch'); toCustom(false); crChanged(false); $('crName').classList.remove('pop'); void $('crName').offsetWidth; $('crName').classList.add('pop'); };
   $('crMugBtn').onclick = () => { cr.mug = !cr.mug; uiSound('static'); if (cr.mug) { const k = Math.round(cr.rotT / (Math.PI * 2)); cr.rotT = k * Math.PI * 2; } crRender(); };
-  $('crBack').onclick = () => { uiSound('click'); channelSwitch(() => { closeCreator(); $('modes').classList.remove('hidden'); }); };
-  $('crNext').onclick = () => { uiSound('scratch'); saveCustom(); channelSwitch(() => { closeCreator(); openLoadout(); }); };
+  $('crBack').onclick = () => { uiSound('click'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
+  $('crNext').onclick = () => { uiSound('scratch'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
   addEventListener('resize', () => { if (cr.open) crSize(); });
   addEventListener('keydown', (e) => { if (cr.open && e.code === 'Escape') $('crBack').click(); });
 }
@@ -4331,9 +4329,10 @@ function useEntry(e, go) { // LOAD / EDIT or EQUIP FOR 1V1
   closeRoster(); uiSound('scratch');
   if (go === 'edit') {
     if (cr.open) { crModel(); crRender(); return; }
-    channelSwitch(() => { $('modes').classList.add('hidden'); if (lo.open) closeLoadout(false); openCreator(); });
+    channelSwitch(() => { $('modes').classList.add('hidden'); hud.menu.classList.add('hidden'); if (lo.open) closeLoadout(false); openCreator(); });
   } else {
     if (lo.open) { renderConvicts(); selectGear(Math.max(0, GEAR_ORDER.indexOf(wid())), true); return; }
+    if (!cr.open && !hud.menu.classList.contains('hidden')) { lbRefresh(); return; } // equipped from the lobby: stay here
     channelSwitch(() => { $('modes').classList.add('hidden'); if (cr.open) closeCreator(); openLoadout(); });
   }
 }
@@ -4934,3 +4933,57 @@ tick();
 
 // Debug/test hook
 window.__dustline = { makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+
+// ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
+const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
+function lbInit() {
+  const cv = $('lbModel');
+  lb.rdr = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true }); lb.rdr.setPixelRatio(Math.min(2, devicePixelRatio)); lb.rdr.setSize(360, 440, false);
+  lb.scene = new THREE.Scene(); lb.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.2, 2.5, 2.5); lb.scene.add(key);
+  const rim = new THREE.DirectionalLight(0xff2e55, 2.4); rim.position.set(-2, 1.8, -2); lb.scene.add(rim);
+  const rim2 = new THREE.DirectionalLight(0x7a5cff, 1.6); rim2.position.set(2, 1.2, -2); lb.scene.add(rim2);
+  lb.cam = new THREE.PerspectiveCamera(26, 360 / 440, 0.1, 30); lb.cam.position.set(0, 1.15, 5.2); lb.cam.lookAt(0, 1.0, 0);
+}
+function lbRefresh() {
+  if (!lb.rdr) lbInit();
+  const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
+  $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
+  $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModeBtn').style.setProperty('--mc', m.color);
+  $('lbWpn').textContent = `WEAPON: ${w.name} ✎`;
+  document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
+  const key = fighterId + '|' + wid() + '|' + JSON.stringify(fighterId === 'custom' ? custom : '');
+  if (key !== lb.key) {
+    lb.key = key;
+    if (lb.mesh) { lb.scene.remove(lb.mesh); lb.mesh.traverse((o) => o.geometry?.dispose?.()); }
+    lb.mesh = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: w.model });
+    lb.mesh.children[lb.mesh.children.length - 1].visible = false; lb.mesh.rotation.y = 0.4; lb.scene.add(lb.mesh);
+  }
+}
+function lbTick() {
+  cancelAnimationFrame(lb.raf);
+  if (hud.menu.classList.contains('hidden') || !lb.rdr) return;
+  if (lb.mesh) { lb.mesh.rotation.y = 0.4 + Math.sin(performance.now() / 2600) * 0.6; }
+  lb.rdr.render(lb.scene, lb.cam);
+  lb.raf = requestAnimationFrame(lbTick);
+}
+function lbTab(t) { document.querySelectorAll('.lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t || (b.dataset.tab === 'settings' && !$('settings').classList.contains('hidden')))); }
+function showLobby() {
+  ['modes', 'creator', 'loadout'].forEach((id) => $(id).classList.add('hidden')); cr.open = false; lo.open = false;
+  hud.menu.classList.remove('hidden'); lbTab('lobby'); lbRefresh(); lbTick();
+}
+function lbGo(open) { uiSound('click'); wakeAudio(); $('settings').classList.add('hidden'); channelSwitch(() => { hud.menu.classList.add('hidden'); open(); }); }
+$('lbConvict').onclick = () => lbGo(() => openCreator());
+$('lbLoadout').onclick = () => lbGo(() => openLoadout());
+$('lbWpn').onclick = () => lbGo(() => openLoadout());
+$('lbModeBtn').onclick = () => lbGo(() => $('modes').classList.remove('hidden'));
+$('lbRoster').onclick = () => { $('settings').classList.add('hidden'); openRoster(); };
+document.querySelector('.lb-tabs [data-tab="lobby"]').onclick = () => { uiSound('click'); $('settings').classList.add('hidden'); lbTab('lobby'); };
+$('playBot').onclick = () => {
+  wakeAudio(); uiSound('scratch'); $('settings').classList.add('hidden');
+  if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 900); }
+  if (modeId === 'tourney') { tour.stage = 0; tour.beaten = []; }
+  lockPointer(); // while this click still counts as a user gesture
+  channelSwitch(() => { cancelAnimationFrame(lb.raf); startMatch(diffId, modeId); });
+};
+showLobby();
