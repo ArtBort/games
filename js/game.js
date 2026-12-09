@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 
 // ---------- Config ----------
-const ARENA = 22;              // half-size of the square arena
+const ARENA = 30;              // half-size of the square arena
 const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
 const PLAYER_R = 0.4;
@@ -44,7 +44,7 @@ const sun = new THREE.DirectionalLight(0xfff2dc, 1.9); // overhead house lights
 sun.position.set(6, 30, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
-Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 80 });
+Object.assign(sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 90 });
 sun.shadow.bias = -0.001;
 scene.add(sun);
 
@@ -215,9 +215,13 @@ function cone() {
   const base = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.06, 0.46, 2, 0.02), toon(0xff7a1a)); base.position.y = 0.03; g.add(base);
   return g;
 }
-function addBox(x, z, w, d, h, kind) {
+const BUILT = { tower: 0x8d8a94, stair: 0x9b978f, rail: 0x6c6876, shack: 0xa39e96, roof: 0x5d5966, dock: 0x8f8a80, lintel: 0xa39e96 };
+function addBox(x, z, w, d, h, kind, y0 = 0) {
   let mat;
-  if (kind === 'container') {
+  if (BUILT[kind]) {
+    const t = tex.concrete.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 2.5)), Math.max(1, Math.round((h - y0) / 2)));
+    mat = toon(BUILT[kind], t);
+  } else if (kind === 'container') {
     const t = contTexes[boxN % 3].clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 5)), 1);
     mat = toon(0xffffff, t);
   } else if (kind === 'crate') {
@@ -235,9 +239,9 @@ function addBox(x, z, w, d, h, kind) {
   let m;
   if (kind === 'barrier') m = jerseyBarrier(w, d, h, mat);
   else {
-    const r = kind === 'wall' ? 0.18 : kind === 'container' ? 0.1 : 0.07;
-    m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat);
-    m.position.set(x, h / 2, z);
+    const r = Math.min(kind === 'wall' ? 0.18 : kind === 'container' ? 0.1 : 0.07, Math.min(w, d, h - y0) * 0.3);
+    m = new THREE.Mesh(new RoundedBoxGeometry(w, h - y0, d, BUILT[kind] ? 2 : 3, r), mat);
+    m.position.set(x, y0 + (h - y0) / 2, z);
   }
   m.position.x = x; m.position.z = z;
   m.castShadow = m.receiveShadow = true;
@@ -245,7 +249,7 @@ function addBox(x, z, w, d, h, kind) {
   scene.add(m); solids.push(m);
   if (kind === 'container') containerDetail(m, w, d, h);
   if (kind === 'crate') crateDetail(m, w, d, h);
-  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h });
+  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h, y0 });
   return m;
 }
 
@@ -270,6 +274,73 @@ const half = [
 ];
 for (const [x, z, w, d, h, k] of half) { addBox(x, z, w, d, h, k); addBox(-x, -z, w, d, h, k); }
 addBox(0, 0, 3, 3, 3.2, 'wall'); // centre block
+
+// ---------- Outer yard (bigger map): high ground you can climb, a cell shack with doors and windows, more cover ----------
+// Everything is point-symmetric (x,z) -> (-x,-z), so both spawns stay fair. STRUCTS tell the bots how to climb each one.
+const STRUCTS = [], doors = [];
+function stairs(ex, ez, dx, dz, wide, n, top, run = 0.72) { // ex,ez = edge of the platform; (dx,dz) = way down
+  const path = [new THREE.Vector3(ex + dx * run * (n + 0.8), 0, ez + dz * run * (n + 0.8))];
+  for (let k = 1; k <= n; k++) {
+    const off = run * (n - k + 0.5), cx = ex + dx * off, cz = ez + dz * off, h = top * k / (n + 1);
+    addBox(cx, cz, dx ? run : wide, dx ? wide : run, h, 'stair'); path.push(new THREE.Vector3(cx, h, cz));
+  }
+  return path;
+}
+for (const s of [1, -1]) {
+  const X = (v) => v * s, Z = (v) => v * s, B = (x, z, w, d, h, k, y0) => addBox(X(x), Z(z), w, d, h, k, y0);
+  const box = (x0, x1, z0, z1) => ({ minX: Math.min(X(x0), X(x1)), maxX: Math.max(X(x0), X(x1)), minZ: Math.min(Z(z0), Z(z1)), maxZ: Math.max(Z(z0), Z(z1)) });
+  // 1) WATCHTOWER: 2.8 m concrete block, stairs on the yard side, waist-high rails for cover
+  B(-22, -14, 3.2, 3.2, 2.8, 'tower');
+  const tp = stairs(X(-20.4), Z(-14), s, 0, 1.6, 4, 2.8);
+  tp.push(new THREE.Vector3(X(-22.2), 2.8, Z(-14)));
+  B(-23.5, -14, 0.2, 3.2, 3.75, 'rail', 2.8); B(-22, -15.5, 3.2, 0.2, 3.75, 'rail', 2.8); B(-22, -12.5, 3.2, 0.2, 3.75, 'rail', 2.8);
+  STRUCTS.push({ ...box(-23.6, -20.4, -15.6, -12.4), top: 2.8, path: tp });
+  // 2) CELL SHACK: 6 x 5 m room, door toward the middle, three windows, roof reached by outside stairs
+  const W = 0.3, H = 2.6, RT = 2.85;
+  B(19, -0.05, W, 1.9, H, 'shack'); B(19, 3.05, W, 1.9, H, 'shack'); B(19, 1.5, W, 1.2, H, 'lintel', 2.1);         // west wall + door gap
+  B(20.1, -1, 2.2, W, H, 'shack'); B(23.9, -1, 2.2, W, H, 'shack'); B(22, -1, 1.6, W, 1.0, 'shack'); B(22, -1, 1.6, W, H, 'lintel', 1.9); // north + window
+  B(19.3, 4, 0.6, W, H, 'shack'); B(22.9, 4, 4.2, W, H, 'shack'); B(20.2, 4, 1.2, W, 1.0, 'shack'); B(20.2, 4, 1.2, W, H, 'lintel', 1.9);   // south + window
+  B(25, -0.1, W, 1.8, H, 'shack'); B(25, 3.15, W, 1.7, H, 'shack'); B(25, 1.5, W, 1.6, 1.0, 'shack'); B(25, 1.5, W, 1.6, H, 'lintel', 1.9); // east + window
+  B(22, 1.5, 6.3, 5.3, RT, 'roof', H);
+  B(19.0, 0.2, 0.25, 2.4, 3.55, 'rail', RT); B(19.0, 3.3, 0.25, 1.4, 3.55, 'rail', RT);                                // roof parapet facing the yard
+  const sp = stairs(X(24.55 + 0.36), Z(4.95), -s, 0, 1.6, 4, RT); // runs along the south wall, top landing at the east end
+  addBox(X(25.33), Z(4.95), 0.84, 1.6, RT, 'stair'); sp.push(new THREE.Vector3(X(25.2), RT, Z(4.95)), new THREE.Vector3(X(24.4), RT, Z(3.2)));
+  STRUCTS.push({ ...box(18.85, 25.15, -1.15, 4.15), top: RT, path: sp });
+  { // door: swings open when anyone walks up to it
+    const pivot = new THREE.Group(); pivot.position.set(X(19), 0, Z(0.9)); scene.add(pivot);
+    const panel = new THREE.Mesh(new RoundedBoxGeometry(0.08, 2.05, 1.18, 2, 0.02), toon(0x4f5e74)); panel.position.set(0, 1.03, s * 0.59); pivot.add(panel); outline(panel, 0.02);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.06), toon(0xffd400)); bar.position.set(0.06, 1.0, s * 1.0); pivot.add(bar);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.5), toon(0x14101e)); slot.position.set(0.06, 1.6, s * 0.59); pivot.add(slot);
+    solids.push(panel); panel.userData.dynamic = pivot.userData.dynamic = true;
+    doors.push({ pivot, cx: X(19), cz: Z(1.5), open: 0, dir: s });
+  }
+  // window frames (visual)
+  const frame = toon(0x2b2733);
+  for (const [fx, fz, alongX] of [[22, -1, 1], [20.2, 4, 1], [25, 1.5, 0]]) {
+    const len = alongX ? (fx === 22 ? 1.6 : 1.2) : 1.6, bar = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.08, 0.06, alongX ? 0.08 : len), frame);
+    bar.position.set(X(fx), 1.45, Z(fz)); scene.add(bar);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), frame); post.position.set(X(fx), 1.45, Z(fz)); scene.add(post);
+  }
+  // 3) LOADING DOCK by the wall: 1.2 m slab you can vault, one step, crates on top
+  B(20, -28, 8, 3, 1.2, 'dock'); B(15.4, -28, 1.2, 3, 0.6, 'stair');
+  B(18, -28.6, 1.2, 1.2, 2.4, 'crate', 1.2); B(22.4, -27.4, 1.4, 1.4, 2.6, 'crate', 1.2);
+  STRUCTS.push({ ...box(16, 24, -29.5, -26.5), top: 1.2, path: [new THREE.Vector3(X(14.2), 0, Z(-28)), new THREE.Vector3(X(15.4), 0.6, Z(-28)), new THREE.Vector3(X(16.8), 1.2, Z(-28))] });
+  // 4) CONTAINER CLIMB: two crates as steps up onto the container roof
+  B(-7.9, -15.9, 1.2, 1.2, 1.4, 'crate'); B(-7.9, -14.6, 1.2, 1.2, 2.0, 'crate');
+  STRUCTS.push({ ...box(-11.2, -8.8, -17, -11), top: 2.6, path: [new THREE.Vector3(X(-6.6), 0, Z(-15.9)), new THREE.Vector3(X(-7.9), 1.4, Z(-15.9)), new THREE.Vector3(X(-7.9), 2.0, Z(-14.6)), new THREE.Vector3(X(-9.6), 2.6, Z(-14.3))] });
+  // 5) more cover out in the new ground
+  B(24, -10, 1.2, 4, 1.1, 'barrier'); B(14, -23, 1.4, 1.4, 1.4, 'crate'); B(-26, -24, 2.4, 6, 2.6, 'container');
+  B(-6, -23.5, 4, 1, 1.1, 'barrier'); B(26, -19, 1.4, 1.4, 1.4, 'crate'); B(12, -24.8, 1.2, 1.2, 1.2, 'crate'); B(-17.5, -8, 1, 3, 1.1, 'barrier');
+  B(5, -20, 1.4, 1.4, 1.4, 'crate'); B(-13, -24, 1.2, 3.5, 1.1, 'barrier');
+}
+function updateDoors(dt) {
+  for (const d of doors) {
+    let near = false;
+    for (const b of [player.pos, bot.pos]) if (Math.hypot(b.x - d.cx, b.z - d.cz) < 1.9 && b.y < 1.5) near = true;
+    d.open += ((near ? 1 : 0) - d.open) * Math.min(1, dt * 7);
+    d.pivot.rotation.y = d.open * 1.75;
+  }
+}
 // Props (point-symmetric, so both spawns stay fair)
 for (const sgn of [1, -1]) {
   addProp(barrel(0x3b2d6e), sgn * 12, sgn * -14, 0.38, 1.05);
@@ -287,7 +358,7 @@ for (let u = -ARENA; u <= ARENA; u += 8.8) for (const [px, pz] of [[u, -ARENA - 
   const capb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x4a4655)); capb.position.y = (WALL_H + 0.3) / 2; pil.add(capb);
 }
 
-const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
+const SPAWNS = [{ x: 0, z: -26, yaw: Math.PI }, { x: 0, z: 26, yaw: 0 }];
 
 // ---------- Urban street: shopfronts, doors, windows, signs on the inner faces of the perimeter ----------
 {
@@ -656,8 +727,24 @@ function dumpster() {
 }
 
 // ---------- Collision helpers ----------
-function resolveCircle(pos, r) {
+// Heights: a collider can be stood on (top = h) and can float (bottom = y0, for lintels, roofs, railings).
+const STEP_UP = 0.62, MANTLE = 0.8, BODY_H = 1.8;
+function groundAt(x, z, y, r = PLAYER_R, reach = STEP_UP) {
+  let g = 0; const m = r * 0.5;
   for (const c of colliders) {
+    if (c.h > y + reach || c.h <= g || c.noTop) continue;
+    if (x > c.minX - m && x < c.maxX + m && z > c.minZ - m && z < c.maxZ + m) g = c.h;
+  }
+  return g;
+}
+function ceilingAt(x, z, y) { // lowest floating underside above the head
+  let top = Infinity;
+  for (const c of colliders) { const y0 = c.y0 || 0; if (y0 > 0 && y0 >= y + 0.5 && y0 < top && x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) top = y0; }
+  return top;
+}
+function resolveCircle(pos, r, reach = STEP_UP) {
+  for (const c of colliders) {
+    if (pos.y >= c.h - reach || pos.y + BODY_H <= (c.y0 || 0)) continue; // over it (or can step up) / under it
     const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
     const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
     const dx = pos.x - cx, dz = pos.z - cz;
@@ -1413,16 +1500,20 @@ for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; 
   const p = new THREE.Vector3(x, 0, z), q = p.clone(); resolveCircle(q, 0.9);
   if (q.distanceToSquared(p) < 1e-6) waypoints.push(p);
 }
+for (const S of STRUCTS) for (let x = S.minX + 0.6; x <= S.maxX - 0.5; x += 1.2) for (let z = S.minZ + 0.6; z <= S.maxZ - 0.5; z += 1.2) { // high-ground spots
+  const p = new THREE.Vector3(x, S.top, z), q = p.clone(); resolveCircle(q, 0.5, 0.05);
+  if (q.distanceToSquared(p) < 1e-6 && groundAt(x, z, S.top + 0.01) >= S.top - 0.01) { p.st = S; waypoints.push(p); }
+}
 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
   Object.assign(player, { hp: MAX_HP, ammo: magSize(), orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
-  player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
+  player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0); player.ground = 0; player.camY = null; player.air = false;
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   clearProjs();
-  Object.assign(bot, { blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
+  Object.assign(bot, { baseY: 0, blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
@@ -1497,8 +1588,8 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
   const pAim = playerAimPoint(); let best = null, bs = Infinity;
   for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
-  bot.pos.set(best ? best.x : -player.pos.x, 0, best ? best.z : -player.pos.z);
-  Object.assign(bot, { hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
+  bot.pos.set(best ? best.x : -player.pos.x, best ? best.y : 0, best ? best.z : -player.pos.z);
+  Object.assign(bot, { baseY: bot.pos.y, vy: 0, hop: 0, hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
   banner(rival.name, `WAVE ${match.round} · ${rival.tag}`); hype(0.5, 'pink'); sfx('boom', 0.8);
@@ -1647,12 +1738,13 @@ function tryJump() {
   if (!(player.jumpBuf > 0) || !(player.coyote > 0) || match.state === 'menu' || player.hp <= 0) return;
   player.jumpBuf = 0; player.coyote = 0;
   player.vy = MOVE.jump * (player.slide > 0 ? 0.92 : 1); boostRing(player.pos); sfx('hop');
+  const run = Math.hypot(player.vel.x, player.vel.z); if (run > MOVE.walk + 0.5) { player.vel.x *= 1.12; player.vel.z *= 1.12; player.runJump = true; } // running jump: carry the speed further
   if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(1.05); } // slide-jump keeps the speed
 }
 // slide: crouch while running = drop into a fast slide; otherwise it's a normal crouch toggle
 function slideOrCrouch() {
   const flat = Math.hypot(player.vel.x, player.vel.z);
-  if (flat > MOVE.walk * 0.8 && player.pos.y <= 0.05 && !(player.slideCd > 0) && !(player.slide > 0) && match.state !== 'menu' && player.hp > 0) {
+  if (flat > MOVE.walk * 0.8 && !player.air && !(player.slideCd > 0) && !(player.slide > 0) && match.state !== 'menu' && player.hp > 0) {
     player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd;
     player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize();
     player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat, MOVE.slide));
@@ -1660,7 +1752,7 @@ function slideOrCrouch() {
   } else player.crouch = !player.crouch;
 }
 addEventListener('keydown', (e) => {
-  keys[e.code] = true;
+  keys[e.code] = true; if (e.code.startsWith('Arrow') && match.state !== 'menu') e.preventDefault();
   if (e.code === 'KeyR') startReload();
   if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
   if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
@@ -1762,7 +1854,7 @@ function playerShoot() {
   sfx('shot');
   flash.intensity = 4; flashMesh.visible = true; flashMesh.rotation.z = Math.random() * 3; flashMesh.scale.setScalar(0.8 + Math.random() * 0.5); setTimeout(() => { flash.intensity = 0; flashMesh.visible = false; }, 40);
   const moving = player.vel.length() > 0.5;
-  const spread = (player.ads ? 0.002 : 0.012) + (moving ? 0.015 : 0) + (player.pos.y > 0.01 ? 0.04 : 0) + player.recoil * 0.02;
+  const spread = (player.ads ? 0.002 : 0.012) + (moving ? 0.015 : 0) + (player.air ? 0.04 : 0) + player.recoil * 0.02;
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.z += (Math.random() - 0.5) * spread;
   dir.normalize();
@@ -1875,10 +1967,10 @@ function resetPose(mesh) {
 }
 function updatePlayer(dt) {
   const canMove = match.state === 'playing' || match.state === 'roundEnd' || (match.state === 'matchEnd' && !match.post);
-  const fwd = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + touch.my;
-  const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touch.mx;
+  const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + touch.my; // WASD or arrow keys
+  const side = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
   const touchSprint = Math.hypot(touch.mx, touch.my) > 0.95 && touch.my > 0.7;
-  const sprint = (keys.ShiftLeft || touchSprint) && fwd > 0 && !player.ads && !player.crouch;
+  const sprint = (keys.ShiftLeft || touchSprint || player.runJump) && fwd > 0 && !player.ads && !player.crouch;
   if (sprint) player.crouch = false;
   const busy = player.cd > 0 || player.railCharge > 0, H = HANDLING[wid()];
   const onPuddle = wid() === 'splatter' && zones.some((z) => z.dps && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r); // HAZMAT
@@ -1889,7 +1981,7 @@ function updatePlayer(dt) {
   if (wish.lengthSq() > 1) wish.normalize();
   wish.multiplyScalar(speed);
   if (!canMove || player.hp <= 0) wish.set(0, 0, 0);
-  const grounded = player.pos.y <= 0.001;
+  const grounded = player.pos.y <= (player.ground || 0) + 0.001;
   player.slideCd = Math.max(0, (player.slideCd || 0) - dt); player.jumpBuf = Math.max(0, (player.jumpBuf || 0) - dt);
   player.coyote = grounded ? MOVE.coyote : Math.max(0, (player.coyote || 0) - dt);
   if (player.slide > 0) { // slide: momentum bleeds off, a little steering
@@ -1898,17 +1990,32 @@ function updatePlayer(dt) {
     if (wish.lengthSq() > 0.01) player.slideDir.lerp(wish.clone().normalize(), Math.min(1, dt * 1.5)).normalize();
     player.vel.set(player.slideDir.x * sp, 0, player.slideDir.z * sp);
     if (!canMove || player.hp <= 0 || player.slide <= 0 || sp < 3) { player.slide = 0; if (player.slide <= 0 && sp >= 3 && keys.KeyC) player.crouch = true; }
-  } else player.vel.lerp(wish, Math.min(1, dt * (grounded ? 14 : 3.5))); // snappy on foot, some air control
+  } else if (grounded) player.vel.lerp(wish, Math.min(1, dt * 14)); // snappy on foot
+  else { // in the air: steer, but never lose your run-up speed while you still push forward
+    const sp0 = Math.hypot(player.vel.x, player.vel.z); player.vel.lerp(wish, Math.min(1, dt * 3.5));
+    if (wish.lengthSq() > 0.1) { const sp1 = Math.hypot(player.vel.x, player.vel.z), keep = Math.max(sp1, sp0 * (1 - dt * 0.15)); if (sp1 > 0.01) { player.vel.x *= keep / sp1; player.vel.z *= keep / sp1; } }
+  }
+  if (grounded) player.runJump = false;
   tryJump();
   player.pos.addScaledVector(player.vel, dt);
+  const reach = grounded ? STEP_UP : MANTLE; // on foot: walk up steps; in the air: grab and mantle ledges
+  resolveCircle(player.pos, PLAYER_R, reach);
   player.vy -= MOVE.grav * dt; player.pos.y += player.vy * dt;
-  if (player.pos.y < 0) { if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); } player.pos.y = 0; player.vy = 0; }
+  const ceil = ceilingAt(player.pos.x, player.pos.z, player.ground || 0);
+  if (player.pos.y + BODY_H > ceil && player.vy > 0) { player.vy = 0; player.pos.y = ceil - BODY_H; }
+  const gnd = groundAt(player.pos.x, player.pos.z, player.pos.y, PLAYER_R, reach);
+  if (player.pos.y <= gnd) {
+    if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); }
+    if (gnd - player.pos.y > 0.35 && !grounded) sfx('hop', 0.5); // mantled up onto a ledge
+    player.pos.y = gnd; player.vy = 0;
+  }
+  player.ground = gnd; player.air = player.pos.y > gnd + 0.02;
   player.land = Math.max(0, (player.land || 0) - dt);
-  resolveCircle(player.pos, PLAYER_R);
+  player.camY = player.camY == null || Math.abs(player.camY - player.pos.y) > 3 ? player.pos.y : player.camY + (player.pos.y - player.camY) * Math.min(1, dt * (player.pos.y > player.camY ? 14 : 30));
 
   player.eye += ((player.slide > 0 ? EYE_CROUCH - 0.15 : player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * (player.slide > 0 ? 18 : 12));
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
-  camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
+  camera.position.set(player.pos.x, player.camY + player.eye, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
   viewGun.visible = !thirdPerson && player.hp > 0;
   playerMesh.visible = thirdPerson;
@@ -1923,10 +2030,10 @@ function updatePlayer(dt) {
     playerMesh.position.set(player.pos.x, player.pos.y, player.pos.z);
     playerMesh.rotation.set(0, player.yaw + Math.PI, 0);
     // squash & stretch: stretch while airborne, squash on landing, and bob to the beat when idle
-    const air = player.pos.y > 0.01 ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
+    const air = player.air ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
     playerMesh.scale.set(1 / Math.sqrt(st), (player.slide > 0 ? 1 : player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
-    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.pos.y > 0.01, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
+    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.air, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
     if (player.hp > 0) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
       playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
@@ -1944,7 +2051,7 @@ function updatePlayer(dt) {
   }
 
   // weapon sway / ADS
-  const bob = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 90 : 130)) * 0.012 : 0;
+  const bob = player.vel.length() > 0.5 && !player.air ? Math.sin(performance.now() / (sprint ? 90 : 130)) * 0.012 : 0;
   const target = (player.ads ? ADS : HIP).clone(); target.y += bob; target.z += player.cd > 0.05 ? 0.03 : 0;
   viewGun.position.lerp(target, Math.min(1, dt * 14));
   applyReloadPose();
@@ -1964,19 +2071,24 @@ function updatePlayer(dt) {
 // VOLT plays like a person: keeps a fighting range, ADAD-strafes, dodges when hit, falls back to cover to
 // reload or when losing, peeks out again, pushes when you're reloading or hurt, hunts your last
 // position, flanks, and hears your shots. Aim settles the longer VOLT tracks you.
-function botEye() { return new THREE.Vector3(bot.pos.x, 1.65, bot.pos.z); }
+function botEye() { return new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z); }
 function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z); }
 const _we = new THREE.Vector3();
-function seesFrom(w, pAim) { _we.set(w.x, 1.65, w.z); return !blocked(_we, pAim); }
-function reachable(w) { return !blocked(new THREE.Vector3(bot.pos.x, 0.5, bot.pos.z), new THREE.Vector3(w.x, 0.5, w.z)); }
+function seesFrom(w, pAim) { _we.set(w.x, w.y + 1.65, w.z); return !blocked(_we, pAim); }
+function reachable(w) {
+  const t = w.st && (bot.baseY || 0) < w.st.top - 0.5 ? w.st.path[0] : w; // high ground: can it get to the foot of the stairs?
+  const y = (bot.baseY || 0) + 0.5; return !blocked(new THREE.Vector3(bot.pos.x, y, bot.pos.z), new THREE.Vector3(t.x, Math.max(y, t.y + 0.5), t.z));
+}
+const wclone = (w) => { if (!w) return null; const c = w.clone(); c.st = w.st; return c; };
+function onStruct() { return STRUCTS.find((S) => bot.baseY > S.top - 0.4 && bot.pos.x > S.minX - 0.3 && bot.pos.x < S.maxX + 0.3 && bot.pos.z > S.minZ - 0.3 && bot.pos.z < S.maxZ + 0.3); }
 function sampleSpot(maxD, score) { // best of a random sample of waypoints near the bot
   let best = null, bs = Infinity;
   for (let i = 0; i < 40; i++) {
     const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(bot.pos);
     if (d > maxD || d < 0.8) continue;
-    const s = score(w, d); if (s < bs && reachable(w)) { bs = s; best = w; }
+    const s = score(w, d) - (w.y > 1 ? bot.diff.flank * 2.5 : 0); if (s < bs && reachable(w)) { bs = s; best = w; } // likes high ground
   }
-  return best ? best.clone() : null;
+  return wclone(best);
 }
 function findCover() { // close spot the player can't see, preferably not toward them
   const pAim = playerAimPoint();
@@ -2001,7 +2113,7 @@ function pickWaypoint(nearPlayer) {
     const score = w.distanceTo(ref) + Math.random() * 6 + (nearPlayer ? 0 : -w.distanceTo(bot.pos) * 0.3);
     if (score < bestScore && reachable(w)) { best = w; bestScore = score; }
   }
-  return best ? best.clone() : null;
+  return wclone(best);
 }
 function botHeard(pos) { // the player fired: VOLT knows roughly where you are
   if (bot.dead || match.state !== 'playing') return;
@@ -2014,7 +2126,17 @@ function botHurt() { // getting shot: react, and dodge the other way
 }
 function botMoveTo(target, speed) {
   if (!target) return new THREE.Vector3();
-  const d = target.clone().sub(bot.pos).setY(0);
+  if (!target.st && target.y > 0.9) target.st = STRUCTS.find((S) => target.y > S.top - 0.6 && target.x > S.minX - 0.4 && target.x < S.maxX + 0.4 && target.z > S.minZ - 0.4 && target.z < S.maxZ + 0.4);
+  let goal = target; const by = bot.baseY || 0, on = onStruct();
+  const near = (p) => Math.hypot(p.x - bot.pos.x, p.z - bot.pos.z) < 0.6;
+  if (on && target.st !== on && by > 1) { // coming down: back to the top of the stairs, then down them (progress only moves forward)
+    const P = on.path; if (bot.downS !== on) { bot.downS = on; bot.downI = P.length - 1; }
+    let i = bot.downI; while (i > 0 && (near(P[i]) || by <= P[i - 1].y + 0.05)) i--; bot.downI = i; goal = P[i];
+  } else if (target.st && !on && by < target.st.top - 0.5) { // going up: foot of the stairs, then each step
+    const P = target.st.path; if (bot.upS !== target.st || by < P[bot.upI].y - 1.2) { bot.upS = target.st; bot.upI = 0; }
+    let i = bot.upI; while (i < P.length - 1 && (near(P[i]) || by >= P[i + 1].y - 0.05)) i++; bot.upI = i; goal = P[i];
+  } else { bot.upS = bot.downS = null; }
+  const d = goal.clone().sub(bot.pos).setY(0);
   return d.lengthSq() < 0.04 ? new THREE.Vector3() : d.normalize().multiplyScalar(speed);
 }
 // ---- Tactics ----
@@ -2158,15 +2280,26 @@ function updateBot(dt) {
   botMesh.rotation.y = bot.yaw;
   // move + collide (+ dodge hop)
   bot.pos.addScaledVector(move, dt);
-  bot.vy = (bot.vy || 0) - 18 * dt; bot.hop = Math.max(0, (bot.hop || 0) + bot.vy * dt);
-  if (bot.hop <= 0) { bot.hop = 0; bot.vy = 0; }
-  resolveCircle(bot.pos, PLAYER_R);
+  bot.pos.y = bot.baseY;
+  { // vault low cover in the way: jump and mantle it
+    const ml = move.length();
+    if (ml > 0.5 && !(bot.hop > 0) && !(bot.slide > 0)) {
+      const px = bot.pos.x + move.x / ml * 0.7, pz = bot.pos.z + move.z / ml * 0.7;
+      for (const c of colliders) if (px > c.minX && px < c.maxX && pz > c.minZ && pz < c.maxZ && !c.noTop && c.h - bot.baseY > STEP_UP && c.h - bot.baseY < 1.9 && (c.y0 || 0) <= bot.baseY + 0.1) { bot.vy = 6.4; break; }
+    }
+  }
+  const breach = bot.hop > 0 ? MANTLE : STEP_UP;
+  resolveCircle(bot.pos, PLAYER_R, breach);
+  bot.vy = (bot.vy || 0) - 18 * dt; bot.baseY += bot.vy * dt;
+  const bg = groundAt(bot.pos.x, bot.pos.z, bot.baseY, PLAYER_R, breach);
+  if (bot.baseY <= bg) { bot.baseY = bg; bot.vy = 0; }
+  bot.hop = bot.baseY - bg > 0.02 ? bot.baseY - bg : 0;
   // unstick
   bot.stuckT += dt;
   if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
   const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3 });
-  bot.pos.y = bot.hop > 0 ? bot.hop : Math.max(0, bob);
+  bot.pos.y = bot.baseY + (bot.hop > 0 ? 0 : Math.max(0, bob));
 }
 function botShoot(dist, aim, selfSpeed = 0) {
   const D = bot.diff;
@@ -2177,7 +2310,8 @@ function botShoot(dist, aim, selfSpeed = 0) {
   const miss = 1 - D.track;
   if (player.vel.length() > 3) chance *= 1 - 0.7 * miss;
   if (player.crouch) chance *= 0.9;
-  if (player.pos.y > 0.1) chance *= 1 - 0.8 * miss;
+  if (player.air) chance *= 1 - 0.8 * miss;
+  if (player.pos.y > bot.baseY + 1.5) chance *= 0.85; // high ground
   if (selfSpeed > 2.5) chance *= 0.85;
   const hit = Math.random() < chance;
   stats.bot.shots++;
@@ -3375,7 +3509,7 @@ function updatePickups(dt) {
     const k = pickups[i]; k.t -= dt;
     k.g.rotation.y += dt * 2; k.g.children[0].position.y = k.g.children[1].position.y = k.g.children[2].position.y = Math.sin(performance.now() / 300) * 0.08;
     k.ring.scale.setScalar(1 + Math.sin(performance.now() / 200) * 0.1); k.g.visible = k.t > 4 || Math.sin(k.t * 12) > 0; // blinks before it expires
-    const near = Math.hypot(player.pos.x - k.g.position.x, player.pos.z - k.g.position.z) < 1.3 && player.pos.y < 1.2;
+    const near = Math.hypot(player.pos.x - k.g.position.x, player.pos.z - k.g.position.z) < 1.3 && Math.abs(player.pos.y - k.g.position.y) < 1.2;
     if (near && player.hp > 0 && player.hp < pMax()) {
       const got = Math.min(k.hp, pMax() - player.hp); player.hp += got; boostRing(player.pos, 0x3aff7a); sfx('pon', 1.4); beatPop(`+${Math.round(got)} HP`); updateHud();
       scene.remove(k.g); pickups.splice(i, 1); continue;
@@ -4939,7 +5073,7 @@ function tick() {
     if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
-  updateFx(dt);
+  updateFx(dt); updateDoors(dt);
   updateWardenFeed(dt);
   if (!paused) { updateCrowd(dt); updateMC(dt); updateWardenMatch(dt); updateStadium(dt); updateDark(dt); updateBlock(dt); updateDrones(dt); }
   updateBotBar();
@@ -4953,7 +5087,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
