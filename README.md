@@ -36,3 +36,9 @@ Three.js r170 is vendored in `vendor/` (MIT, see `vendor/THREE-LICENSE`).
 - Characters: chunky platform boots (no skates), chest tech strap, glowing wrist gadget, snappy pose-to-pose walk.
 - World: indigo-tinted shadows, flat painted textures, strict purple/indigo/orange palette, toy cars, vending machines, CRT stacks, power lines, SECTOR 4 stencils, chrome monoliths, glass dome skylight, watching-eye monument.
 - Camera: FOV 70, dutch tilt during fighter intros.
+
+### Smarter bot (Dec 9)
+- VOLT keeps a fighting range, strafes unpredictably, dodges (and sometimes hops) when hit.
+- Has its own ammo: falls back to cover to reload or when losing, then peeks out again.
+- Pushes when you're reloading or hurt, hunts your last spot, flanks, and hears your shots.
+- Aim settles the longer it tracks you; harder levels track moving targets better and land more headshots.

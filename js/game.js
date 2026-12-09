@@ -12,9 +12,11 @@ const DMG_BODY = 24, DMG_HEAD = 80;
 const WINS_NEEDED = 2;
 const MAX_HP = 150;
 const DIFF = {
-  easy:   { react: 0.75, hit: 0.22, gap: 0.16, speed: 3.2 },
-  normal: { react: 0.45, hit: 0.34, gap: 0.13, speed: 3.8 },
-  hard:   { react: 0.25, hit: 0.48, gap: 0.11, speed: 4.4 },
+  // react: s before first shot · settle: s for aim to fully lock · track: how well it follows moving targets
+  // cover/push/flank/dodge: how often it uses those tactics · range: preferred fighting distance
+  easy:   { react: 0.7,  hit: 0.26, gap: 0.16, speed: 3.3, settle: 1.3, track: 0.45, head: 0.06, turn: 6,  cover: 0.35, push: 0.15, flank: 0.15, dodge: 0.25, strafeMin: 0.8,  range: 10 },
+  normal: { react: 0.4,  hit: 0.4,  gap: 0.13, speed: 4.0, settle: 0.8, track: 0.65, head: 0.12, turn: 9,  cover: 0.7,  push: 0.4,  flank: 0.4,  dodge: 0.55, strafeMin: 0.45, range: 11 },
+  hard:   { react: 0.22, hit: 0.55, gap: 0.11, speed: 4.6, settle: 0.45, track: 0.85, head: 0.2, turn: 13, cover: 1.01, push: 0.7, flank: 0.7,  dodge: 0.85, strafeMin: 0.25, range: 12 },
 };
 const BOT_DMG = 13;
 
@@ -1119,6 +1121,7 @@ function resetRound() {
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
+  Object.assign(bot, { ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
@@ -1325,7 +1328,7 @@ if (IS_TOUCH) {
 // ---------- Player ----------
 const tmpV = new THREE.Vector3();
 function playerShoot() {
-  player.ammo--; player.cd = FIRE_GAP; stats.you.shots++;
+  player.ammo--; player.cd = FIRE_GAP; stats.you.shots++; botHeard(player.pos);
   sfx('shot');
   flash.intensity = 4; flashMesh.visible = true; flashMesh.rotation.z = Math.random() * 3; flashMesh.scale.setScalar(0.8 + Math.random() * 0.5); setTimeout(() => { flash.intensity = 0; flashMesh.visible = false; }, 40);
   const moving = player.vel.length() > 0.5;
@@ -1356,7 +1359,7 @@ function playerShoot() {
       if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['head1', 'head2', 'head3']));
       if (bot.hp > 0 && bot.hp <= MAX_HP * 0.3 && !match.lowBot) { match.lowBot = true; if (caster.talk <= 0) say('voltlow'); }
       bloodSpray(h.point, dir.clone().setY(0).normalize(), head ? 18 : 9);
-      bot.lastSeen = player.pos.clone(); bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6); // getting shot alerts the bot
+      bot.lastSeen = player.pos.clone(); botHurt(); // getting shot alerts the bot
       if (bot.hp <= 0) killBot();
     } else impact(h.point, 0xffe600);
   }
@@ -1475,80 +1478,168 @@ function updatePlayer(dt) {
 }
 
 // ---------- Bot AI ----------
+// VOLT plays like a person: keeps a fighting range, ADAD-strafes, dodges when hit, falls back to cover to
+// reload or when losing, peeks out again, pushes when you're reloading or hurt, hunts your last
+// position, flanks, and hears your shots. Aim settles the longer VOLT tracks you.
 function botEye() { return new THREE.Vector3(bot.pos.x, 1.65, bot.pos.z); }
 function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z); }
+const _we = new THREE.Vector3();
+function seesFrom(w, pAim) { _we.set(w.x, 1.65, w.z); return !blocked(_we, pAim); }
+function reachable(w) { return !blocked(new THREE.Vector3(bot.pos.x, 0.5, bot.pos.z), new THREE.Vector3(w.x, 0.5, w.z)); }
+function sampleSpot(maxD, score) { // best of a random sample of waypoints near the bot
+  let best = null, bs = Infinity;
+  for (let i = 0; i < 40; i++) {
+    const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(bot.pos);
+    if (d > maxD || d < 0.8) continue;
+    const s = score(w, d); if (s < bs && reachable(w)) { bs = s; best = w; }
+  }
+  return best ? best.clone() : null;
+}
+function findCover() { // close spot the player can't see, preferably not toward them
+  const pAim = playerAimPoint();
+  return sampleSpot(11, (w, d) => seesFrom(w, pAim) ? Infinity : d - Math.min(10, w.distanceTo(player.pos)) * 0.4);
+}
+function findPeek() { // short step out of cover that has a line on the player
+  const pAim = playerAimPoint();
+  return sampleSpot(6, (w, d) => seesFrom(w, pAim) ? d + Math.abs(w.distanceTo(player.pos) - bot.diff.range) * 0.2 : Infinity);
+}
+function findFlank() { // a spot off to the side of where the player was last seen
+  const ref = bot.lastSeen || player.pos, cur = bot.pos.clone().sub(ref).setY(0).normalize();
+  return sampleSpot(20, (w) => {
+    const v = w.clone().sub(ref).setY(0), r = v.length(); if (r < 6 || r > 15) return Infinity;
+    return v.normalize().dot(cur) * 6 + Math.random() * 3; // wants a wide angle from the current line
+  });
+}
 function pickWaypoint(nearPlayer) {
   let best = null, bestScore = Infinity;
   for (let i = 0; i < 25; i++) {
     const w = waypoints[(Math.random() * waypoints.length) | 0];
     const ref = nearPlayer ? (bot.lastSeen || player.pos) : bot.pos;
     const score = w.distanceTo(ref) + Math.random() * 6 + (nearPlayer ? 0 : -w.distanceTo(bot.pos) * 0.3);
-    if (score < bestScore && !blocked(new THREE.Vector3(bot.pos.x, 0.5, bot.pos.z), new THREE.Vector3(w.x, 0.5, w.z))) { best = w; bestScore = score; }
+    if (score < bestScore && reachable(w)) { best = w; bestScore = score; }
   }
   return best ? best.clone() : null;
+}
+function botHeard(pos) { // the player fired: VOLT knows roughly where you are
+  if (bot.dead || match.state !== 'playing') return;
+  if (pos.distanceTo(bot.pos) < 30) { bot.lastSeen = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)); bot.unseenT = Math.min(bot.unseenT, 1); }
+}
+function botHurt() { // getting shot: react, and dodge the other way
+  bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6);
+  if (Math.random() < bot.diff.dodge) { bot.strafe *= -1; bot.strafeT = bot.diff.strafeMin + Math.random() * 0.5; }
+  if (Math.random() < bot.diff.dodge * 0.25 && !(bot.hop > 0)) bot.vy = 4.6;
+}
+function botMoveTo(target, speed) {
+  if (!target) return new THREE.Vector3();
+  const d = target.clone().sub(bot.pos).setY(0);
+  return d.lengthSq() < 0.04 ? new THREE.Vector3() : d.normalize().multiplyScalar(speed);
 }
 function updateBot(dt) {
   if (bot.dead) { if (bot.death) updateDeath(botMesh, bot.death, dt); return; }
   if (match.state !== 'playing') return;
   const D = bot.diff;
   const eye = botEye(), aim = playerAimPoint();
-  const toPlayer = aim.clone().sub(eye);
+  const toPlayer = aim.clone().sub(eye), flat = toPlayer.clone().setY(0);
   const dist = toPlayer.length();
   const facing = new THREE.Vector3(Math.sin(bot.yaw), 0, Math.cos(bot.yaw));
-  const inView = facing.dot(toPlayer.clone().setY(0).normalize()) > -0.2 || dist < 6;
+  const inView = facing.dot(flat.clone().normalize()) > -0.2 || dist < 6;
   const sees = player.hp > 0 && inView && !blocked(eye, aim);
+
+  // reload
+  if (bot.reload > 0) { bot.reload -= dt; if (bot.reload <= 0) bot.ammo = MAG; }
+  else if (bot.ammo <= 0 || (!sees && bot.ammo < 12 && bot.unseenT > 1)) bot.reload = RELOAD_TIME * 1.1;
+
+  if (sees) { bot.seeTime += dt; bot.unseenT = 0; bot.lastSeen = player.pos.clone(); }
+  else { bot.seeTime = Math.max(0, bot.seeTime - dt * 2); bot.unseenT += dt; }
+
+  // decide what to do a few times a second
+  bot.think -= dt;
+  if (bot.think <= 0) {
+    bot.think = 0.25 + Math.random() * 0.2;
+    const losing = bot.hp < MAX_HP * 0.4 && player.hp > bot.hp;
+    const needCover = (bot.reload > 0 || bot.ammo < 4 || losing) && bot.brave < D.cover;
+    const chance = player.reload > 0 || player.hp < bot.hp * 0.6;
+    if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); }
+    else if (bot.mode === 'cover' && !(needCover)) { bot.mode = 'peek'; bot.target = findPeek(); }
+    else if (bot.mode === 'cover' && !bot.target && sees) bot.target = findCover();
+    else if (sees && chance && Math.random() < D.push && bot.mode !== 'cover') { bot.mode = 'push'; bot.target = player.pos.clone(); }
+    else if (sees && bot.mode !== 'cover') bot.mode = 'fight';
+    else if (!sees && bot.mode !== 'cover') {
+      if (bot.mode !== 'hunt' && bot.mode !== 'flank') {
+        bot.mode = bot.lastSeen && Math.random() < D.flank ? 'flank' : 'hunt';
+        bot.target = bot.mode === 'flank' ? findFlank() : null;
+      }
+      if (bot.mode === 'flank' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.8)) { bot.mode = 'hunt'; bot.target = null; }
+      if (bot.mode === 'hunt' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.8)) {
+        bot.target = bot.lastSeen && bot.pos.distanceTo(bot.lastSeen) > 1.5 ? bot.lastSeen.clone() : pickWaypoint(true);
+        if (bot.lastSeen && bot.target && bot.target.distanceTo(bot.lastSeen) < 0.1) bot.lastSeen = null; // checked it
+      }
+    }
+  }
 
   let desiredYaw = bot.yaw;
   let move = new THREE.Vector3();
-  if (sees) {
-    bot.seeTime += dt; bot.lastSeen = player.pos.clone();
-    desiredYaw = Math.atan2(toPlayer.x, toPlayer.z);
-    // strafe while fighting
+  if (sees || bot.mode === 'fight') {
+    // strafe: quick, unpredictable direction changes
     bot.strafeT -= dt;
-    if (bot.strafeT <= 0) { bot.strafe = Math.random() < 0.5 ? -1 : 1; bot.strafeT = 0.6 + Math.random() * 1.2; }
-    const right = new THREE.Vector3(toPlayer.z, 0, -toPlayer.x).normalize();
-    move.copy(right).multiplyScalar(bot.strafe * D.speed * 0.6);
-    if (dist > 18) move.addScaledVector(toPlayer.clone().setY(0).normalize(), D.speed * 0.5);
-    bot.target = null;
-    // shooting
-    bot.cd -= dt;
-    if (bot.seeTime > D.react && bot.cd <= 0) {
-      bot.cd = D.gap; bot.burst++;
-      if (bot.burst > 5) { bot.burst = 0; bot.cd = 0.45; }
-      botShoot(dist, aim);
-    }
-  } else {
-    bot.seeTime = Math.max(0, bot.seeTime - dt * 2);
-    if (!bot.target || bot.pos.distanceTo(bot.target) < 0.8) bot.target = pickWaypoint(true);
-    if (bot.target) {
-      const d = bot.target.clone().sub(bot.pos).setY(0);
-      move.copy(d.normalize().multiplyScalar(D.speed));
-      desiredYaw = Math.atan2(d.x, d.z);
-    }
+    if (bot.strafeT <= 0) { bot.strafe = Math.random() < 0.5 ? -1 : 1; bot.strafeT = D.strafeMin + Math.random() * 0.7; }
   }
-  // turn smoothly
+  const right = new THREE.Vector3(flat.z, 0, -flat.x).normalize();
+  if (bot.mode === 'fight' && sees) {
+    move.copy(right).multiplyScalar(bot.strafe * D.speed * 0.7);
+    const fwd = flat.clone().normalize();
+    if (dist > D.range + 5) move.addScaledVector(fwd, D.speed * 0.6);
+    else if (dist < D.range - 4) move.addScaledVector(fwd, -D.speed * 0.5);
+  } else if (bot.mode === 'cover' || bot.mode === 'peek' || bot.mode === 'push') {
+    move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? 0.7 : 1));
+    if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * 0.4);
+    if (bot.mode === 'peek' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.5 || sees)) bot.mode = sees ? 'fight' : 'hunt';
+  } else {
+    move = botMoveTo(bot.target, D.speed);
+  }
+  if (move.lengthSq() > D.speed * D.speed) move.setLength(D.speed);
+  // look: at the player when visible, else where you were last seen (in cover) or where it's going
+  if (sees) desiredYaw = Math.atan2(flat.x, flat.z);
+  else if (bot.mode === 'cover' && bot.lastSeen) desiredYaw = Math.atan2(bot.lastSeen.x - bot.pos.x, bot.lastSeen.z - bot.pos.z);
+  else if (move.lengthSq() > 0.01) desiredYaw = Math.atan2(move.x, move.z);
+
+  // shoot
+  bot.cd -= dt;
+  if (sees && bot.seeTime > D.react && bot.cd <= 0 && bot.reload <= 0 && bot.ammo > 0) {
+    bot.cd = D.gap; bot.burst++; bot.ammo--;
+    if (bot.burst > (dist > 15 ? 3 : 6)) { bot.burst = 0; bot.cd = dist > 15 ? 0.35 : 0.25; } // shorter bursts at range
+    botShoot(dist, aim, move.length());
+  }
+
+  // turn smoothly (faster on harder levels)
   let dy = desiredYaw - bot.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  bot.yaw += dy * Math.min(1, dt * 8);
+  bot.yaw += dy * Math.min(1, dt * D.turn);
   botMesh.rotation.y = bot.yaw;
-  // move + collide
-  bot.pos.addScaledVector(move, dt); bot.pos.y = 0;
+  // move + collide (+ dodge hop)
+  bot.pos.addScaledVector(move, dt);
+  bot.vy = (bot.vy || 0) - 14 * dt; bot.hop = Math.max(0, (bot.hop || 0) + bot.vy * dt);
+  if (bot.hop <= 0) { bot.hop = 0; bot.vy = 0; }
   resolveCircle(bot.pos, PLAYER_R);
   // unstick
   bot.stuckT += dt;
-  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) bot.target = pickWaypoint(false); bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
+  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
   const legs = [botMesh.children[0], botMesh.children[1]];
   const sw = move.lengthSq() > 0.1 ? Math.round(Math.sin(performance.now() / 110) * 2) / 2 * 0.5 : 0; // pose-to-pose
-  bot.pos.y = move.lengthSq() > 0.1 ? 0 : beatBob() * 0.035; // idle: nodding to the beat
+  bot.pos.y = bot.hop > 0 ? bot.hop : move.lengthSq() > 0.1 ? 0 : beatBob() * 0.035; // idle: nodding to the beat
   legs[0].rotation.x = sw; legs[1].rotation.x = -sw;
 }
-function botShoot(dist, aim) {
+function botShoot(dist, aim, selfSpeed = 0) {
   const D = bot.diff;
   const muzzle = new THREE.Vector3(0.12, 1.3, 0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), bot.yaw).add(bot.pos);
-  let chance = D.hit * Math.max(0.25, 1 - dist / 45);
-  if (player.vel.length() > 3) chance *= 0.65;
-  if (player.crouch) chance *= 0.85;
-  if (player.pos.y > 0.1) chance *= 0.6;
+  // aim settles in the longer VOLT tracks you; moving targets and running-and-gunning cost accuracy
+  const settle = Math.min(1, 0.45 + 0.55 * (bot.seeTime - D.react) / D.settle);
+  let chance = D.hit * settle * Math.max(0.3, 1 - dist / 50);
+  const miss = 1 - D.track;
+  if (player.vel.length() > 3) chance *= 1 - 0.7 * miss;
+  if (player.crouch) chance *= 0.9;
+  if (player.pos.y > 0.1) chance *= 1 - 0.8 * miss;
+  if (selfSpeed > 2.5) chance *= 0.85;
   const hit = Math.random() < chance;
   stats.bot.shots++;
   const vol = Math.max(0.15, 1 - dist / 50);
@@ -1557,7 +1648,7 @@ function botShoot(dist, aim) {
   if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.5));
   tracer(muzzle, end, 0x20e3b2);
   if (hit) {
-    const head = Math.random() < 0.12, dmg = BOT_DMG * (head ? 2.5 : 1);
+    const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg;
     hurtFlash(head); sfx('hurt');
@@ -1617,4 +1708,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot };
