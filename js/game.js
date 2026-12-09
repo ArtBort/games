@@ -1668,7 +1668,8 @@ function applyReloadPose() {
   while (r >= 0 && player.reloadStep < steps.length && r >= steps[player.reloadStep][0]) sfx(steps[player.reloadStep++][1], 1.2);
 }
 const BPM = 112;
-function startReload() { if (player.reload <= 0 && player.ammo < magSize() && match.state === 'playing') { player.reload = reloadTime(); player.reloadStep = 0; } }
+const canShoot = () => player.hp > 0 && !paused && (match.state === 'playing' || match.state === 'roundEnd' || (match.state === 'matchEnd' && !match.post)); // keep firing after the rival drops
+function startReload() { if (player.reload <= 0 && player.ammo < magSize() && canShoot()) { player.reload = reloadTime(); player.reloadStep = 0; } }
 
 // ---------- Touch controls (phones / tablets) ----------
 const touch = { mx: 0, my: 0, stickId: null, sx: 0, sy: 0, look: new Map() };
@@ -1833,7 +1834,7 @@ function resetPose(mesh) {
   mesh.rotation.order = 'YXZ'; mesh.rotation.x = 0; mesh.rotation.z = 0;
 }
 function updatePlayer(dt) {
-  const canMove = match.state === 'playing' || match.state === 'roundEnd';
+  const canMove = match.state === 'playing' || match.state === 'roundEnd' || (match.state === 'matchEnd' && !match.post);
   const fwd = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + touch.my;
   const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + touch.mx;
   const touchSprint = Math.hypot(touch.mx, touch.my) > 0.95 && touch.my > 0.7;
@@ -1905,7 +1906,7 @@ function updatePlayer(dt) {
   player.cd -= dt; updateRailCharge(dt); player.bloom = Math.max(0, (player.bloom || 0) - dt * (player.mouseDown ? 0.02 : 0.12));
   if ((player.tetherOff -= dt) <= 0) player.tether = 0;
   if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = magSize(); player.reload = 0; } }
-  if (match.state === 'playing' && player.mouseDown && player.cd <= 0 && player.reload <= 0 && player.ammo > 0) fireWeapon();
+  if (canShoot() && player.mouseDown && player.cd <= 0 && player.reload <= 0 && player.ammo > 0) fireWeapon();
 }
 
 // ---------- Bot AI ----------
@@ -3403,7 +3404,7 @@ function updateRailCharge(dt) {
   railGlow.position.copy(muzzleWorld()); railGlow.scale.setScalar(0.4 + k * 0.9); railGlow.material.opacity = 0.4 + k * 0.6;
   if (player.railCharge <= 0) {
     player.railCharge = 0;
-    if (player.hp > 0 && match.state === 'playing' && player.ammo > 0 && player.reload <= 0) { player.railFiring = true; fireWeapon(); player.railFiring = false; }
+    if (canShoot() && player.ammo > 0 && player.reload <= 0) { player.railFiring = true; fireWeapon(); player.railFiring = false; }
   }
 }
 const railGlow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0x9ff8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
