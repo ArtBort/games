@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 
 // ---------- Config ----------
 const ARENA = 22;              // half-size of the square arena
+const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
 const PLAYER_R = 0.4;
 const EYE_STAND = 1.6, EYE_CROUCH = 1.05;
@@ -1562,7 +1563,7 @@ function leaveMatch(then) {
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
 }
-$('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId)); };
+$('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId), true); };
 $('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => openLoadout())); };
 $('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => showLobby())); };
 function endRound(playerWon) {
@@ -1578,7 +1579,7 @@ function endRound(playerWon) {
       const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false);
       match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
       banner('DEAD AIR', `SURVIVED ${match.you} WAVE${match.you === 1 ? '' : 'S'} · BEST ${best}`); setBoard(true);
-      setTimeout(() => channelSwitch(() => {}), 900); wardenSay(match.you >= 5 ? 'lw_comeback' : 'da_lose', { urgent: true });
+      setTimeout(() => channelSwitch(() => {}, true), 900); wardenSay(match.you >= 5 ? 'lw_comeback' : 'da_lose', { urgent: true });
     }
     return;
   }
@@ -1587,7 +1588,7 @@ function endRound(playerWon) {
     match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
     const won = match.you > match.bot;
     banner(won ? 'PARDON GRANTED' : 'DEAD AIR', won ? `COLLAR OFF · DOORS OPEN · ${match.you} – ${match.bot}` : `SIGNAL LOST · ${match.you} – ${match.bot}`);
-    if (!won) setTimeout(() => channelSwitch(() => {}), 900); // loser's feed cuts to static
+    if (!won) setTimeout(() => channelSwitch(() => {}, true), 900); // loser's feed cuts to static
     if (MODE().tourney) {
       if (!won) banner('ELIMINATED', `OUT IN THE ${STAGES[tour.stage]} · ${match.you} – ${match.bot}`);
       else if (tour.stage < 2) banner('BOUT WON', `${STAGES[tour.stage]} CLEARED · NEXT: ${STAGES[tour.stage + 1]}`);
@@ -1630,8 +1631,6 @@ $('view').onchange = () => setView($('view').value === '3p');
 const statsBtn = $('trackStats');
 const showTrack = () => { statsBtn.textContent = 'WEAPON STATS: ' + (trackStats ? 'TRACKING ON' : 'OFF'); };
 statsBtn.onclick = () => { trackStats = !trackStats; saveNum('deadair.trackStats', trackStats ? 'on' : 'off'); try { localStorage.setItem('deadair.trackStats', trackStats ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } showTrack(); };
-$('openProfile').onclick = () => openProfile();
-$('openSettings').onclick = () => { const on = $('settings').classList.toggle('hidden'); $('openSettings').classList.toggle('on', !on); uiSound('click'); };
 const voiceBtn = $('voice');
 const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
 showVoice(); showTrack();
@@ -4056,7 +4055,7 @@ $('loEquip').onclick = () => { // LOCK IN // GO LIVE
   { const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot); if (e && e.w !== wid()) { e.w = wid(); rosterStore(); } } // remember the preferred weapon sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
   $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
   $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
-  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); showLobby(); }), 650);
+  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); showLobby(); }), 250);
 };
 addEventListener('keydown', (e) => {
   if (!lo.open) return;
@@ -4105,7 +4104,8 @@ function pickMode(id) {
 }
 $('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); showLobby(); }); };
 // CRT channel switch + spray-paint wipe between screens
-function channelSwitch(swap) {
+function channelSwitch(swap, fx = false) {
+  if (!fx) { swap(); return; } // menus and tabs switch instantly; the CRT switch only plays going on air
   const el = $('tvfx'), cv = $('tvNoise'), g = cv.getContext('2d');
   cv.width = 160; cv.height = 90; el.classList.remove('hidden', 'run'); void el.offsetWidth; el.classList.add('run');
   uiSound('static');
@@ -4409,7 +4409,7 @@ function renderRoster() {
 }
 {
   rosterLoad();
-  $('rsClose').onclick = () => { uiSound('click'); closeRoster(); };
+  $('rsClose').onclick = () => { uiSound('click'); closeRoster(); if (lbCur === 'roster' || lbCur === 'profile') lbTab('lobby'); };
   $('rsImport').onclick = () => {
     const e = parseCode($('rsCode').value);
     if (!e) { rsFlash('BAD CODE // FILE REJECTED'); uiSound('static'); return; }
@@ -4929,10 +4929,14 @@ function tick() {
     if (!paused) { updateProjs(dt); updateBroadcast(dt); }
     updateHud();
   } else {
-    // menu: slow orbit camera
+    // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
     viewGun.visible = false;
-    const t = performance.now() / 9000;
-    camera.position.set(Math.cos(t) * 28, 14, Math.sin(t) * 28); camera.lookAt(0, 0, 0);
+    const c = LOBBY_SPOT, toC = new THREE.Vector3(-c.x, 0, -c.z).normalize();
+    playerMesh.visible = true; playerMesh.position.set(c.x, 0, c.z); playerMesh.scale.set(1, 1, 1);
+    playerMesh.rotation.set(0, Math.atan2(toC.x, toC.z), 0);
+    playerMesh.position.y += animateBody(playerMesh, lobbyAnim, _zeroV, dt, { aim: false });
+    camera.position.set(c.x + toC.x * 4.6, 1.55, c.z + toC.z * 4.6); camera.lookAt(c.x, 1.15, c.z);
+    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
@@ -4949,7 +4953,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -4963,14 +4967,13 @@ function lbInit() {
   lb.cam = new THREE.PerspectiveCamera(26, 360 / 440, 0.1, 30); lb.cam.position.set(0, 1.15, 5.2); lb.cam.lookAt(0, 1.0, 0);
 }
 function lbRefresh() {
-  if (!lb.rdr) lbInit();
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
   $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModeBtn').style.setProperty('--mc', m.color);
   $('lbWpn').textContent = `WEAPON: ${w.name} ✎`;
   document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
   const key = fighterId + '|' + wid() + '|' + JSON.stringify(fighterId === 'custom' ? custom : '');
-  if (key !== lb.key) {
+  if (false && key !== lb.key) {
     lb.key = key;
     if (lb.mesh) { lb.scene.remove(lb.mesh); lb.mesh.traverse((o) => o.geometry?.dispose?.()); }
     lb.mesh = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: w.model });
@@ -4978,29 +4981,44 @@ function lbRefresh() {
   }
 }
 function lbTick() {
-  cancelAnimationFrame(lb.raf);
+  cancelAnimationFrame(lb.raf); return; // the convict now stands in the real yard (see the menu camera)
   if (hud.menu.classList.contains('hidden') || !lb.rdr) return;
   if (lb.mesh) { lb.mesh.rotation.y = 0.4 + Math.sin(performance.now() / 2600) * 0.6; }
   lb.rdr.render(lb.scene, lb.cam);
   lb.raf = requestAnimationFrame(lbTick);
 }
-function lbTab(t) { document.querySelectorAll('.lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t || (b.dataset.tab === 'settings' && !$('settings').classList.contains('hidden')))); }
+// one tab system: the bar is always on top, any tab jumps straight to any other, ✕ / Esc / BACK all return to the lobby
+let lbCur = 'lobby';
+function lbTab(t) { lbCur = t; document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); $('lbClose').hidden = t === 'lobby'; }
+function lbCloseAll() {
+  if (cr.open) { saveCustom(); closeCreator(); }
+  if (lo.open) closeLoadout(false);
+  if (rs.open) closeRoster();
+  $('modes').classList.add('hidden'); $('settings').classList.add('hidden');
+}
+function lbOpen(t) {
+  if (match.state !== 'menu') return;
+  uiSound('click'); wakeAudio(); lbCloseAll();
+  if (t === 'convict') { hud.menu.classList.add('hidden'); openCreator(); }
+  else if (t === 'loadout') { openLoadout(); }
+  else if (t === 'mode') { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }
+  else { showLobby(); if (t === 'roster') openRoster(); else if (t === 'profile') openProfile(); else if (t === 'settings') $('settings').classList.remove('hidden'); }
+  lbTab(t);
+}
 function showLobby() {
   ['modes', 'creator', 'loadout'].forEach((id) => $(id).classList.add('hidden')); cr.open = false; lo.open = false;
-  hud.menu.classList.remove('hidden'); lbTab('lobby'); lbRefresh(); lbTick();
+  hud.menu.classList.remove('hidden'); lbTab('lobby'); lbRefresh();
 }
-function lbGo(open) { uiSound('click'); wakeAudio(); $('settings').classList.add('hidden'); channelSwitch(() => { hud.menu.classList.add('hidden'); open(); }); }
-$('lbConvict').onclick = () => lbGo(() => openCreator());
-$('lbLoadout').onclick = () => lbGo(() => openLoadout());
-$('lbWpn').onclick = () => lbGo(() => openLoadout());
-$('lbModeBtn').onclick = () => lbGo(() => $('modes').classList.remove('hidden'));
-$('lbRoster').onclick = () => { $('settings').classList.add('hidden'); openRoster(); };
-document.querySelector('.lb-tabs [data-tab="lobby"]').onclick = () => { uiSound('click'); $('settings').classList.add('hidden'); lbTab('lobby'); };
+document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.onclick = () => lbOpen(b.dataset.tab));
+$('lbClose').onclick = () => lbOpen('lobby');
+$('lbWpn').onclick = () => lbOpen('loadout');
+$('lbModeBtn').onclick = () => lbOpen('mode');
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && match.state === 'menu' && lbCur !== 'lobby' && !lo.open) { e.preventDefault(); lbOpen('lobby'); } });
 $('playBot').onclick = () => {
   wakeAudio(); uiSound('scratch'); $('settings').classList.add('hidden');
   if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 900); }
   if (modeId === 'tourney') { tour.stage = 0; tour.beaten = []; }
   lockPointer(); // while this click still counts as a user gesture
-  channelSwitch(() => { cancelAnimationFrame(lb.raf); startMatch(diffId, modeId); });
+  channelSwitch(() => { cancelAnimationFrame(lb.raf); startMatch(diffId, modeId); }, true);
 };
 showLobby();
