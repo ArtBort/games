@@ -99,6 +99,7 @@
   #tAim { right: 140px; bottom: 150px; width: 64px; height: 64px; font-size: 18px; background: var(--sun); }
   #tJump { right: 132px; bottom: 60px; width: 60px; height: 60px; font-size: 17px; background: var(--mint); }
   #tCrouch { right: 200px; bottom: 30px; width: 60px; height: 60px; font-size: 17px; background: var(--violet); color: #fff; }
+  #tSlide { right: 214px; bottom: 98px; width: 60px; height: 50px; font-size: 14px; background: var(--orange, #ff5a1f); color: #fff; }
   #tReload { right: 40px; bottom: 228px; width: 56px; height: 56px; font-size: 17px; background: #fff; }
   #tBoard { left: 76px; top: 64px; width: 44px; height: 44px; font-size: 16px; background: var(--sun); }
   #tCam { left: 132px; top: 64px; width: 44px; height: 44px; font-size: 13px; background: var(--mint); }
@@ -584,7 +585,7 @@
     <p id="record" class="ink"></p>
     <div class="controls" id="ctlDesktop">
       <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
-      <b>Shift</b> sprint · <b>C</b> crouch · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
+      <b>Shift</b> sprint · <b>C</b> crouch (while running: slide) · <b>Space</b> jump · <b>R</b> reload · <b>V</b> 1st/3rd person · <b>Tab</b> scoreboard · <b>Esc</b> pause
     </div>
     <div class="controls hidden" id="ctlTouch">
       <b>Left thumb</b> move (push all the way to sprint) · <b>Right thumb</b> drag to look<br>
@@ -626,6 +627,7 @@
   <button class="tb" id="tAim">AIM</button>
   <button class="tb" id="tJump">JUMP</button>
   <button class="tb" id="tCrouch">DUCK</button>
+  <button class="tb" id="tSlide">SLIDE</button>
   <button class="tb" id="tReload">R</button>
   <button class="tb" id="tPause" aria-label="Pause">II</button>
   <button class="tb" id="tBoard" aria-label="Scoreboard">☰</button>

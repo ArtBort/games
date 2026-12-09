@@ -15,9 +15,9 @@ const DIFF = {
   // react: s before first shot · settle: s for aim to fully lock · track: how well it follows moving targets
   // cover/push/flank/dodge: how often it uses those tactics · range: preferred fighting distance
   // expose: s a bot stays in the open before ducking to re-peek · read: how well it reads your weapon, reloads and incoming shots
-  easy:   { react: 0.6,  hit: 0.3,  gap: 0.15, speed: 3.6, settle: 1.1, track: 0.5,  head: 0.07, turn: 7,  cover: 0.45, push: 0.25, flank: 0.3,  dodge: 0.35, strafeMin: 0.7,  range: 10, expose: 3.5, read: 0.35 },
-  normal: { react: 0.35, hit: 0.45, gap: 0.12, speed: 4.3, settle: 0.7, track: 0.7,  head: 0.13, turn: 10, cover: 0.85, push: 0.55, flank: 0.6,  dodge: 0.7,  strafeMin: 0.4,  range: 11, expose: 2.2, read: 0.7 },
-  hard:   { react: 0.2,  hit: 0.58, gap: 0.1,  speed: 4.9, settle: 0.4, track: 0.88, head: 0.2,  turn: 14, cover: 1.01, push: 0.85, flank: 0.85, dodge: 0.95, strafeMin: 0.22, range: 12, expose: 1.5, read: 1 },
+  easy:   { react: 0.6,  hit: 0.3,  gap: 0.15, speed: 4.4, settle: 1.1, track: 0.5,  head: 0.07, turn: 7,  cover: 0.45, push: 0.25, flank: 0.3,  dodge: 0.35, strafeMin: 0.7,  range: 10, expose: 3.5, read: 0.35 },
+  normal: { react: 0.35, hit: 0.45, gap: 0.12, speed: 5.3, settle: 0.7, track: 0.7,  head: 0.13, turn: 10, cover: 0.85, push: 0.55, flank: 0.6,  dodge: 0.7,  strafeMin: 0.4,  range: 11, expose: 2.2, read: 0.7 },
+  hard:   { react: 0.2,  hit: 0.58, gap: 0.1,  speed: 6.0, settle: 0.4, track: 0.88, head: 0.2,  turn: 14, cover: 1.01, push: 0.85, flank: 0.85, dodge: 0.95, strafeMin: 0.22, range: 12, expose: 1.5, read: 1 },
 };
 const BOT_DMG = 13;
 
@@ -749,6 +749,8 @@ function tone(t, type, f0, f1, len, gain, delay = 0) {
   o.connect(g).connect(actx.destination); o.start(t + delay); o.stop(t + delay + len + 0.02);
 }
 const WSFX = {
+  slide: (t, v) => { noiseBurst(t, 0.45, 1.2, 'bandpass', 900, 300, 0.22 * v, 0.8); }, // grit scrape
+  hop: (t, v) => { noiseBurst(t, 0.08, 3, 'lowpass', 1200, 300, 0.18 * v); tone(t, 'sine', 140, 70, 0.08, 0.1 * v); }, // boot push-off
   rifle: (t, v) => { noiseBurst(t, 0.12, 3, 'lowpass', 3200, 500, 0.5 * v); tone(t, 'square', 160, 60, 0.07, 0.12 * v); tone(t, 'sine', 90, 40, 0.1, 0.18 * v); }, // punchy rifle crack
   smg: (t, v) => { noiseBurst(t, 0.07, 3, 'bandpass', 2600, 900, 0.4 * v, 1.2); tone(t, 'square', 240, 110, 0.04, 0.08 * v); }, // fast rattle
   plasma: (t, v) => { tone(t, 'sawtooth', 900, 240, 0.11, 0.07 * v); tone(t, 'sine', 1800, 500, 0.08, 0.06 * v); noiseBurst(t, 0.05, 2, 'highpass', 3000, 6000, 0.08 * v); }, // energy spit
@@ -1624,13 +1626,30 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (!locked && match.state !== 'menu' && !match.post && !IS_TOUCH) setPaused(true);
 });
-function jump() { if (player.pos.y <= 0.001 && match.state === 'playing') { player.vy = 5; boostRing(player.pos); } }
+const MOVE = { walk: 5.6, sprint: 8.4, crouch: 2.8, ads: 3.8, jump: 6.8, grav: 18, slide: 11.5, slideT: 0.75, slideCd: 0.6, coyote: 0.12, buffer: 0.15 };
+function jump() { player.jumpBuf = MOVE.buffer; }
+function tryJump() {
+  if (!(player.jumpBuf > 0) || !(player.coyote > 0) || match.state === 'menu' || player.hp <= 0) return;
+  player.jumpBuf = 0; player.coyote = 0;
+  player.vy = MOVE.jump * (player.slide > 0 ? 0.92 : 1); boostRing(player.pos); sfx('hop');
+  if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(1.05); } // slide-jump keeps the speed
+}
+// slide: crouch while running = drop into a fast slide; otherwise it's a normal crouch toggle
+function slideOrCrouch() {
+  const flat = Math.hypot(player.vel.x, player.vel.z);
+  if (flat > MOVE.walk * 0.8 && player.pos.y <= 0.05 && !(player.slideCd > 0) && !(player.slide > 0) && match.state !== 'menu' && player.hp > 0) {
+    player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd;
+    player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize();
+    player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat, MOVE.slide));
+    player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2); sfx('slide');
+  } else player.crouch = !player.crouch;
+}
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyR') startReload();
   if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
   if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
-  if (e.code === 'KeyC') player.crouch = !player.crouch;
+  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) { e.preventDefault(); slideOrCrouch(); }
   if (e.code === 'Space') jump();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab' && match.state !== 'matchEnd') setBoard(false); });
@@ -1712,7 +1731,8 @@ if (IS_TOUCH) {
   btn('tFire', (e) => { touch.fireId = e.pointerId; player.mouseDown = true; lookStart(e); $('tFire').classList.add('on'); });
   btn('tAim', () => { player.ads = !player.ads; $('tAim').classList.toggle('on', player.ads); });
   btn('tJump', () => jump());
-  btn('tCrouch', () => { player.crouch = !player.crouch; $('tCrouch').classList.toggle('on', player.crouch); });
+  btn('tCrouch', () => { slideOrCrouch(); $('tCrouch').classList.toggle('on', player.crouch); });
+  btn('tSlide', () => { if (Math.hypot(player.vel.x, player.vel.z) > MOVE.walk * 0.8) slideOrCrouch(); else { player.vel.add(new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).multiplyScalar(MOVE.walk)); slideOrCrouch(); } });
   btn('tReload', () => startReload());
   btn('tCam', () => setView(!thirdPerson));
   $('tBoard').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (match.state !== 'matchEnd') setBoard($('board').classList.contains('hidden')); });
@@ -1799,8 +1819,8 @@ function animateBody(mesh, st, vel, dt, opt = {}) {
   st.phase = st.phase || 0; st.flinch = Math.max(0, (st.flinch || 0) - dt * 4); st.lean = st.lean || new THREE.Vector2();
   const yaw = mesh.rotation.y, fx_ = Math.sin(yaw), fz = Math.cos(yaw);
   const fwd = vel.x * fx_ + vel.z * fz, side = vel.x * fz - vel.z * fx_, sp = Math.hypot(vel.x, vel.z);
-  const k = Math.min(1, sp / 6.6), air = !!opt.air;
-  st.phase += (air ? 0 : sp * dt / 1.25) * Math.PI; // one stride ≈ 2.5 m at a run
+  const k = Math.min(1, sp / 8.4), air = !!opt.air, slide = !!opt.slide;
+  st.phase += (air || slide ? 0 : sp * dt / 1.35) * Math.PI; // one stride ≈ 2.5 m at a run
   const ph = st.phase, t = performance.now() / 1000;
   // lean follows speed with some lag, so starts and stops have weight
   st.lean.x += ((fwd / 6.6) * 0.16 - st.lean.x) * Math.min(1, dt * 6);
@@ -1808,12 +1828,15 @@ function animateBody(mesh, st, vel, dt, opt = {}) {
   const sway = Math.sin(ph) * 0.045 * k; // hips shift over the planted foot
   mesh.rotation.order = 'YXZ';
   mesh.rotation.x = st.lean.x - st.flinch * 0.28 + (sp < 0.3 ? Math.sin(t * 1.7) * 0.008 : 0);
+  st.slideK = (st.slideK || 0) + ((slide ? 1 : 0) - (st.slideK || 0)) * Math.min(1, dt * 14);
+  mesh.rotation.x = mesh.rotation.x * (1 - st.slideK) - 0.55 * st.slideK; // lean back into a feet-first slide
   mesh.rotation.z = st.lean.y + sway + (opt.twitch || 0);
   // legs: forward/back swing with a strafe component; airborne tucks
   const dirF = sp > 0.05 ? fwd / sp : 1, dirS = sp > 0.05 ? side / sp : 0;
   const amp = (0.25 + 0.5 * k) * Math.min(1, sp / 1.2);
   const L = mesh.children[0], R = mesh.children[1];
-  if (air) { L.rotation.set(-0.5, 0, 0); R.rotation.set(0.25, 0, 0); }
+  if (slide) { L.rotation.set(-1.25, 0, 0.1); R.rotation.set(-0.35, 0, -0.1); }
+  else if (air) { L.rotation.set(-0.5, 0, 0); R.rotation.set(0.25, 0, 0); }
   else {
     L.rotation.x = Math.sin(ph) * amp * dirF; R.rotation.x = -Math.sin(ph) * amp * dirF;
     L.rotation.z = Math.max(0, Math.sin(ph)) * amp * 0.5 * dirS; R.rotation.z = Math.max(0, -Math.sin(ph)) * amp * 0.5 * dirS;
@@ -1826,6 +1849,7 @@ function animateBody(mesh, st, vel, dt, opt = {}) {
     mesh.children[5].rotation.set(-0.35 + carry * 0.3 - bob - kick - st.flinch * 0.2, 0, 0.08);
   }
   // vertical: two dips per stride, breathing at rest
+  if (st.slideK > 0.05) return -0.42 * st.slideK;
   return air ? 0 : sp > 0.3 ? -Math.abs(Math.cos(ph)) * 0.05 * (0.4 + k) + 0.03 * (0.4 + k) : Math.sin(t * 1.7) * 0.006;
 }
 function resetPose(mesh) {
@@ -1843,21 +1867,31 @@ function updatePlayer(dt) {
   if (sprint) player.crouch = false;
   const busy = player.cd > 0 || player.railCharge > 0, H = HANDLING[wid()];
   const onPuddle = wid() === 'splatter' && zones.some((z) => z.dps && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r); // HAZMAT
-  const speed = (player.crouch ? 2.2 : player.ads ? 3 : sprint && !busy ? 6.6 : 4.5) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
+  const speed = (player.crouch ? MOVE.crouch : player.ads ? MOVE.ads : sprint && !busy ? MOVE.sprint : MOVE.walk) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
   const wish = new THREE.Vector3(
     -Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * side, 0,
     -Math.cos(player.yaw) * fwd - Math.sin(player.yaw) * side);
   if (wish.lengthSq() > 1) wish.normalize();
   wish.multiplyScalar(speed);
   if (!canMove || player.hp <= 0) wish.set(0, 0, 0);
-  player.vel.lerp(wish, Math.min(1, dt * 12));
+  const grounded = player.pos.y <= 0.001;
+  player.slideCd = Math.max(0, (player.slideCd || 0) - dt); player.jumpBuf = Math.max(0, (player.jumpBuf || 0) - dt);
+  player.coyote = grounded ? MOVE.coyote : Math.max(0, (player.coyote || 0) - dt);
+  if (player.slide > 0) { // slide: momentum bleeds off, a little steering
+    player.slide -= dt;
+    const sp = Math.hypot(player.vel.x, player.vel.z) * (1 - dt * 1.6);
+    if (wish.lengthSq() > 0.01) player.slideDir.lerp(wish.clone().normalize(), Math.min(1, dt * 1.5)).normalize();
+    player.vel.set(player.slideDir.x * sp, 0, player.slideDir.z * sp);
+    if (!canMove || player.hp <= 0 || player.slide <= 0 || sp < 3) { player.slide = 0; if (player.slide <= 0 && sp >= 3 && keys.KeyC) player.crouch = true; }
+  } else player.vel.lerp(wish, Math.min(1, dt * (grounded ? 14 : 3.5))); // snappy on foot, some air control
+  tryJump();
   player.pos.addScaledVector(player.vel, dt);
-  player.vy -= 14 * dt; player.pos.y += player.vy * dt;
+  player.vy -= MOVE.grav * dt; player.pos.y += player.vy * dt;
   if (player.pos.y < 0) { if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); } player.pos.y = 0; player.vy = 0; }
   player.land = Math.max(0, (player.land || 0) - dt);
   resolveCircle(player.pos, PLAYER_R);
 
-  player.eye += ((player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * 12);
+  player.eye += ((player.slide > 0 ? EYE_CROUCH - 0.15 : player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * (player.slide > 0 ? 18 : 12));
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
   camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
@@ -1876,8 +1910,8 @@ function updatePlayer(dt) {
     // squash & stretch: stretch while airborne, squash on landing, and bob to the beat when idle
     const air = player.pos.y > 0.01 ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
-    playerMesh.scale.set(1 / Math.sqrt(st), (player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
-    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.pos.y > 0.01, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
+    playerMesh.scale.set(1 / Math.sqrt(st), (player.slide > 0 ? 1 : player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
+    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.pos.y > 0.01, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
     if (player.hp > 0) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
       playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
@@ -1899,9 +1933,9 @@ function updatePlayer(dt) {
   const target = (player.ads ? ADS : HIP).clone(); target.y += bob; target.z += player.cd > 0.05 ? 0.03 : 0;
   viewGun.position.lerp(target, Math.min(1, dt * 14));
   applyReloadPose();
-  const sl = $('speed'); const fast = sprint && player.vel.length() > 5;
+  const sl = $('speed'); const fast = (sprint || player.slide > 0) && player.vel.length() > 6.5;
   sl.style.opacity = fast ? 0.55 : 0; if (fast) sl.style.transform = `rotate(${(Math.random() * 6) | 0}deg) scale(1.2)`;
-  camera.fov += ((player.ads ? (wid() === 'rail' ? (thirdPerson ? 44 : 34) : thirdPerson ? 58 : 50) : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
+  camera.fov += ((player.ads ? (wid() === 'rail' ? (thirdPerson ? 44 : 34) : thirdPerson ? 58 : 50) : player.slide > 0 ? 78 : sprint ? 74 : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
   $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
   player.cd -= dt; updateRailCharge(dt); player.bloom = Math.max(0, (player.bloom || 0) - dt * (player.mouseDown ? 0.02 : 0.12));
@@ -1960,7 +1994,7 @@ function botHeard(pos) { // the player fired: VOLT knows roughly where you are
 function botHurt() { // getting shot: react, and dodge the other way
   bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6);
   if (Math.random() < bot.diff.dodge) { bot.strafe *= -1; bot.strafeT = bot.diff.strafeMin + Math.random() * 0.5; }
-  if (Math.random() < bot.diff.dodge * 0.25 && !(bot.hop > 0)) bot.vy = 4.6;
+  if (Math.random() < bot.diff.dodge * 0.25 && !(bot.hop > 0)) bot.vy = 6.2;
 }
 function botMoveTo(target, speed) {
   if (!target) return new THREE.Vector3();
@@ -2074,12 +2108,20 @@ function updateBot(dt) {
   }
   // read the fight: sidestep incoming projectiles, break line when the rail starts charging, get out of acid
   const shot = Math.random() < D.read * dt * 30 ? incomingShot() : null;
-  if (shot) { const side = new THREE.Vector3(shot.z, 0, -shot.x).normalize(); bot.strafe = Math.sign(side.dot(right)) || 1; move.addScaledVector(side, bot.strafe * D.speed * 1.2); if (Math.random() < D.dodge * 0.15 && !(bot.hop > 0)) bot.vy = 4.6; }
+  if (shot) { const side = new THREE.Vector3(shot.z, 0, -shot.x).normalize(); bot.strafe = Math.sign(side.dot(right)) || 1; move.addScaledVector(side, bot.strafe * D.speed * 1.2); if (Math.random() < D.dodge * 0.15 && !(bot.hop > 0)) bot.vy = 6.2; }
   if (sees && player.railCharge > 0 && Math.random() < D.read * dt * 10) { bot.strafe *= -1; bot.strafeT = 0.4; }
   if (inHazard(bot.pos)) { const z = zones.find((q) => q.dps && (bot.pos.x - q.x) ** 2 + (bot.pos.z - q.z) ** 2 < (q.r + 0.4) ** 2); if (z) move.add(new THREE.Vector3(bot.pos.x - z.x, 0, bot.pos.z - z.z).setLength(D.speed)); }
   if (move.lengthSq() > D.speed * D.speed) move.setLength(D.speed);
+  if (bot.slide > 0) bot.slideV.y = 0;
   if (bot.blind > 0) { const t = performance.now(); move.set(Math.sin(t / 210) * 1.6, 0, Math.cos(t / 270) * 1.6); } // stumbling, blinded
   if (match.sd && outside(bot.pos, zone.r - 1.5)) move.set(-bot.pos.x, 0, -bot.pos.z).setLength(D.speed); // get inside the closing zone
+  // slide: into cover, on a push, or out of an incoming shot (harder rivals slide more)
+  bot.slideCd = Math.max(0, (bot.slideCd || 0) - dt);
+  const slideWant = !(bot.slide > 0) && bot.slideCd <= 0 && !(bot.hop > 0) && !(bot.blind > 0) && move.lengthSq() > (D.speed * 0.8) ** 2 &&
+    ((shot && Math.random() < D.dodge * 0.5) || ((bot.mode === 'cover' || bot.mode === 'push') && bot.target && bot.pos.distanceTo(bot.target) > 3 && bot.pos.distanceTo(bot.target) < 8 && Math.random() < D.dodge * dt * 4) || (bot.mode === 'fight' && sees && Math.random() < D.dodge * dt * 0.25));
+  if (slideWant) { bot.slide = 0.65; bot.slideCd = 2.2 - D.dodge; bot.slideV = move.clone().setLength(D.speed * 2); dustPuff(bot.pos, 5, 0.2); sfx('slide', 0.6); }
+  if (bot.slide > 0) { bot.slide -= dt; bot.slideV.multiplyScalar(1 - dt * 1.6); move.copy(bot.slideV); }
+  else if (sees && !(bot.hop > 0) && ((shot && Math.random() < D.dodge * 0.12) || Math.random() < D.dodge * dt * 0.2)) bot.vy = 6.2; // jump-dodge / strafe hop
   move.multiplyScalar(botStatusMult());
   // look: at the player when visible, else where you were last seen (in cover) or where it's going
   if (sees) desiredYaw = Math.atan2(flat.x, flat.z);
@@ -2100,14 +2142,14 @@ function updateBot(dt) {
   botMesh.rotation.y = bot.yaw;
   // move + collide (+ dodge hop)
   bot.pos.addScaledVector(move, dt);
-  bot.vy = (bot.vy || 0) - 14 * dt; bot.hop = Math.max(0, (bot.hop || 0) + bot.vy * dt);
+  bot.vy = (bot.vy || 0) - 18 * dt; bot.hop = Math.max(0, (bot.hop || 0) + bot.vy * dt);
   if (bot.hop <= 0) { bot.hop = 0; bot.vy = 0; }
   resolveCircle(bot.pos, PLAYER_R);
   // unstick
   bot.stuckT += dt;
   if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
-  const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, aim: sees || bot.cd < 0.3 });
+  const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3 });
   bot.pos.y = bot.hop > 0 ? bot.hop : Math.max(0, bob);
 }
 function botShoot(dist, aim, selfSpeed = 0) {
