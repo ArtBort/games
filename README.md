@@ -104,3 +104,13 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 ### Type system
 - Russo One (display: logo, titles, names, big buttons), Chakra Petch italic (labels, body, buttons), Share Tech Mono (IDs, stats, timers, serials), Noto Sans JP 900 (katakana/kanji sub-labels). Loaded from Google Fonts in index.html; CSS variables `--disp`, `--lab`, `--mono`, `--jp`.
 - Screen titles sit in slanted charcoal slash-banners with an accent edge; hard drop shadows, no glows. Arena stencils and the jumbotron use Russo One too (slanted).
+
+## Arsenal pass: six projectile types, one power budget
+Stats follow the design doc's arsenal table (Damage / Fire rate / Range / Control, 1-5).
+- 45 SLINGER = ENERGY ORB: pulsing orb with ink rings, ricochets twice, bank shots +20%.
+- SPLATTERJET = CORROSIVE GLOB: gravity arc with drips; acid puddle slows and burns 16 HP/s.
+- FLASHBULB = FLAK BURST: red-hot shard cone, 80 point blank to 25 at 10 m, blinds 1 s.
+- CAPSULE CANNON = HEAVY SLUG: rebar slug with smoke trail, 80 body / 120 head, carries a glue, smoke or heal payload.
+- BOOMBLOCK = SONIC WAVE: flat distortion ring with waveform outline; knockback, WALL SLAM +20.
+- JUMPSTART = ARC TETHER: lingering jagged lightning lock-on (9 m), two clamps in one beat stun.
+Loadout shows a projectile-type badge and a looping live preview of each projectile.

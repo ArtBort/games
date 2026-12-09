@@ -1632,7 +1632,11 @@ function updateBot(dt) {
   if (match.state !== 'playing') return;
   const D = bot.diff;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt);
-  if (bot.kb && bot.kb.lengthSq() > 0.01) { bot.pos.addScaledVector(bot.kb, dt); bot.kb.multiplyScalar(Math.max(0, 1 - dt * 6)); resolveCircle(bot.pos, PLAYER_R); }
+  bot.slam = Math.max(0, (bot.slam || 0) - dt);
+  if (bot.kb && bot.kb.lengthSq() > 0.01) {
+    bot.pos.addScaledVector(bot.kb, dt); const bx = bot.pos.x, bz = bot.pos.z; bot.kb.multiplyScalar(Math.max(0, 1 - dt * 6)); resolveCircle(bot.pos, PLAYER_R);
+    if (bot.slam > 0 && bot.kb.length() > 3 && Math.hypot(bot.pos.x - bx, bot.pos.z - bz) > 0.004) { bot.kb.set(0, 0, 0); wallSlam(); }
+  }
   if (bot.stun > 0) { bot.stun -= dt; botMesh.rotation.z = Math.sin(performance.now() / 40) * 0.06; return; } // shocked: twitching in place
   botMesh.rotation.z = 0;
   const eye = botEye(), aim = playerAimPoint();
@@ -1893,10 +1897,10 @@ function updateDrones(dt) {
 // ---------- Fighters & signature weapons (from the asset & character doc) ----------
 // Four original fighters, each with a paired street-tech weapon. Built in the house toon style; VOLT keeps his blaster.
 const WEAPONS = {
-  slinger: { name: '45 SLINGER', mag: 12, reload: 1.8, gap: 0.26, hint: 'Vinyl discs bounce once off walls. Fire on the beat for +25%; 3 on-beat hits = free bonus disc.' },
-  splatter: { name: 'SPLATTERJET', mag: 8, reload: 2.2, gap: 0.42, hint: 'Lobbed paint: splash damage, slowing puddles, and TAGS VOLT so you see him through walls.' },
-  flash: { name: 'FLASHBULB', mag: 4, reload: 1.6, gap: 0.55, hint: 'Close-range flash cone: hits hard up close and BLINDS VOLT for 1.5 s.' },
-  capsule: { name: 'CAPSULE CANNON', mag: 6, reload: 2.0, gap: 0.6, hint: 'Random capsules: GLUE, SMOKE, BOUNCY BOMB or HEAL. The hopper shows what comes next.' },
+  slinger: { name: '45 SLINGER', mag: 8, reload: 1.8, gap: 0.6, hint: 'ENERGY ORB: pulsing orbs ricochet twice. Bank shots +20%, on-beat shots +25%.' },
+  splatter: { name: 'SPLATTERJET', mag: 8, reload: 2.2, gap: 0.45, hint: 'CORROSIVE GLOB: lobbed acid that leaves a burning puddle and TAGS VOLT through walls.' },
+  flash: { name: 'FLASHBULB', mag: 4, reload: 1.8, gap: 1.0, hint: 'FLAK BURST: a cone of red-hot shards. Brutal point blank, blinds VOLT for 1 s.' },
+  capsule: { name: 'CAPSULE CANNON', mag: 4, reload: 2.2, gap: 1.1, hint: 'HEAVY SLUG: white-hot rebar, 80 body / 120 head. Each slug carries a GLUE, SMOKE or HEAL payload.' },
 };
 const CAPS = { glue: { name: 'GLUE', color: 0xff3d8b }, smoke: { name: 'SMOKE', color: 0xb8b0d8 }, bomb: { name: 'BOMB', color: 0xff8a1f }, heal: { name: 'HEAL', color: 0x7dffc4 } };
 const FIGHTERS = {
@@ -2500,8 +2504,8 @@ let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
 const F = () => FIGHTERS[fighterId];
 // The two weapons the design doc pairs with the core roster, beyond the four signature ones.
-WEAPONS.boom = { name: 'BOOMBLOCK', mag: 10, reload: 2.0, gap: 0.34, hint: 'Sound rings that knock VOLT back. On-beat rings travel farther; every 4th hit drops a bass shockwave.' };
-WEAPONS.jump = { name: 'JUMPSTART', mag: 10, reload: 1.8, gap: 0.28, hint: 'Short-range jumper-cable lash. Land both clamps within one beat to stun VOLT for 1 s.' };
+WEAPONS.boom = { name: 'BOOMBLOCK', mag: 8, reload: 2.0, gap: 0.6, hint: 'SONIC WAVE: wide rings shove VOLT back. Knock him into a wall for a WALL SLAM.' };
+WEAPONS.jump = { name: 'JUMPSTART', mag: 10, reload: 1.8, gap: 0.28, hint: 'ARC TETHER: 9 m lightning lock-on. Land both clamps within one beat to stun VOLT for 1 s.' };
 WEAPONS.slinger.model = FIGHTERS.mochi.gun; WEAPONS.splatter.model = FIGHTERS.gasket.gun;
 WEAPONS.flash.model = FIGHTERS.shutter.gun; WEAPONS.capsule.model = FIGHTERS.pixie.gun;
 WEAPONS.boom.model = (mk) => {
@@ -2621,6 +2625,7 @@ const _pr = new THREE.Raycaster(), _UP = new THREE.Vector3(0, 1, 0);
 function spawnProj(p) { p.mesh.position.copy(p.pos); scene.add(p.mesh); projs.push(p); }
 function killProj(i) { const p = projs[i]; scene.remove(p.mesh); projs.splice(i, 1); }
 function updateProjs(dt) {
+  updateArcs(dt);
   for (let i = projs.length - 1; i >= 0; i--) {
     const p = projs[i]; p.life -= dt;
     p.vel.y -= (p.grav || 0) * dt;
@@ -2648,13 +2653,16 @@ function updateProjs(dt) {
     }
     p.mesh.position.copy(next);
     if (p.spin) p.mesh.rotation.y += p.spin * dt;
-    if (p.mesh.userData.grow) { p.mesh.scale.multiplyScalar(1 + dt * 2.2); p.hitR = 0.75 * p.mesh.scale.x; p.mesh.material.opacity = Math.max(0.2, p.life * 1.6); }
+    p.tick?.(dt, p);
     if (p.tumble) { p.mesh.rotation.x += p.tumble * dt; p.mesh.rotation.z += p.tumble * 0.7 * dt; }
     if (p.life <= 0) { p.onExpire?.(p.mesh.position.clone(), p); killProj(i); }
   }
   for (let i = zones.length - 1; i >= 0; i--) {
     const z = zones[i]; z.t -= dt;
-    z.mesh.material.opacity = Math.min(z.alpha, z.t * 1.5);
+    z.mesh.material.opacity = Math.min(z.alpha, z.t * 1.5) * (z.dps ? 0.8 + Math.sin(performance.now() / 120) * 0.2 : 1);
+    if (z.dps && !bot.dead && (z.tick = (z.tick || 0) - dt) <= 0 && (bot.pos.x - z.x) ** 2 + (bot.pos.z - z.z) ** 2 < z.r * z.r) { // acid burn
+      z.tick = 0.5; damageBot(z.dps * 0.5, false, botCenter().setY(0.3), _UP); paintBurst(new THREE.Vector3(bot.pos.x, 0.2, bot.pos.z), ACID, 4, 2);
+    }
     if (z.t <= 0) { scene.remove(z.mesh); zones.splice(i, 1); }
   }
   for (let i = smokes.length - 1; i >= 0; i--) {
@@ -2672,6 +2680,7 @@ function updateProjs(dt) {
 }
 function clearProjs() {
   while (projs.length) killProj(projs.length - 1);
+  for (const r of arcs) for (const l of r.lines) scene.remove(l); arcs.length = 0;
   for (const z of zones) scene.remove(z.mesh); zones.length = 0;
   for (const s of smokes) scene.remove(s.group); smokes.length = 0;
 }
@@ -2685,12 +2694,12 @@ const tagMark = new THREE.Group();
 }
 const blindMark = new THREE.Mesh(starShape(8, 0.4, 0.16), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
 blindMark.visible = false; scene.add(blindMark);
-function paintZone(x, z, r, color, t, slow) {
+function paintZone(x, z, r, color, t, slow, dps = 0) {
   const sh = new THREE.Shape(), pts = 16;
   for (let i = 0; i < pts; i++) { const a = (i / pts) * Math.PI * 2, rr = r * (i % 2 ? 0.75 + Math.random() * 0.15 : 0.95 + Math.random() * 0.2); i ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
   const mesh = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
   mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, 0.02 + zones.length * 0.0003, z); scene.add(mesh);
-  zones.push({ mesh, x, z, r, t, alpha: 0.85, slow });
+  zones.push({ mesh, x, z, r, t, alpha: 0.85, slow, dps });
 }
 function paintBurst(p, color, n = 10, speed = 4) { // flat two-tone droplets
   for (let i = 0; i < n; i++) {
@@ -2749,128 +2758,182 @@ function fireWeapon() {
   player.pitch += w === 'flash' ? 0.03 : 0.02; player.recoil = Math.min(1, player.recoil + 0.25);
   if (player.ammo <= 0) startReload();
 }
-function fireDisc(muzzle, dir, onBeat, bonus = false) {
-  sfx('disc', onBeat ? 1.3 : 1);
-  if (onBeat) { beatPop(bonus ? 'SCRATCH!' : 'ON BEAT'); }
-  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(42);
+// ---- Six projectile types on one power budget (see design doc arsenal table) ----
+const arcs = []; // lingering ARC TETHER bolts
+function jag(a, b, n, amp) { // jagged lightning points between a and b
+  const pts = [];
+  for (let i = 0; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i && i < n) q.add(new THREE.Vector3((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp)); pts.push(q); }
+  return pts;
+}
+function arcBolt(a, b, color, t = 0.2) {
+  const mk = (c, o, n = 12) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(jag(a, b, n, 0.35)), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false })); scene.add(l); return l; };
+  const fork = b.clone().lerp(a, 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * 0.8, (Math.random() - 0.5) * 1.2));
+  arcs.push({ a: a.clone(), b: b.clone(), fork, t, max: t, lines: [mk(color, 1), mk(0xffffff, 0.9), mk(color, 0.7, 5)] });
+}
+function updateArcs(dt) {
+  for (let i = arcs.length - 1; i >= 0; i--) {
+    const r = arcs[i]; r.t -= dt; const k = Math.max(0, r.t / r.max);
+    r.lines[0].geometry.setFromPoints(jag(r.a, r.b, 12, 0.35)); r.lines[1].geometry.setFromPoints(jag(r.a, r.b, 12, 0.12));
+    r.lines[2].geometry.setFromPoints(jag(r.a.clone().lerp(r.b, 0.55), r.fork, 5, 0.25));
+    for (const l of r.lines) l.material.opacity = k * (0.6 + Math.random() * 0.4);
+    if (r.t <= 0) { for (const l of r.lines) { scene.remove(l); l.geometry.dispose(); l.material.dispose(); } arcs.splice(i, 1); }
+  }
+}
+function shockRing(p, color, size = 1, life = 0.3) { // flat inked shockwave facing the camera
+  const ink = new THREE.Mesh(new THREE.RingGeometry(0.3 * size, 0.42 * size, 32), new THREE.MeshBasicMaterial({ color: 0x0a0616, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.32 * size, 0.4 * size, 32), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  for (const o of [ink, m]) { o.position.copy(p); o.quaternion.copy(camera.quaternion); scene.add(o); fx.push({ obj: o, life, max: life, expand: 7 }); }
+  m.renderOrder = 2;
+}
+function smokeTrail(p, color = 0x5c5866, s = 0.09) {
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
+  m.position.copy(p); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); scene.add(m);
+  fx.push({ obj: m, life: 0.5, max: 0.5, expand: 2.6, drift: new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.5, (Math.random() - 0.5) * 0.3) });
+}
+// ENERGY ORB (45 SLINGER): pulsing orb with ink rings, ricochets twice, shockwave on detonation
+function fireDisc(muzzle, dir, onBeat) {
+  sfx('disc', onBeat ? 1.3 : 1); if (onBeat) beatPop('ON BEAT');
+  const col = onBeat ? 0xffd21f : 0xff3d8b;
+  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(30);
   const mesh = new THREE.Group();
-  const rec = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 16), toon(0x14101e)); outline(rec, 0.012); mesh.add(rec);
-  mesh.add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 12), new THREE.MeshBasicMaterial({ color: onBeat ? 0xffd21f : 0xff3d8b })));
-  spawnProj({ mesh, pos: muzzle, vel: v, bounces: 1, damp: 0.95, life: 1.6, spin: 30,
-    onBounce: (pt) => { impact(pt, 0xff3d8b); sfx('rack', 0.6); },
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); mesh.add(core);
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false })); mesh.add(shell);
+  const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 4, 24), new THREE.MeshBasicMaterial({ color: 0x0a0616 })), r2 = r1.clone(); r2.rotation.x = Math.PI / 2; mesh.add(r1, r2);
+  let banks = 0, tr = 0;
+  const pop = (pt) => { shockRing(pt, col, 0.8); impact(pt, col); sfx('rack', 0.7); };
+  spawnProj({ mesh, pos: muzzle, vel: v, bounces: 2, damp: 1, life: 1.4,
+    tick: (dt, p) => { const s = 1 + Math.sin(performance.now() / 45) * 0.18; shell.scale.setScalar(s); r1.rotation.y += dt * 9; r2.rotation.z += dt * 7; if ((tr -= dt) < 0) { tr = 0.03; smokeTrail(p.mesh.position, col, 0.04); } },
+    onBounce: (pt) => { banks++; pop(pt); },
+    onExpire: pop,
     onHit: (pt, part) => {
-      if (!part) { impact(pt, 0xff3d8b); player.beatCombo = 0; return; }
-      const head = part === 'head';
-      stats.you.hits++;
-      damageBot((head ? 72 : 30) * (onBeat ? 1.25 : 1), head, pt, v.clone().normalize());
-      if (onBeat && !bonus) {
-        player.beatCombo = (player.beatCombo || 0) + 1;
-        if (player.beatCombo >= 3 && !bot.dead) { player.beatCombo = 0; hype(0.6, 'mint'); /* ENCORE */ setTimeout(() => { if (match.state === 'playing') fireDisc(muzzleWorld(), aimDir(0.004), true, true); }, 90); }
-      } else if (!onBeat) player.beatCombo = 0;
+      pop(pt); if (!part) return;
+      const head = part === 'head'; stats.you.hits++;
+      if (banks) beatPop('BANK SHOT');
+      damageBot((head ? 75 : 50) * (onBeat ? 1.25 : 1) * (banks ? 1.2 : 1), head, pt, v.clone().normalize());
     } });
 }
+// CORROSIVE GLOB (SPLATTERJET): gravity arc, drips, leaves a hazard puddle that burns over time
+const ACID = 0xc6ff2e;
 function fireBlob(muzzle, dir) {
   sfx('splash', 1);
   const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(24); v.y += 2.2;
-  const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), toon(0xffd21f)); outline(mesh, 0.015);
+  const mesh = new THREE.Group();
+  const g = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 1), new THREE.MeshBasicMaterial({ color: ACID })); mesh.add(g);
+  const ink = new THREE.Mesh(new THREE.IcosahedronGeometry(0.165, 1), new THREE.MeshBasicMaterial({ color: 0x0a0616, side: THREE.BackSide })); mesh.add(ink);
+  let dr = 0;
   spawnProj({ mesh, pos: muzzle, vel: v, grav: 12, bounces: 0, life: 3, tumble: 8,
+    tick: (dt, p) => { const s = 1 + Math.sin(performance.now() / 60) * 0.12; mesh.scale.set(s, 2 - s, s); if ((dr -= dt) < 0) { dr = 0.05; const d = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 0), new THREE.MeshBasicMaterial({ color: ACID, transparent: true })); d.position.copy(p.mesh.position); scene.add(d); fx.push({ obj: d, life: 0.5, max: 0.5, vel: new THREE.Vector3(0, -0.5, 0) }); } },
     onHit: (pt, part) => {
-      paintBurst(pt, 0xffd21f, 12); sfx('splash', 0.8);
+      paintBurst(pt, ACID, 12); sfx('splash', 0.8);
       let caught = false;
-      if (part) { stats.you.hits++; damageBot(38, false, pt, v.clone().normalize()); caught = true; }
-      else { caught = splash(pt, 2.4, 30, v.clone().normalize()); if (caught) stats.you.hits++; }
+      if (part) { stats.you.hits++; damageBot(30, false, pt, v.clone().normalize()); caught = true; }
+      else { caught = splash(pt, 2.2, 20, v.clone().normalize()); if (caught) stats.you.hits++; }
       if (caught) { bot.tag = 3; bot.lastSeen = player.pos.clone(); }
-      paintZone(pt.x, pt.z, 1.7, 0xffd21f, 5, 0.45);
+      paintZone(pt.x, pt.z, 1.8, ACID, 4, 0.6, 16);
     } });
 }
+// FLAK BURST (FLASHBULB): cone of red-hot shards with tracer streaks; brutal up close, blinds
 function fireFlash(muzzle, dir) {
-  sfx('flash', 1.4);
-  // cone flash VFX
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6, 16, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
-  cone.position.copy(muzzle); cone.lookAt(muzzle.clone().add(dir)); scene.add(cone); fx.push({ obj: cone, life: 0.12, max: 0.12 });
-  $('flashFx').style.transition = 'none'; $('flashFx').style.opacity = 0.35;
-  requestAnimationFrame(() => { $('flashFx').style.transition = 'opacity .35s'; $('flashFx').style.opacity = 0; });
+  sfx('flash', 1.2); sfx('shot', 1.3); addShake(0.05);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 1.5), new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  cone.position.copy(muzzle); cone.lookAt(muzzle.clone().add(dir)); scene.add(cone); fx.push({ obj: cone, life: 0.08, max: 0.08 });
+  for (let i = 0; i < 10; i++) { // shards
+    const d = dir.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.35)).normalize();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.5 + Math.random() * 0.4), new THREE.MeshBasicMaterial({ color: i % 3 ? 0xff5a1f : 0xffe0a0, transparent: true }));
+    m.position.copy(muzzle).addScaledVector(d, 0.4); m.lookAt(m.position.clone().add(d)); scene.add(m);
+    fx.push({ obj: m, life: 0.18, max: 0.18, vel: d.multiplyScalar(50 + Math.random() * 15) });
+  }
+  $('flashFx').style.transition = 'none'; $('flashFx').style.opacity = 0.2;
+  requestAnimationFrame(() => { $('flashFx').style.transition = 'opacity .3s'; $('flashFx').style.opacity = 0; });
   if (bot.dead) return;
   const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), c = botCenter().setY(1.4);
   const to = c.clone().sub(eye), d = to.length();
   const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  if (d < 15 && look.dot(to.normalize()) > Math.cos(0.4) && !blocked(eye, c)) {
+  if (d < 10 && look.dot(to.normalize()) > Math.cos(0.35) && !blocked(eye, c)) {
     stats.you.hits++;
-    bot.blind = 1.5; bot.seeTime = 0; hype(0.45, 'mint'); // PAPARAZZI
-    starBurst(c, 0xb6ff3a, 0.8);
-    damageBot(52 - 36 * (d / 15), false, c, to);
+    bot.blind = 1; bot.seeTime = 0; hype(0.45, 'mint');
+    starBurst(c, 0xff5a1f, 0.8);
+    damageBot(80 - 55 * (d / 10), false, c, to);
   }
 }
+// HEAVY SLUG (CAPSULE CANNON): white-hot rebar slug, thick smoke trail, heavy muzzle, metal sparks; carries a gacha payload
 function fireCapsule(muzzle, dir) {
   const kind = player.nextCap; player.nextCap = rollCapsule();
-  sfx('pon', 1.2);
-  if (kind === 'heal') { // drink it: heal yourself
-    player.hp = Math.min(pMax(), player.hp + 35); boostRing(player.pos, 0x7dffc4); paintBurst(new THREE.Vector3(player.pos.x, 1, player.pos.z), 0x7dffc4, 8, 3);
-    beatPop('+35 HEAL'); return;
-  }
-  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(kind === 'bomb' ? 20 : 26); v.y += 2.5;
+  sfx('boom', 1.3); sfx('pon', 0.8); addShake(0.12); player.pitch += 0.03;
+  starBurst(muzzle.clone().addScaledVector(dir, 0.3), 0xff8a1f, 0.45);
+  for (let i = 0; i < 4; i++) smokeTrail(muzzle.clone().addScaledVector(dir, 0.3 + i * 0.15), 0x6a6470, 0.12);
+  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(70);
   const col = CAPS[kind].color, mesh = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), toon(col)); mesh.add(top);
-  const bot2 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), toon(0xf8f8ff)); mesh.add(bot2);
-  outline(top, 0.012); outline(bot2, 0.012);
-  const nd = v.clone().normalize();
-  const p = { mesh, pos: muzzle, vel: v, grav: 13, bounces: kind === 'bomb' ? 3 : 0, damp: 0.6, life: kind === 'bomb' ? 1.8 : 3, tumble: 10,
-    onBounce: (pt) => { sfx('pon', 0.5); boostRing(pt, col); },
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb070 })); mesh.add(rod);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })); tip.position.z = -0.26; mesh.add(tip);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 4, 10), new THREE.MeshBasicMaterial({ color: col })); band.position.z = 0.1; mesh.add(band);
+  mesh.lookAt(v);
+  const nd = v.clone().normalize(); let tr = 0;
+  spawnProj({ mesh, pos: muzzle, vel: v, grav: 3, bounces: 0, life: 1.6, hitR: 0.45,
+    tick: (dt, p) => { p.mesh.lookAt(p.mesh.position.clone().add(p.vel)); if ((tr -= dt) < 0) { tr = 0.012; smokeTrail(p.mesh.position, 0x4c4856, 0.1); } },
     onHit: (pt, part) => {
-      if (kind === 'bomb') { explode(pt, nd); return; }
-      paintBurst(pt, col, 10); starBurst(pt.clone().setY(Math.max(0.5, pt.y)), col, 0.6);
-      if (part) { stats.you.hits++; damageBot(20, false, pt, nd); } else if (splash(pt, 2, 16, nd)) stats.you.hits++;
-      if (kind === 'glue') { paintZone(pt.x, pt.z, 2.2, 0xff3d8b, 4, 0.3); if (part) bot.glued = 2; }
+      hitSparks(pt, nd, 14, 0xffb070); sfx('clang', 1); addShake(0.06);
+      if (part) { const head = part === 'head'; stats.you.hits++; damageBot(head ? 120 : 80, head, pt, nd); }
+      if (kind === 'heal') { if (part) { player.hp = Math.min(pMax(), player.hp + 15); boostRing(player.pos, 0x7dffc4); beatPop('+15 SPONSOR'); } }
+      else if (kind === 'glue') { paintZone(pt.x, pt.z, 1.8, 0xff3d8b, 3, 0.35); if (part) bot.glued = 1.2; }
       else smokeCloud(pt);
-    },
-    onExpire: (pt) => explode(pt, nd) };
-  spawnProj(p);
+    } });
 }
-function fireRing(muzzle, dir, onBeat) { // BOOMBLOCK: expanding sound ring
+// SONIC WAVE (BOOMBLOCK): wide flat distortion ring with waveform outline; knockback, wall slams hurt
+function fireRing(muzzle, dir, onBeat) {
   sfx('boom', 1.1); if (onBeat) beatPop('ON BEAT');
+  const col = onBeat ? 0xffe03a : 0x2bf0ff;
   const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(26);
-  const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 4, 20), new THREE.MeshBasicMaterial({ color: onBeat ? 0xffe03a : 0x2bf0ff, transparent: true, opacity: 0.9 }));
-  mesh.lookAt(v); const p = { mesh, pos: muzzle, vel: v, bounces: 0, life: onBeat ? 0.75 : 0.5, hitR: 0.75,
+  const mesh = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.4, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); mesh.add(ring);
+  const wp = []; for (let i = 0; i <= 80; i++) { const a = (i / 80) * Math.PI * 2, r = 0.4 + Math.sin(a * 12) * 0.04; wp.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0)); }
+  const wave = new THREE.Line(new THREE.BufferGeometry().setFromPoints(wp), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true })); mesh.add(wave);
+  const inner = new THREE.Line(new THREE.BufferGeometry().setFromPoints(wp.map((q) => q.clone().multiplyScalar(0.6))), new THREE.LineBasicMaterial({ color: col, transparent: true })); mesh.add(inner);
+  mesh.lookAt(v);
+  const life = onBeat ? 0.6 : 0.42;
+  const p = { mesh, pos: muzzle, vel: v, bounces: 0, life, hitR: 0.8,
+    tick: (dt, p) => { const s = mesh.scale.x * (1 + dt * 2.4); mesh.scale.setScalar(s); p.hitR = 0.8 * s; const o = Math.max(0.15, p.life / life); ring.material.opacity = 0.35 * o; wave.material.opacity = o; inner.material.opacity = o; wave.rotation.z += dt * 4; inner.rotation.z -= dt * 6; },
     onHit: (pt, part) => {
-      boostRing(pt, 0x2bf0ff);
+      shockRing(pt, col, 0.9);
       if (!part) return;
       stats.you.hits++; const nd = v.clone().setY(0).normalize();
-      damageBot(18, false, pt, nd); bot.kb = nd.clone().multiplyScalar(5);
+      damageBot(28, false, pt, nd); bot.kb = nd.clone().multiplyScalar(9); bot.slam = 0.6;
       player.boomHits = (player.boomHits || 0) + 1;
       if (player.boomHits % 4 === 0 && !bot.dead) { // BASS DROP
-        beatPop('BASS DROP!'); sfx('boom', 1.6); starBurst(botCenter(), 0x2bf0ff, 1.2);
-        const big = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0x2bf0ff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-        big.rotation.x = -Math.PI / 2; big.position.set(bot.pos.x, 0.05, bot.pos.z); scene.add(big); fx.push({ obj: big, life: 0.4, max: 0.4, expand: 7 });
-        damageBot(20, false, botCenter(), nd); bot.kb = nd.clone().multiplyScalar(11);
-        hype(1); hype(1, 'mint'); player.hp = Math.min(pMax(), player.hp + 15); boostRing(player.pos, 0x7dffc4); // RATINGS SPIKE
+        beatPop('BASS DROP!'); sfx('boom', 1.6); shockRing(botCenter(), 0x2bf0ff, 2, 0.4);
+        damageBot(12, false, botCenter(), nd); bot.kb = nd.clone().multiplyScalar(13); hype(1, 'mint');
       }
     } };
-  p.mesh.userData.grow = true; spawnProj(p);
+  spawnProj(p);
 }
-function fireLash(muzzle, dir) { // JUMPSTART: short jumper-cable lash, alternating clamps
+function wallSlam() { // called when knockback drives VOLT into a wall
+  bot.slam = 0; beatPop('WALL SLAM!'); sfx('clang', 1.2); addShake(0.08);
+  const c = botCenter(); shockRing(c, 0x2bf0ff, 1.2); damageBot(20, false, c, new THREE.Vector3(0, 0, 1));
+}
+// ARC TETHER (JUMPSTART): jagged lightning that tethers muzzle to target for a beat; alternate clamps to stun
+function fireLash(muzzle, dir) {
   sfx('flash', 0.7); sfx('rack', 0.9);
   const side = player.clampSide = 1 - (player.clampSide || 0);
-  const end = aimPoint(dir); if (end.distanceTo(muzzle) > 7.5) end.copy(muzzle).addScaledVector(end.clone().sub(muzzle).normalize(), 7.5);
-  const pts = [], n = 9; // zigzag spark line
-  for (let i = 0; i <= n; i++) { const q = muzzle.clone().lerp(end, i / n); if (i && i < n) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3)); pts.push(q); }
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffe03a, transparent: true }));
-  scene.add(line); fx.push({ obj: line, life: 0.12, max: 0.12 });
-  if (bot.dead) return;
+  const RANGE = 9;
+  const end = aimPoint(dir); const far = end.distanceTo(muzzle) > RANGE;
+  if (far) end.copy(muzzle).addScaledVector(end.clone().sub(muzzle).normalize(), RANGE);
+  if (bot.dead) { arcBolt(muzzle, end, 0xffe03a, 0.12); return; }
   const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), c = botCenter().setY(1.3);
   const to = c.clone().sub(eye), d = to.length();
   const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  if (d < 7.5 && look.dot(to.normalize()) > Math.cos(0.3) && !blocked(eye, c)) {
+  if (d < RANGE && look.dot(to.normalize()) > Math.cos(0.3) && !blocked(eye, c)) { // lock on: tether snaps to VOLT
+    arcBolt(muzzle, c, 0xffe03a, 0.22);
     stats.you.hits++; impact(c, 0xffe03a);
     const now = performance.now() / 1000; player.clampT[side] = now;
-    if (bot.stun > 0) { player.ammo = magSize(); beatPop('COMMUTED!'); } // COMMUTED SENTENCE: hitting a stunned convict refills the battery
-    damageBot(20, false, c, to);
-    if (now - player.clampT[1 - side] < 60 / BPM && !bot.dead) { // both clamps inside one beat: circuit closed
+    if (bot.stun > 0) { player.ammo = magSize(); beatPop('COMMUTED!'); }
+    damageBot(22, false, c, to);
+    if (now - player.clampT[1 - side] < 60 / BPM && !bot.dead) {
       bot.stun = 1; bot.seeTime = 0; player.clampT = [-9, -9];
       beatPop('CIRCUIT!'); starBurst(c, 0xffe03a, 0.9); sfx('boom', 1.2);
     }
-  }
+  } else { arcBolt(muzzle, end, 0xffe03a, 0.12); if (!far) { impact(end, 0xffe03a); hitSparks(end, dir, 5, 0xffe03a); } }
 }
-function rollCapsule() { return oneOf(['glue', 'smoke', 'bomb', 'bomb', 'heal']); }
+function rollCapsule() { return oneOf(['glue', 'smoke', 'heal']); }
 function beatPop(text) { const el = $('beatPop'); el.textContent = text; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 function updateWeaponHud() {
   const w = W(); $('ammoMag').textContent = w.mag;
@@ -2913,39 +2976,39 @@ const PERK_ICON = {
   cell: '<rect x="4" y="9" width="26" height="18" rx="2"/><rect x="30" y="14" width="4" height="8"/><rect x="8" y="13" width="12" height="10" class="a"/>',
 };
 const GEAR = {
-  slinger: { cat: 'SONIC', jp: 'レコード・ランチャー', serial: 'DL-45RPM-01', stats: [3, 5, 4, 1],
+  slinger: { cat: 'SONIC', jp: 'レコード・ランチャー', serial: 'DL-45RPM-01', stats: [3, 3, 3, 3], proj: ['ENERGY ORB', 'エネルギー球', 'Pulsing orb · ricochets ×2 · shockwave pop'],
     desc: 'A confiscated DJ deck that inmates rigged into a forearm disc launcher. Bounce vinyl off the walls and keep the rhythm: on-beat throws hit harder.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 4,
-    perks: [['bounce', 'B-SIDE BOUNCE', 'Discs ricochet once off walls.'], ['beat', 'ON THE ONE', 'Shots on the beat deal +25% damage.'], ['combo', 'ENCORE', '3 on-beat hits fire a free bonus disc and pump the crowd.']],
+    perks: [['bounce', 'RICOCHET', 'Orbs bounce off walls twice.'], ['combo', 'BANK SHOT', 'Hits after a bounce deal +20%.'], ['beat', 'ON THE ONE', 'Shots on the beat deal +25% damage.']],
     syn: [['MOCHI DROP', 'Human', 'mochi'], ['B-SIDE', 'Robot']],
     calls: [[[0, 0.02, -0.2], 'SCRAP-SAW PLATTER', 'ノコギリ盤'], [[0.1, 0.05, -0.17], 'TONE-ARM SIGHT', '照準'], [[-0.13, -0.05, -0.08], '45 RPM MAG', 'マガジン']] },
-  splatter: { cat: 'CHEMICAL', jp: 'ペンキ・ジェット', serial: 'DL-PNT-08', stats: [3, 3, 2, 4],
+  splatter: { cat: 'CHEMICAL', jp: 'ペンキ・ジェット', serial: 'DL-PNT-08', stats: [2, 3, 3, 4], proj: ['CORROSIVE GLOB', '腐食弾', 'Gravity arc · acid puddle burns 16/s'],
     desc: 'A riot-control foam sprayer refilled with neon paint by the yard crew. Lob blobs that splash, leave sticky puddles, and tag your rival for the cameras.', sponsor: ['NEKOCOLA', 'ネコーラ'], hype: 3,
-    perks: [['drop', 'OVER-SPRAY', 'Leaves a paint puddle that slows enemies.'], ['eye', 'NEON TAG', 'Tagged enemies show through walls for 3 s.'], ['bolt', 'COLLAR OVERLOAD', '+25% damage while you are under 30% HP.']],
+    perks: [['drop', 'ACID POOL', 'Leaves a puddle that slows and burns 16 HP/s.'], ['eye', 'TOXIC TRACE', 'Hit enemies show through walls for 3 s.'], ['bolt', 'COLLAR OVERLOAD', '+25% damage while you are under 30% HP.']],
     syn: [['GASKET', 'Human', 'gasket'], ['SHELLBACK', 'Humanoid', 'shellback']],
     calls: [[[0, 0, -0.5], 'BRASS NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'TRIGGER VALVE', 'バルブ'], [[0, -0.15, 0.08], 'RIOT-FOAM TANK', '暴徒鎮圧タンク']] },
-  flash: { cat: 'TECH', jp: 'フラッシュ・カメラ', serial: 'DL-ISO-400', stats: [5, 1, 2, 5],
+  flash: { cat: 'TECH', jp: 'フラッシュ・カメラ', serial: 'DL-ISO-400', stats: [5, 2, 1, 4], proj: ['FLAK BURST', '散弾', 'Red-hot shard cone · 10 m · blinds'],
     desc: 'An evidence camera smuggled out of the property room. Get in close, pop the flash bar, and the whole broadcast watches your rival stumble blind.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 5,
-    perks: [['flash', 'WHITEOUT', 'Blinds the target for 1.5 s.'], ['close', 'CLOSE-UP', 'Up to 52 damage point blank, less with range.'], ['eye', 'PAPARAZZI', 'Every blinding shot spikes crowd hype.']],
+    perks: [['flash', 'MUZZLE GLARE', 'Blinds the target for 1 s.'], ['close', 'POINT BLANK', 'Up to 80 damage up close, 25 at 10 m.'], ['eye', 'PAPARAZZI', 'Every blinding shot spikes viewer hype.']],
     syn: [['SHUTTER', 'Human', 'shutter'], ['UNIT 404', 'Robot']],
     calls: [[[0, 0.115, -0.3], 'PRESS-PIT FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'WIDE LENS', 'レンズ'], [[-0.1, 0.1, -0.2], 'FILM WHEEL', '巻き上げ']] },
-  capsule: { cat: 'HEAVY', jp: 'ガチャ・キャノン', serial: 'DL-GCH-100', stats: [4, 3, 1, 4],
+  capsule: { cat: 'HEAVY', jp: 'ガチャ・キャノン', serial: 'DL-GCH-100', stats: [5, 1, 4, 2], proj: ['HEAVY SLUG', '重弾', 'Rebar slug · smoke trail · gacha payload'],
     desc: 'The commissary capsule machine, hacked into a hand cannon. Every crank is a gamble: glue, smoke, a bouncy bomb, or a sponsor-paid heal. The hopper shows what is next.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 5,
-    perks: [['gacha', 'GACHA ROLL', 'Each crank loads glue, smoke, a bouncy bomb or a heal.'], ['bomb', 'BOUNCY BOMB', 'Bombs bounce up to 3 times and blow on contact.'], ['next', 'SPONSOR GIFT', 'Heal capsules restore 35 HP, courtesy of KABOOM NOODLE.']],
+    perks: [['bomb', 'REBAR SLUG', '80 body, 120 head. Slow but brutal.'], ['gacha', 'GACHA PAYLOAD', 'Each slug carries glue or smoke to the impact.'], ['next', 'SPONSOR GIFT', 'Heal payloads restore 15 HP on a hit.']],
     syn: [['PIXIE TAPE', 'Human', 'pixie'], ['GACHA GRAN', 'Human']],
     calls: [[[0, 0.13, -0.2], 'PRIZE HOPPER', '景品ホッパー'], [[0.1, 0.05, -0.2], 'CRANK', 'クランク'], [[0, 0, -0.55], 'WIDE MUZZLE', '砲口']] },
-  boom: { cat: 'SONIC', jp: 'ブーム・ブロック', serial: 'DL-BASS-97', stats: [2, 3, 3, 6],
+  boom: { cat: 'SONIC', jp: 'ブーム・ブロック', serial: 'DL-BASS-97', stats: [3, 2, 2, 5], proj: ['SONIC WAVE', '音波', 'Distortion ring · knockback · wall slams'],
     desc: 'A hijacked broadcast boombox, cranked past the legal limit. Sound rings shove your rival around the arena; land the beat and they carry farther.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 6,
-    perks: [['bass', 'BASS DROP', 'Every 4th hit releases a knockback shockwave.'], ['beat', 'DROP ON THE ONE', 'On-beat rings travel 50% farther.'], ['push', 'RATINGS SPIKE', 'Every BASS DROP maxes crowd hype and heals you 15.']],
+    perks: [['push', 'WALL SLAM', 'Knock the target into a wall for +20 damage.'], ['bass', 'BASS DROP', 'Every 4th hit adds a big knockback shockwave.'], ['beat', 'DROP ON THE ONE', 'On-beat waves travel 40% farther.']],
     syn: [['STATIC NANA', 'Human'], ['B-SIDE', 'Robot']],
     calls: [[[0.09, 0.02, -0.34], 'ILLEGAL AMP MOD', '違法アンプ'], [[0, 0.16, -0.25], 'CARRY HANDLE', 'ハンドル'], [[0, 0.07, -0.165], 'TAPE DOOR', 'カセット']] },
-  jump: { cat: 'TECH', jp: 'ジャンプ・スタート', serial: 'DL-12V-404', stats: [3, 2, 5, 5],
+  jump: { cat: 'TECH', jp: 'ジャンプ・スタート', serial: 'DL-12V-404', stats: [2, 4, 2, 4], proj: ['ARC TETHER', '電撃テザー', 'Lightning lock-on · 9 m · stun combo'],
     desc: 'Shock-collar cables torn off the cell-block generator and clamped to a car battery. Lash fast, alternate clamps, and close the circuit to lock your rival up.', sponsor: ['OMNIPARDON CORP', 'オムニパードン'], hype: 4,
-    perks: [['bolt', 'CLOSE THE CIRCUIT', 'Hit with both clamps within one beat to stun for 1 s.'], ['whip', 'LIVE WIRE', 'Fast lashes, 7.5 m reach, 10 per battery.'], ['cell', 'COMMUTED SENTENCE', 'Hitting a stunned enemy refills your battery.']],
+    perks: [['bolt', 'CLOSE THE CIRCUIT', 'Hit with both clamps within one beat to stun for 1 s.'], ['whip', 'LIVE WIRE', 'Snaps onto targets in a 9 m cone, 10 per battery.'], ['cell', 'COMMUTED SENTENCE', 'Hitting a stunned enemy refills your battery.']],
     syn: [['UNIT 404', 'Robot', 'unit404'], ['HAULER 9', 'Humanoid']],
     calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], 'OVERCLOCKED CAPACITOR', '過負荷コンデンサ'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
 };
 const GEAR_ORDER = ['slinger', 'splatter', 'flash', 'capsule', 'boom', 'jump'];
-const STAT_NAMES = ['DAMAGE', 'RANGE', 'FIRE RATE', 'CROWD CONTROL'];
+const STAT_NAMES = ['DAMAGE', 'FIRE RATE', 'RANGE', 'CONTROL'];
 const lo = { sel: 0, open: false, rdr: null, scene: null, cam: null, holder: null, model: null, spring: 0, t: 0, labels: [] };
 function uiSound(type) {
   if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } }
@@ -2997,7 +3060,7 @@ function selectGear(i, quiet = false) {
   $('loSerial').textContent = g.serial;
   // stats: chunky segmented bars, filled one segment at a time
   $('loStats').innerHTML = `<h3>SPEC SHEET <small>性能</small></h3>` + STAT_NAMES.map((n, k) =>
-    `<div class="lo-stat"><span>${n}</span><span class="lo-bar">${[0, 1, 2, 3, 4, 5].map((s) => `<i class="${s < g.stats[k] ? 'f' : ''}" style="transition-delay:${s * 35 + k * 40}ms"></i>`).join('')}</span></div>`).join('') +
+    `<div class="lo-stat"><span>${n}</span><span class="lo-bar">${[0, 1, 2, 3, 4].map((s) => `<i class="${s < g.stats[k] ? 'f' : ''}" style="transition-delay:${s * 35 + k * 40}ms"></i>`).join('')}</span></div>`).join('') +
     `<div class="lo-stat lo-hype"><span>CROWD HYPE RATING</span><span class="lo-stars">${[0, 1, 2, 3, 4, 5].map((s) => `<i class="${s < g.hype ? 'f' : ''}" style="transition-delay:${200 + s * 45}ms">★</i>`).join('')}</span></div>` +
     `<p class="lo-desc">${g.desc}</p>`;
   requestAnimationFrame(() => $('loStats').querySelectorAll('.lo-bar i.f, .lo-stars i.f').forEach((s) => s.classList.add('on')));
@@ -3012,7 +3075,7 @@ function selectGear(i, quiet = false) {
     }).join('')}</div>` +
     `<p class="lo-sig">${sig && sig[2] === fighterId ? `★ SIGNATURE SYNERGY: ${sig[0]} deals +10% with this` : g.syn.some((x) => x[1] === F().kind) ? `★ ${F().kind.toUpperCase()} SYNERGY: +5% damage for ${F().name}` : sig ? `Signature: ${sig[0]} (+10%) · ${g.syn.map((x) => x[1]).filter((v, i, a) => a.indexOf(v) === i).join(' / ')} convicts get +5%` : 'No synergy for this convict'}</p>`;
   // 3D preview model
-  setPreviewModel(id);
+  setPreviewModel(id); setPreviewFx(id);
   // callout labels
   $('loLabels').innerHTML = g.calls.map(([, en, jp], k) => `<div class="lo-call ${k % 2 ? 'r' : 'l'}" style="top:${18 + k * 27}%">${en}<small>${jp}</small></div>`).join('');
   if (!quiet) { uiSound('scratch'); setTimeout(() => uiSound('click'), 90); root.classList.remove('shake'); void root.offsetWidth; root.classList.add('shake'); }
@@ -3031,6 +3094,59 @@ function setPreviewModel(id) {
   lo.model.userData.scale = 0.75 / Math.max(size.x, size.y, size.z);
   lo.holder.add(lo.model); lo.spring = 0; lo.springV = 0;
 }
+// ---- Loadout: looping live preview of each weapon's projectile + VFX ----
+const PV_COL = { slinger: 0xff3d8b, splatter: 0xc6ff2e, flash: 0xff5a1f, capsule: 0xffb070, boom: 0x2bf0ff, jump: 0xffe03a };
+const bm = (c, o = 1, extra = {}) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, ...extra });
+function buildPreviewFx(id) {
+  const g = new THREE.Group(), col = PV_COL[id], X0 = -0.6, X1 = 0.5, Y = -0.14;
+  const add = (m) => { g.add(m); return m; };
+  const target = add(new THREE.Mesh(new THREE.RingGeometry(0.05, 0.07, 20), bm(0xffffff, 0.5))); target.position.set(X1, Y, 0);
+  let tick;
+  if (id === 'jump') {
+    const ln = [0xffe03a, 0xffffff].map((c) => add(new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: c, transparent: true }))));
+    const a = new THREE.Vector3(X0, Y, 0), b = new THREE.Vector3(X1, Y, 0);
+    tick = (t) => { const on = (t % 0.7) < 0.35; ln.forEach((l, i) => { l.visible = on; if (on) l.geometry.setFromPoints(jag(a, b, 14, i ? 0.03 : 0.08)); }); target.material.color.setHex(on ? col : 0xffffff); };
+  } else if (id === 'capsule') {
+    const slug = add(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8).rotateZ(Math.PI / 2), bm(0xffb070)));
+    const puffs = [...Array(10)].map(() => add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.03, 0), bm(0x6a6470, 0.6))));
+    const spark = add(new THREE.Mesh(starShape(7, 0.09, 0.04), bm(0xffffff)));
+    tick = (t) => { const k = (t % 1.2) / 0.35, x = X0 + (X1 - X0) * Math.min(1, k); slug.visible = k < 1; slug.position.set(x, Y, 0);
+      puffs.forEach((p, i) => { const px = x - i * 0.06; p.visible = px > X0 && k < 2.2; p.position.set(px, Y + i * 0.006, 0); p.scale.setScalar(1 + i * 0.25 + Math.max(0, k - 1) * 2); p.material.opacity = 0.55 * (1 - i / 10) * Math.max(0, 1 - Math.max(0, k - 1)); });
+      spark.visible = k >= 1 && k < 1.5; spark.position.set(X1, Y, 0); spark.scale.setScalar(1 + (k - 1) * 3); spark.rotation.z = t * 5; };
+  } else if (id === 'slinger') {
+    const orb = add(new THREE.Group()); orb.add(new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), bm(0xffffff)), new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), bm(col, 0.55)));
+    const r = add(new THREE.Mesh(new THREE.RingGeometry(0.06, 0.07, 24), bm(0x0a0616))); orb.add(r);
+    const shock = add(new THREE.Mesh(new THREE.RingGeometry(0.06, 0.08, 28), bm(col)));
+    tick = (t) => { const k = (t % 1.6) / 1.2, x = X0 + (X1 - X0) * Math.min(1, k); // zigzag ricochet between two rails
+      const tri = Math.abs(((k * 3) % 2) - 1); orb.visible = k < 1; orb.position.set(x, Y - 0.12 + tri * 0.24, 0); orb.scale.setScalar(1 + Math.sin(t * 22) * 0.15);
+      shock.visible = k >= 1; shock.position.set(X1, orb.position.y, 0); shock.scale.setScalar(1 + (k - 1) * 12); shock.material.opacity = Math.max(0, 1 - (k - 1) * 3); };
+  } else if (id === 'splatter') {
+    const glob = add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.04, 1), bm(col)));
+    const pud = add(new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), bm(col, 0.7))); pud.rotation.x = -Math.PI / 2 + 0.35;
+    const bub = [...Array(5)].map(() => add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.014, 0), bm(col))));
+    tick = (t) => { const k = (t % 2) / 0.7, u = Math.min(1, k); glob.visible = k < 1; glob.position.set(X0 + (X1 - X0) * u, Y + 0.05 + Math.sin(u * Math.PI) * 0.3 - u * 0.12, 0);
+      pud.visible = k >= 1; pud.position.set(X1, Y - 0.08, 0); pud.scale.setScalar(Math.min(1, (k - 1) * 4)); pud.material.opacity = 0.5 + Math.sin(t * 9) * 0.2;
+      bub.forEach((b, i) => { const ph = (t * 1.4 + i / 5) % 1; b.visible = k >= 1.1; b.position.set(X1 + (i - 2) * 0.04, Y - 0.08 + ph * 0.15, 0); b.material.opacity = 1 - ph; }); };
+  } else if (id === 'boom') {
+    const rings = [0, 1, 2].map(() => { const wp = []; for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2, r = 0.08 + Math.sin(a * 10) * 0.008; wp.push(new THREE.Vector3(0, Math.sin(a) * r, Math.cos(a) * r)); }
+      const grp = add(new THREE.Group()); grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(wp), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }))); grp.add(new THREE.Mesh(new THREE.RingGeometry(0.05, 0.08, 32).rotateY(Math.PI / 2), bm(col, 0.35))); grp.rotation.y = -0.5; return grp; });
+    tick = (t) => rings.forEach((r, i) => { const k = ((t * 0.9 + i / 3) % 1); r.position.set(X0 + (X1 - X0) * k, Y, 0); r.scale.setScalar(0.6 + k * 2); r.children.forEach((c) => c.material.opacity = (1 - k) * (c.isLine ? 1 : 0.4)); r.children[0].rotation.x = t * 3; });
+  } else { // flak
+    const sh = [...Array(9)].map((_, i) => add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.008, 0.008), bm(i % 3 ? col : 0xffe0a0))));
+    const fl = add(new THREE.Mesh(starShape(8, 0.1, 0.04), bm(0xff8a3a)));
+    tick = (t) => { const k = (t % 1.1) / 0.3; fl.visible = k < 0.4; fl.position.set(X0, Y, 0); fl.scale.setScalar(1 + k * 2);
+      sh.forEach((s, i) => { const a = (i - 4) * 0.07, d = Math.min(k, 1.4) * 0.75; s.visible = k < 1.4; s.position.set(X0 + Math.cos(a) * d, Y + Math.sin(a) * d, 0); s.rotation.z = a; s.material.opacity = Math.max(0, 1.4 - k); }); };
+  }
+  g.traverse((o) => { if (o.material) { o.material.depthTest = false; o.renderOrder = 10; } });
+  return { g, tick };
+}
+function setPreviewFx(id) {
+  if (lo.pv) { lo.scene.remove(lo.pv.g); lo.pv.g.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  lo.pv = buildPreviewFx(id); lo.scene.add(lo.pv.g);
+  const p = GEAR[id].proj, el = $('loPType');
+  el.innerHTML = `<em>PROJECTILE</em><b>${p[0]}</b><small>${p[1]}</small><span>${p[2]}</span>`;
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
 function initPreview() {
   const canvas = $('loCanvas');
   lo.rdr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -3039,7 +3155,7 @@ function initPreview() {
   lo.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.5, 2, 2); lo.scene.add(key);
   lo.cam = new THREE.PerspectiveCamera(32, 1, 0.01, 20); lo.cam.position.set(0, 0.35, 1.6); lo.cam.lookAt(0, 0, 0);
-  lo.holder = new THREE.Group(); lo.scene.add(lo.holder);
+  lo.holder = new THREE.Group(); lo.holder.position.y = 0.12; lo.scene.add(lo.holder);
 }
 function sizePreview() {
   const c = $('loCanvas'), w = c.clientWidth, h = c.clientHeight;
@@ -3058,6 +3174,7 @@ function loTick() {
     lo.holder.rotation.y = lo.t * 0.6 + Math.sin(lo.t * Math.PI * BPM / 60) * 0.03; // turntable, nodding to the beat
     lo.holder.rotation.x = 0.15;
   }
+  if (lo.pv) lo.pv.tick(lo.t);
   lo.rdr.render(lo.scene, lo.cam);
   // callout lines: from each label to its anchor on the spinning model
   const g = GEAR[GEAR_ORDER[lo.sel]], box = $('loPreview').getBoundingClientRect(), cv = $('loCanvas').getBoundingClientRect();

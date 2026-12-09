@@ -403,6 +403,13 @@
   .cr-slot h4 { clip-path: none; }
   #banner { text-shadow: 4px 4px 0 #000; }
   #banner small, .hint, #reloading, #hitmarker, #beatPop { font-family: var(--lab); font-style: italic; }
+  .lo-ptype { position: absolute; right: 12px; bottom: 44px; z-index: 4; transform: rotate(-2deg); background: linear-gradient(#5a5e6a, #2e313b); color: #e8e4da; border: 2px solid #0a0616; border-left: 6px solid var(--acc); box-shadow: 3px 3px 0 #0a0616; padding: 2px 10px 3px; text-align: center; white-space: nowrap; clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%); }
+  .lo-ptype em { display: block; font: 700 9px/1 var(--mono); letter-spacing: .2em; color: var(--acc); font-style: normal; }
+  .lo-ptype b { font-family: var(--disp); font-size: 17px; letter-spacing: .06em; color: var(--acc); display: inline-block; transform: skewX(-8deg); text-shadow: 1px 1px 0 #0a0616; }
+  .lo-ptype small { font-family: var(--jp); font-weight: 900; font-size: 10px; margin-left: 6px; }
+  .lo-ptype span { display: block; font: 600 10px/1.1 var(--lab); letter-spacing: .04em; opacity: .85; }
+  .lo-ptype.pop { animation: badge .35s cubic-bezier(.3,1.9,.5,1) both; }
+  @media (max-height: 500px) { .lo-ptype { bottom: 30px; padding: 1px 6px; } .lo-ptype b { font-size: 12px; } .lo-ptype span { display: none; } }
 </style>
 </head>
 <body>
@@ -449,7 +456,7 @@
   </header>
   <div class="lo-convicts" id="loConvicts" aria-label="Pick your convict"></div>
   <nav class="lo-list" id="loList" aria-label="Weapons"></nav>
-  <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
+  <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-ptype" id="loPType"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
   <section class="lo-stats" id="loStats"></section>
   <section class="lo-perks" id="loPerks"></section>
   <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button id="loEquip" type="button">LOCK IN <span>//</span> GO LIVE</button></footer>
