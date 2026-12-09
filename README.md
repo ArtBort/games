@@ -114,3 +114,10 @@ Stats follow the design doc's arsenal table (Damage / Fire rate / Range / Contro
 - BOOMBLOCK = SONIC WAVE: flat distortion ring with waveform outline; knockback, WALL SLAM +20.
 - JUMPSTART = ARC TETHER: lingering jagged lightning lock-on (9 m), two clamps in one beat stun.
 Loadout shows a projectile-type badge and a looping live preview of each projectile.
+
+## The Warden (broadcast voice)
+The Warden replaces MC DECIBEL as the voice of the show (the old MC clips are no longer loaded).
+- 32 voice lines in audio/warden/ (ids from the design doc). Voice: Piper, LibriTTS speaker 92 (CC BY 4.0, commercial use OK with credit; see audio/warden/CREDITS.txt).
+- ON AIR // WARDEN FEED: face + live waveform only, no caption text (Bort's call). Shows in the HUD and menus while he talks.
+- Jumbotrons hard-cut to his face + crimson waveform during lines; he holds a detonator through sudden death.
+- Triggers: creator open / species / randomize, weapon picks, round starts, first blood, ARC TETHER stun, orb bank shot, two slugs in a row, wall slam, flak blind, low HP, stalling (12 s no damage), sudden death start / 10 s / 3 s, comeback, PARDON GRANTED / DEAD AIR (loser's feed cuts to static), timeout.

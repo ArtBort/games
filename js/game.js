@@ -446,6 +446,10 @@ const stadium = { spots: [], beams: [], screens: null, t: 0 };
   }
 }
 function drawJumbotron() {
+  if (warden.on > 0 && match.state !== 'menu') { // Warden cut-in, redrawn ~20 fps for the waveform
+    const s = stadium.screens, now = performance.now(); if (now - (s.wt || 0) < 50) return; s.wt = now; s.key = 'warden';
+    drawWardenJumbo(s.canvas.getContext('2d'), s.canvas.width, s.canvas.height); s.tex.needsUpdate = true; return;
+  }
   const lead = match.state === 'menu' ? '' : player.hp > bot.hp + 0.5 ? 'you' : bot.hp > player.hp + 0.5 ? 'bot' : 'even';
   const s = stadium.screens, key = `${match.you}-${match.bot}-${match.round}-${match.state === 'menu'}-${lead}-${Math.ceil(match.clock ?? 0)}-${match.sd}`;
   if (s.key === key) return; s.key = key;
@@ -1028,13 +1032,12 @@ const mc = makeRival({ convict: false, jacket: 0xffe600, stripe: 0x14101e, hair:
   const micH = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.14, 8), toon(0x14101e)); micH.position.set(0, -0.6, 0.06); micArm.add(micH);
   micArm.rotation.x = -2.4;
   mc.traverse((ch) => { ch.userData.part = null; });
-  scene.add(mc);
+  scene.add(mc); mc.visible = false; // the Warden broadcasts from the booth; no MC on the wall
 }
 const caster = { talk: 0, voice: true };
 try { caster.voice = localStorage.getItem('dustline.voice') !== 'off'; } catch (e) { /* storage unavailable */ }
 // Pre-generated voice clips (audio/mc/*.mp3) played through Web Audio, so they work everywhere sound does.
-const MC_CLIPS = ['intro', 'mint', 'pink', 'round1', 'round2', 'final', 'fight', 'head1', 'head2', 'head3', 'voltlow', 'youlow',
-  'won1', 'won2', 'lost1', 'lost2', 'matchwon', 'matchlost'];
+const MC_CLIPS = []; // MC DECIBEL clips (audio/mc) are no longer loaded: the Warden is the voice now
 const clipBuf = {}; let clipSrc = null, mcBus = null;
 function loadVoice() {
   if (!actx || mcBus) return;
@@ -1042,8 +1045,13 @@ function loadVoice() {
   for (const id of MC_CLIPS) {
     fetch(`audio/mc/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
   }
+  loadWarden();
 }
-function say(id, { urgent = false } = {}) {
+function wakeAudio() { if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } } actx.resume?.(); loadVoice(); }
+function say(id) { // MC DECIBEL retired: old cues route to the Warden, the rest stay silent
+  const w = WMAP[id] || (WARDEN_IDS.includes(id) ? id : null); if (w) wardenSay(w, { urgent: true });
+}
+function sayMC(id, { urgent = false } = {}) {
   const buf = clipBuf[id];
   caster.talk = buf ? buf.duration : 1.5;
   if (!caster.voice || !actx || !buf) return;
@@ -1056,6 +1064,117 @@ function say(id, { urgent = false } = {}) {
 }
 function stopVoice() { try { clipSrc?.stop(); } catch (e) { /* not playing */ } caster.playing = false; }
 const oneOf = (a) => a[(Math.random() * a.length) | 0];
+// ---------- THE WARDEN: punk pirate-broadcaster voice + ON AIR // WARDEN FEED (face + waveform only, no text) ----------
+// Voice clips: audio/warden/<id>.mp3 (Piper, LibriTTS voice, CC BY 4.0). Line ids follow the design doc.
+const WARDEN_IDS = ['in_welcome', 'in_human', 'in_humanoid', 'in_robot', 'in_random', 'lo_tether', 'lo_slug', 'lo_orb', 'lo_glob', 'lo_wave', 'lo_flak',
+  'ms_start1', 'ms_start2', 'ms_final', 'ht_first_blood', 'ht_tether', 'ht_orb_bank', 'ht_slug', 'ht_wall_slam', 'ht_blind', 'lw_low_hp', 'lw_stall1', 'lw_stall2',
+  'lw_comeback', 'sd_start', 'sd_10', 'sd_3', 'pg_win', 'pg_win_flawless', 'da_lose', 'pg_beat_volt', 'da_timeout'];
+const WMAP = { intro: 'ms_start1', round2: 'ms_start2', final: 'ms_final', youlow: 'lw_low_hp' }; // old MC cue -> Warden line
+const LO_LINE = { jump: 'lo_tether', capsule: 'lo_slug', slinger: 'lo_orb', splatter: 'lo_glob', boom: 'lo_wave', flash: 'lo_flak' };
+const warden = { on: 0, last: -99, an: null, data: null, cut: 0, sd: false };
+function loadWarden() {
+  if (!actx || warden.an) return;
+  warden.an = actx.createAnalyser(); warden.an.fftSize = 512; warden.data = new Uint8Array(warden.an.fftSize);
+  for (const id of WARDEN_IDS) fetch(`audio/warden/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
+}
+// Play a Warden line and cut the feed in for its length. Rate-limited to one cut-in per 6 s unless urgent.
+function wardenSay(id, { urgent = false } = {}) {
+  const now = performance.now() / 1000;
+  if (!urgent && (now - warden.last < 6 || caster.playing)) return false;
+  const buf = clipBuf[id]; warden.last = now;
+  warden.on = buf ? buf.duration + 0.4 : 2.5; warden.cut = 1;
+  caster.talk = warden.on;
+  if (!caster.voice || !actx || !buf) return true;
+  try { clipSrc?.stop(); } catch (e) { /* not playing */ }
+  const src = actx.createBufferSource(); src.buffer = buf; src.connect(warden.an); warden.an.connect(mcBus); src.start();
+  caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
+  clipSrc = src; return true;
+}
+// Gaunt punk warden portrait: flat cel shapes with ink lines (original design)
+function drawWarden(g, cx, cy, s, t, open) {
+  g.save(); g.translate(cx, cy); g.scale(s, s); g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#06040a';
+  const poly = (pts, fill) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = fill; g.fill(); g.stroke(); };
+  // trench coat collar with studs + hazard armband stripe
+  poly([[-60, 100], [-46, 52], [-18, 66], [0, 100]], '#1a1820'); poly([[60, 100], [46, 52], [18, 66], [0, 100]], '#1a1820');
+  g.fillStyle = '#c9c2b0'; for (const [x, y] of [[-40, 66], [-34, 80], [40, 66], [34, 80]]) { g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); }
+  // neck + throat mic
+  poly([[-12, 40], [12, 40], [10, 66], [-10, 66]], '#a89f8c'); poly([[-6, 52], [6, 52], [6, 60], [-6, 60]], '#2a2730');
+  // gaunt head: long jaw, sunken cheeks (2-step cel shading)
+  poly([[-30, -34], [30, -34], [32, 6], [18, 40], [0, 48], [-18, 40], [-32, 6]], '#cfc6b2');
+  g.fillStyle = '#8f8676'; g.beginPath(); g.moveTo(-30, 0); g.lineTo(-14, 14); g.lineTo(-18, 38); g.lineTo(-31, 6); g.fill();
+  g.beginPath(); g.moveTo(30, 0); g.lineTo(14, 14); g.lineTo(18, 38); g.lineTo(31, 6); g.fill();
+  g.fillStyle = '#5c5468'; g.beginPath(); g.moveTo(-30, -34); g.lineTo(30, -34); g.lineTo(30, -26); g.lineTo(-30, -26); g.fill(); // brow shadow (indigo)
+  // slicked spiked hair
+  poly([[-34, -30], [-30, -56], [-18, -46], [-8, -70], [2, -50], [16, -74], [20, -48], [34, -58], [34, -28]], '#141218');
+  // headset band + ear cup + mic boom
+  g.lineWidth = 5; g.strokeStyle = '#2a2730'; g.beginPath(); g.arc(0, -20, 40, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+  g.lineWidth = 3; g.strokeStyle = '#06040a'; poly([[-44, -16], [-32, -16], [-32, 10], [-44, 10]], '#2a2730');
+  g.beginPath(); g.moveTo(-36, 8); g.quadraticCurveTo(-30, 34, -6, 34); g.stroke(); g.fillStyle = '#d0263a'; g.beginPath(); g.arc(-6, 34, 3.4, 0, 7); g.fill();
+  // eyes: one sunken eye, one glowing red optic visor
+  g.fillStyle = '#06040a'; g.beginPath(); g.moveTo(-22, -14); g.lineTo(-6, -12); g.lineTo(-9, -8); g.lineTo(-21, -9); g.fill();
+  const glow = 0.75 + 0.25 * Math.sin(t * 3);
+  poly([[2, -18], [30, -18], [30, -6], [4, -6]], `rgba(${Math.round(220 * glow)},30,48,1)`); g.fillStyle = '#ffd0d6'; g.fillRect(18, -15, 6, 3);
+  // scarred grin: steel tooth, scar across the mouth
+  const m = 3 + open * 9;
+  poly([[-16, 22], [16, 20], [14, 22 + m], [-14, 23 + m]], '#2a0c12');
+  g.fillStyle = '#e8e2d2'; g.fillRect(-14, 22, 28, 3); g.fillStyle = '#9aa3ad'; g.fillRect(4, 22, 5, 4);
+  g.strokeStyle = '#7a2230'; g.lineWidth = 2; g.beginPath(); g.moveTo(-24, 10); g.lineTo(-6, 34); g.stroke();
+  g.restore();
+}
+// Waveform from the live voice (or a flat line when he is quiet)
+function drawWave(g, x, y, w, h, color) {
+  g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+  const d = warden.data, live = warden.an && caster.playing;
+  if (live) warden.an.getByteTimeDomainData(d);
+  const n = 64;
+  for (let i = 0; i <= n; i++) { const v = live ? (d[Math.floor(i / n * (d.length - 1))] - 128) / 128 : 0; const px = x + (i / n) * w, py = y + v * h * 1.6; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+  g.stroke();
+}
+function wardenLevel() { if (!warden.an || !caster.playing) return 0; warden.an.getByteTimeDomainData(warden.data); let m = 0; for (let i = 0; i < warden.data.length; i += 8) m = Math.max(m, Math.abs(warden.data[i] - 128)); return Math.min(1, m / 60); }
+// HUD/menu feed: portrait + waveform canvas inside the slash banner
+function updateWardenFeed(dt) {
+  warden.on = Math.max(0, warden.on - dt);
+  const el = $('wfeed'); if (!el) return;
+  const menus = !$('creator').classList.contains('hidden') || !$('loadout').classList.contains('hidden');
+  const live = warden.on > 0;
+  el.classList.toggle('show', live || menus); el.classList.toggle('live', live); el.classList.toggle('menu', menus);
+  if (!live && !menus) return;
+  const c = $('wfCv'), g = c.getContext('2d'), t = performance.now() / 1000, lvl = wardenLevel();
+  g.setTransform(2, 0, 0, 2, 0, 0); const W2 = c.width / 2, H2 = c.height / 2;
+  g.fillStyle = '#0d0b12'; g.fillRect(0, 0, W2, H2);
+  drawWarden(g, 34, 34, 0.32, t, lvl);
+  drawWave(g, 72, 34, W2 - 80, 18, '#e0283e');
+  g.fillStyle = 'rgba(255,255,255,0.05)'; for (let y = 0; y < H2; y += 3) g.fillRect(0, y, W2, 1); // scanlines
+}
+// Jumbotron cut-in: hard cut to the Warden's face + crimson waveform (no flashing)
+function drawWardenJumbo(g, w, h) {
+  const t = performance.now() / 1000;
+  g.fillStyle = '#0b0910'; g.fillRect(0, 0, w, h);
+  drawWarden(g, 130, 130, 1.25, t, wardenLevel());
+  drawWave(g, 250, 150, 240, 50, '#e0283e');
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.font = '900 30px "Russo One", Impact, sans-serif'; g.fillStyle = '#e0283e'; g.fillText('● ON AIR', 256, 44);
+  g.font = '900 22px "Russo One", Impact, sans-serif'; g.fillStyle = '#e8e2d2'; g.fillText('WARDEN FEED  看守', 256, 78);
+  if (match.sd) { // he holds the detonator through sudden death
+    g.fillStyle = '#2a2730'; g.fillRect(420, 196, 56, 46); g.strokeStyle = '#06040a'; g.lineWidth = 3; g.strokeRect(420, 196, 56, 46);
+    g.fillStyle = '#e0283e'; g.beginPath(); g.arc(448, 210, 11, 0, 7); g.fill(); g.stroke();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.05)'; for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
+}
+// In-match triggers: stall timer, sudden-death countdown, first blood
+function updateWardenMatch(dt) {
+  if (match.state !== 'playing') return;
+  match.quiet = (match.quiet || 0) + dt;
+  if (match.quiet > 12) { match.quiet = 0; wardenSay(match.stalled ? 'lw_stall2' : 'lw_stall1'); match.stalled = true; }
+  if (match.sd && !match.sd10 && match.clock <= 10) { match.sd10 = true; wardenSay('sd_10', { urgent: true }); }
+  if (match.sd && !match.sd3 && match.clock <= 3.2) { match.sd3 = true; wardenSay('sd_3', { urgent: true }); }
+  if (player.hp > 0 && player.hp <= pMax() * 0.25) match.wasLow = true;
+}
+function wardenHit(kind) { // called on landed damage (either side)
+  match.quiet = 0;
+  if (!match.firstBlood) { match.firstBlood = true; wardenSay('ht_first_blood', { urgent: true }); return; }
+  if (kind) wardenSay(kind);
+}
 function updateMC(dt) {
   caster.talk = Math.max(0, caster.talk - dt);
   const t = performance.now() / 1000;
@@ -1207,7 +1326,7 @@ for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
-  Object.assign(player, { hp: MAX_HP, ammo: magSize(), nextCap: rollCapsule(), beatCombo: 0, boomHits: 0, clampT: [-9, -9], clampSide: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
+  Object.assign(player, { hp: MAX_HP, ammo: magSize(), nextCap: rollCapsule(), beatCombo: 0, boomHits: 0, clampT: [-9, -9], clampSide: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
@@ -1216,7 +1335,7 @@ function resetRound() {
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
-  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = MODE().clock; match.sd = false; player.hp = pMax(); bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
+  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.quiet = 0; match.stalled = match.sd10 = match.sd3 = match.wasLow = match.timeout = false; match.clock = MODE().clock; match.sd = false; player.hp = pMax(); bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
   const n = match.round;
   if (n === 1) {
     match.timer = 12;
@@ -1257,6 +1376,7 @@ function renderBoard() {
 function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
 
 function startMatch(diff, mode = 'duel') {
+  match.firstBlood = false;
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
   $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
@@ -1277,15 +1397,17 @@ function endRound(playerWon) {
   updateHud();
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
     match.state = 'matchEnd'; match.timer = 8;
-    banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot}`);
+    const won = match.you > match.bot;
+    banner(won ? 'PARDON GRANTED' : 'DEAD AIR', won ? `COLLAR OFF · DOORS OPEN · ${match.you} – ${match.bot}` : `SIGNAL LOST · ${match.you} – ${match.bot}`);
+    if (!won) setTimeout(() => channelSwitch(() => {}), 900); // loser's feed cuts to static
     if (match.mode !== 'trials') saveResult(match.you > match.bot); setBoard(true);
     hype(1); hype(1, match.you > match.bot ? 'mint' : 'pink');
-    say(match.you > match.bot ? 'matchwon' : 'matchlost', { urgent: true });
+    wardenSay(!won ? (match.timeout ? 'da_timeout' : 'da_lose') : player.hp >= pMax() ? 'pg_win_flawless' : match.wasLow ? 'lw_comeback' : match.timeout ? 'da_timeout' : oneOf(['pg_win', 'pg_beat_volt']), { urgent: true });
   } else {
     match.state = 'roundEnd'; match.timer = 3;
     banner(playerWon ? 'ROUND WON' : 'ROUND LOST', `${match.you} – ${match.bot}`);
     hype(0.7); hype(1, playerWon ? 'mint' : 'pink');
-    say(playerWon ? oneOf(['won1', 'won2']) : oneOf(['lost1', 'lost2']), { urgent: true });
+    if (playerWon && match.wasLow) wardenSay('lw_comeback', { urgent: true });
   }
 }
 
@@ -1754,7 +1876,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (hit) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
-    player.hp -= dmg; player.hurtT = 0;
+    player.hp -= dmg; player.hurtT = 0; wardenHit(null);
     hurtFlash(head); sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
@@ -1787,7 +1909,7 @@ function updateBroadcast(dt) {
   if (!isFinite(match.clock)) return; // BOT TRIALS: no clock
   match.clock = Math.max(0, match.clock - dt);
   if (!match.sd && match.clock <= MODE().sd) {
-    match.sd = true; banner('DEAD AIR', 'SUDDEN DEATH · ARENA CLOSING · PERKS OVERLOAD'); hype(1);
+    match.sd = true; banner('DEAD AIR', 'SUDDEN DEATH · ARENA CLOSING · PERKS OVERLOAD'); hype(1); wardenSay('sd_start', { urgent: true });
     document.body.classList.add('deadair'); setTimeout(() => { if (match.state === 'playing') banner(''); }, 2200);
   }
   zone.r = match.sd ? SD_MIN + (ARENA - SD_MIN) * (match.clock / MODE().sd) : ARENA;
@@ -1805,7 +1927,7 @@ function updateBroadcast(dt) {
     if (!bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
   }
   if (match.clock <= 0) { // time: the ratings decide (more health left wins)
-    banner('TIME!', 'DECISION BY RATINGS');
+    banner('TIME!', 'DECISION BY RATINGS'); match.timeout = true;
     if (player.hp >= bot.hp) { bot.dead = true; bot.death = startDeath(botMesh, bot.yaw); stats.you.kills++; endRound(true); }
     else { player.hp = 0; stats.bot.kills++; endRound(false); }
   }
@@ -2581,7 +2703,7 @@ function damageBot(dmg, head, point, dir) {
   if (bot.dead || match.state !== 'playing') return;
   if (wid() === 'splatter' && player.hp < MAX_HP * 0.3) dmg *= 1.25; // COLLAR OVERLOAD
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
-  stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) stats.you.heads++;
+  stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) stats.you.heads++; wardenHit(null);
   bot.hp -= dmg;
   showHit(head); sfx(head ? 'head' : 'hit');
   hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
@@ -2809,7 +2931,7 @@ function fireDisc(muzzle, dir, onBeat) {
       pop(pt); if (!part) return;
       const head = part === 'head'; stats.you.hits++;
       if (banks) beatPop('BANK SHOT');
-      damageBot((head ? 75 : 50) * (onBeat ? 1.25 : 1) * (banks ? 1.2 : 1), head, pt, v.clone().normalize());
+      damageBot((head ? 75 : 50) * (onBeat ? 1.25 : 1) * (banks ? 1.2 : 1), head, pt, v.clone().normalize()); if (banks) wardenSay('ht_orb_bank');
     } });
 }
 // CORROSIVE GLOB (SPLATTERJET): gravity arc, drips, leaves a hazard puddle that burns over time
@@ -2853,7 +2975,7 @@ function fireFlash(muzzle, dir) {
     stats.you.hits++;
     bot.blind = 1; bot.seeTime = 0; hype(0.45, 'mint');
     starBurst(c, 0xff5a1f, 0.8);
-    damageBot(80 - 55 * (d / 10), false, c, to);
+    damageBot(80 - 55 * (d / 10), false, c, to); wardenSay('ht_blind');
   }
 }
 // HEAVY SLUG (CAPSULE CANNON): white-hot rebar slug, thick smoke trail, heavy muzzle, metal sparks; carries a gacha payload
@@ -2873,7 +2995,7 @@ function fireCapsule(muzzle, dir) {
     tick: (dt, p) => { p.mesh.lookAt(p.mesh.position.clone().add(p.vel)); if ((tr -= dt) < 0) { tr = 0.012; smokeTrail(p.mesh.position, 0x4c4856, 0.1); } },
     onHit: (pt, part) => {
       hitSparks(pt, nd, 14, 0xffb070); sfx('clang', 1); addShake(0.06);
-      if (part) { const head = part === 'head'; stats.you.hits++; damageBot(head ? 120 : 80, head, pt, nd); }
+      if (part) { const head = part === 'head'; stats.you.hits++; damageBot(head ? 120 : 80, head, pt, nd); if (++player.slugRun >= 2) { player.slugRun = 0; wardenSay('ht_slug'); } } else player.slugRun = 0;
       if (kind === 'heal') { if (part) { player.hp = Math.min(pMax(), player.hp + 15); boostRing(player.pos, 0x7dffc4); beatPop('+15 SPONSOR'); } }
       else if (kind === 'glue') { paintZone(pt.x, pt.z, 1.8, 0xff3d8b, 3, 0.35); if (part) bot.glued = 1.2; }
       else smokeCloud(pt);
@@ -2908,7 +3030,7 @@ function fireRing(muzzle, dir, onBeat) {
 }
 function wallSlam() { // called when knockback drives VOLT into a wall
   bot.slam = 0; beatPop('WALL SLAM!'); sfx('clang', 1.2); addShake(0.08);
-  const c = botCenter(); shockRing(c, 0x2bf0ff, 1.2); damageBot(20, false, c, new THREE.Vector3(0, 0, 1));
+  const c = botCenter(); shockRing(c, 0x2bf0ff, 1.2); damageBot(20, false, c, new THREE.Vector3(0, 0, 1)); wardenSay('ht_wall_slam');
 }
 // ARC TETHER (JUMPSTART): jagged lightning that tethers muzzle to target for a beat; alternate clamps to stun
 function fireLash(muzzle, dir) {
@@ -2929,7 +3051,7 @@ function fireLash(muzzle, dir) {
     damageBot(22, false, c, to);
     if (now - player.clampT[1 - side] < 60 / BPM && !bot.dead) {
       bot.stun = 1; bot.seeTime = 0; player.clampT = [-9, -9];
-      beatPop('CIRCUIT!'); starBurst(c, 0xffe03a, 0.9); sfx('boom', 1.2);
+      beatPop('CIRCUIT!'); starBurst(c, 0xffe03a, 0.9); sfx('boom', 1.2); wardenSay('ht_tether');
     }
   } else { arcBolt(muzzle, end, 0xffe03a, 0.12); if (!far) { impact(end, 0xffe03a); hitSparks(end, dir, 5, 0xffe03a); } }
 }
@@ -3078,7 +3200,7 @@ function selectGear(i, quiet = false) {
   setPreviewModel(id); setPreviewFx(id);
   // callout labels
   $('loLabels').innerHTML = g.calls.map(([, en, jp], k) => `<div class="lo-call ${k % 2 ? 'r' : 'l'}" style="top:${18 + k * 27}%">${en}<small>${jp}</small></div>`).join('');
-  if (!quiet) { uiSound('scratch'); setTimeout(() => uiSound('click'), 90); root.classList.remove('shake'); void root.offsetWidth; root.classList.add('shake'); }
+  if (!quiet) { wardenSay(LO_LINE[id], { urgent: true }); uiSound('scratch'); setTimeout(() => uiSound('click'), 90); root.classList.remove('shake'); void root.offsetWidth; root.classList.add('shake'); }
 }
 function setPreviewModel(id) {
   if (!lo.scene) return;
@@ -3310,7 +3432,7 @@ function crInit() {
     toCustom(false); crChanged(false);
   });
   $('crName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('crName').blur(); });
-  $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); toCustom(false); crChanged(); $('crName').value = custom.name; };
+  $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); wardenSay('in_random', { urgent: true }); toCustom(false); crChanged(); $('crName').value = custom.name; };
   $('crRand').onclick = () => { custom.name = randomCallsign(); $('crName').value = custom.name; uiSound('scratch'); toCustom(false); crChanged(false); $('crName').classList.remove('pop'); void $('crName').offsetWidth; $('crName').classList.add('pop'); };
   $('crMugBtn').onclick = () => { cr.mug = !cr.mug; uiSound('static'); if (cr.mug) { const k = Math.round(cr.rotT / (Math.PI * 2)); cr.rotT = k * Math.PI * 2; } crRender(); };
   $('crBack').onclick = () => { uiSound('click'); channelSwitch(() => { closeCreator(); $('modes').classList.remove('hidden'); }); };
@@ -3349,7 +3471,7 @@ function crRender() {
   // dossier
   if (document.activeElement !== $('crName')) $('crName').value = custom.name;
   $('crKind').innerHTML = KINDS.map((k) => `<button class="cr-kind-b ${k === kind ? 'on' : ''}" data-k="${k}" style="--k:${KIND_COLOR[k]}"><b>${k.toUpperCase()}</b><small>${KIND_BLURB[k]}</small></button>`).join('');
-  $('crKind').querySelectorAll('button').forEach((b) => b.onclick = () => { custom.kind = b.dataset.k; uiSound('scratch'); toCustom(false); crChanged(); });
+  $('crKind').querySelectorAll('button').forEach((b) => b.onclick = () => { custom.kind = b.dataset.k; uiSound('scratch'); toCustom(false); crChanged(); wardenSay('in_' + b.dataset.k.toLowerCase(), { urgent: true }); });
   $('crCrimes').innerHTML = Object.entries(CRIMES).map(([id, x], i) => `<button class="cr-crime ${id === custom.crime ? 'on' : ''}" data-id="${id}" style="--r:${[-3, 2, -1.5, 3][i]}deg">${x.name}<small>${x.jp}</small></button>`).join('');
   $('crCrimes').querySelectorAll('button').forEach((b) => b.onclick = () => { custom.crime = b.dataset.id; uiSound('click'); toCustom(false); crChanged(false); });
   const cx = CRIMES[custom.crime], [pn, pt] = PASSIVE[kind];
@@ -3382,6 +3504,7 @@ function crRender() {
   $('creator').style.setProperty('--acc', f.css[2]);
 }
 function openCreator() {
+  wakeAudio(); if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 700); }
   if (!cr.rdr) crInit();
   $('creator').classList.remove('hidden'); cr.open = true;
   crSize(); crModel(); crRender(); crTick();
@@ -3764,7 +3887,8 @@ function tick() {
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
-  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); updateDark(dt); updateBlock(dt); updateDrones(dt); }
+  updateWardenFeed(dt);
+  if (!paused) { updateCrowd(dt); updateMC(dt); updateWardenMatch(dt); updateStadium(dt); updateDark(dt); updateBlock(dt); updateDrones(dt); }
   updateBotBar();
   shake = Math.max(0, shake - dt * 1.6); // screen shake: offset only for this frame's render
   _shk.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0).applyQuaternion(camera.quaternion); camera.position.add(_shk);
@@ -3776,4 +3900,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };

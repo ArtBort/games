@@ -410,6 +410,18 @@
   .lo-ptype span { display: block; font: 600 10px/1.1 var(--lab); letter-spacing: .04em; opacity: .85; }
   .lo-ptype.pop { animation: badge .35s cubic-bezier(.3,1.9,.5,1) both; }
   @media (max-height: 500px) { .lo-ptype { bottom: 30px; padding: 1px 6px; } .lo-ptype b { font-size: 12px; } .lo-ptype span { display: none; } }
+  /* ON AIR // WARDEN FEED: face + waveform only, no captions */
+  #wfeed { position: fixed; left: 14px; top: 44px; z-index: 80; display: none; pointer-events: none; transform: skewX(-8deg); filter: drop-shadow(3px 3px 0 #06040a); }
+  #wfeed.show { display: block; animation: wfIn .18s steps(2) both; }
+  #wfeed.menu { left: auto; right: 18px; top: 14px; } #wfeed.menu:not(.live) { display: none; }
+  #wfeed .wf-tag { display: flex; align-items: center; gap: 6px; background: #e0283e; color: #fff; font: 400 13px/1 var(--disp); letter-spacing: .06em; padding: 4px 12px 4px 8px; clip-path: polygon(0 0, 100% 0, 94% 100%, 0 100%); }
+  #wfeed .wf-tag small { font: 900 10px/1 var(--jp); opacity: .85; }
+  #wfeed .wf-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: wfDot 1.2s steps(1) infinite; }
+  #wfeed:not(.live) .wf-dot { animation: none; opacity: .35; }
+  #wfeed canvas { display: block; width: 200px; height: 68px; border: 2px solid #06040a; border-top: 0; background: #0d0b12; }
+  @keyframes wfIn { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes wfDot { 50% { opacity: .2; } }
+  body.touch #wfeed:not(.menu) { top: 64px; } @media (max-height: 500px) { #wfeed canvas { width: 130px; height: 44px; } #wfeed.menu { top: 6px; right: 10px; } #wfeed.menu:not(.live) { display: none; } }
 </style>
 </head>
 <body>
@@ -445,6 +457,7 @@
   <section class="cr-mods" id="crMods"></section>
   <footer class="lo-foot"><button id="crBack" type="button">◀ BACK</button><span class="lo-keys">Drag the convict to spin · every change shows live</span><button id="crNext" type="button">WEAPONS <span>▶</span></button></footer>
 </div>
+<div id="wfeed" aria-hidden="true"><div class="wf-tag"><i class="wf-dot"></i>ON AIR // WARDEN FEED <small>看守</small></div><canvas id="wfCv" width="400" height="136"></canvas></div>
 <div id="tvfx" class="hidden"><canvas id="tvNoise"></canvas><div class="tv-line"></div><div class="tv-spray"></div></div>
 <div id="loadout" class="hidden" role="dialog" aria-label="Weapon select and loadout">
   <div class="lo-bg"><span class="lo-kana">死刑囚</span><div class="lo-eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="lo-cd"></div></div>
