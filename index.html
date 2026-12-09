@@ -475,6 +475,13 @@
     .rs-foot label { display: none; } #rsCode { font-size: 11px; padding: 3px 6px; } #rsImport { font-size: 12px; padding: 2px 8px; }
     .rs-open { font-size: 12px !important; padding: 2px 8px !important; } #crSaveMain, #crSaveAs { font-size: 12px; padding: 2px 8px; } .cr-save small { display: none; } #creator .lo-keys { display: none; }
   }
+  #postMatch { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%) rotate(-1deg); z-index: 30; pointer-events: auto; text-align: center; background: rgba(20,16,30,.96); border: 3px solid #fff; box-shadow: 7px 7px 0 #ff2e93; padding: 10px 22px 8px; color: #fff; }
+  #postMatch h2 { margin: 0; font-family: var(--disp); font-weight: normal; font-size: clamp(26px, 3.6vw, 44px); transform: skewX(-8deg); text-shadow: 3px 3px 0 #000; } #postMatch h2.won { color: #7dffc4; } #postMatch h2.lost { color: #ff2e55; }
+  #postMatch p { margin: 2px 0 10px; font-family: var(--mono); font-size: 14px; letter-spacing: 1px; } #postMatch small { display: block; margin-top: 6px; font-family: var(--jp); font-size: 10px; color: #ffffff88; }
+  .pm-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .pm-row button { font-family: var(--disp); font-style: normal; font-size: 20px; padding: 5px 18px; border: 3px solid #14101e; cursor: pointer; transform: skewX(-8deg); box-shadow: 4px 4px 0 #0a0616; }
+  #pmRematch { background: #ffe03a; color: #14101e; } #pmRematch span { color: #ff2e93; } #pmWeapons { background: #2bf0ff; color: #14101e; } #pmMenu { background: #fff; color: #14101e; }
+  @media (max-height: 520px), (max-width: 820px) { #postMatch { bottom: 3%; padding: 5px 12px; } #postMatch p { font-size: 11px; margin-bottom: 5px; } .pm-row button { font-size: 14px; padding: 3px 10px; } #postMatch small { display: none; } }
 </style>
 </head>
 <body>
@@ -575,6 +582,8 @@
   </div>
   <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div></div>
+  <div id="postMatch" class="hidden"><h2 id="pmTitle">PARDON GRANTED</h2><p id="pmSub"></p>
+    <div class="pm-row"><button id="pmRematch" type="button">REMATCH <span>▶</span></button><button id="pmWeapons" type="button">CHANGE WEAPONS</button><button id="pmMenu" type="button">◀ MAIN MENU</button></div><small>試合終了 · MATCH OVER</small></div>
   <div id="beatPop" class="ink"></div>
   <div id="flashFx"></div>
 </div>

@@ -1464,7 +1464,7 @@ function rollRival() {
   $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
 }
 function startMatch(diff, mode = 'duel') {
-  match.firstBlood = false;
+  match.firstBlood = false; match.post = false; $('postMatch').classList.add('hidden');
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
   $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
@@ -1481,11 +1481,29 @@ function startMatch(diff, mode = 'duel') {
   actx?.resume?.(); loadVoice();
   resetRound();
 }
+// After the final round: REMATCH, CHANGE WEAPONS or MAIN MENU (the board stays up until you pick)
+function showPostMatch() {
+  match.post = true; banner(''); setPaused(false); player.mouseDown = false; touch.mx = touch.my = 0;
+  $('touch').classList.add('hidden'); document.exitPointerLock?.();
+  const won = match.you > match.bot;
+  $('pmTitle').textContent = won ? 'PARDON GRANTED' : 'DEAD AIR'; $('pmTitle').className = won ? 'won' : 'lost';
+  $('pmSub').textContent = `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
+  $('postMatch').classList.remove('hidden');
+}
+function leaveMatch(then) {
+  match.state = 'menu'; match.post = false; banner(''); stopVoice(); clearProjs();
+  $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
+  $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
+  modeId = match.mode || modeId; then();
+}
+$('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(stats.diff || diffId, match.mode || modeId)); };
+$('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => openLoadout())); };
+$('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => hud.menu.classList.remove('hidden'))); };
 function endRound(playerWon) {
   if (playerWon) match.you++; else match.bot++;
   updateHud();
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
-    match.state = 'matchEnd'; match.timer = 8;
+    match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
     const won = match.you > match.bot;
     banner(won ? 'PARDON GRANTED' : 'DEAD AIR', won ? `COLLAR OFF · DOORS OPEN · ${match.you} – ${match.bot}` : `SIGNAL LOST · ${match.you} – ${match.bot}`);
     if (!won) setTimeout(() => channelSwitch(() => {}), 900); // loser's feed cuts to static
@@ -1531,7 +1549,7 @@ hud.pause.onclick = () => { setPaused(false); lockPointer(); };
 $('rotate').onclick = () => goFullscreenLandscape();
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
-  if (!locked && match.state !== 'menu' && !IS_TOUCH) setPaused(true);
+  if (!locked && match.state !== 'menu' && !match.post && !IS_TOUCH) setPaused(true);
 });
 function jump() { if (player.pos.y <= 0.001 && match.state === 'playing') { player.vy = 5; boostRing(player.pos); } }
 addEventListener('keydown', (e) => {
@@ -4567,12 +4585,7 @@ function tick() {
       if (match.timer <= 0) { match.round++; banner(''); resetRound(); }
     } else if (match.state === 'matchEnd') {
       match.timer -= dt;
-      if (match.timer <= 0) {
-        match.state = 'menu'; banner(''); stopVoice();
-        hud.hud.classList.add('hidden'); setPaused(false); setBoard(false); hud.menu.classList.remove('hidden');
-        $('touch').classList.add('hidden'); document.body.classList.remove('ingame');
-        document.exitPointerLock?.();
-      }
+      if (match.timer <= 0 && !match.post) showPostMatch();
     }
     updatePlayer(dt);
     updateBot(dt);
