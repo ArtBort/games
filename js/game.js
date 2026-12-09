@@ -931,7 +931,8 @@ function makeRival(c = {}) {
   }
   if (c.extras) c.extras({ part, M, MA, box, ball, cap, g, hideSpikes: () => g.children.forEach((ch) => { if (ch.userData.spike) ch.visible = false; }) });
   // street-style silhouette (inspired by the reference lineup): flared pant cuffs, then lanky proportions with a smaller head
-  for (const hipJ of [g.children[0], g.children[1]]) { const fl = part(new THREE.CylinderGeometry(0.13, 0.19, 0.16, 18), pants, 0, -0.62, 0.02, 'body', hipJ, 0.014); fl.userData.flare = true; }
+  const flr = g.userData.flare ?? 1;
+  if (flr > 0) for (const hipJ of [g.children[0], g.children[1]]) { const fl = part(new THREE.CylinderGeometry(0.13, 0.13 + 0.06 * flr, 0.16, 18), g.userData.flareMat || pants, 0, -0.62, 0.02, 'body', hipJ, 0.014); fl.userData.flare = true; }
   const HP = new THREE.Vector3(0, 1.72, 0);
   g.children.forEach((ch) => {
     if (ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part)) { ch.position.sub(HP).multiplyScalar(0.9).add(HP); ch.scale.multiplyScalar(0.9); }
@@ -2229,20 +2230,24 @@ const MODS = {
     ['runner', 'WIRE-THIN RUNNER', H], ['lifter', 'HEAVY LIFTER', H], ['brawler', 'STREET BRAWLER', H], ['veteran', 'SCARRED VETERAN', H],
     ['hound', 'HOUND-SPLICED TRACKER', HU], ['overclock', 'OVER-CLOCKED CYBORG', HU], ['labrat', 'LAB-RAT MUTANT', HU], ['brute', 'RIOT-BRUTE HYBRID', HU],
     ['enforcer', 'DECOMMISSIONED RIOT ENFORCER', R], ['stalker', 'SCRAP-YARD STALKER', R], ['camerabot', 'BROADCAST CAMERABOT', R], ['furnace', 'FURNACE LOADER', R]] },
-  head: { label: 'HEAD, FACE & OPTICS', jp: '頭部', opts: [
+  head: { label: 'HEAD MOD (CYBER / MASKS)', jp: '頭部', opts: [
+    ['none', 'NONE (WARDROBE ONLY)', HH],
     ['jagged', 'JAGGED STREET SPIKES', HH], ['shaved', 'SHAVED + BARCODE TATTOO', H], ['visor', 'CRACKED TACTICAL VISOR', HH], ['ironmask', 'WELDED IRON MASK', HH],
     ['respirator', 'RESPIRATOR HALF-MASK', HH], ['monocle', 'GLOWING CYBER-MONOCLE', HH], ['bandage', 'BANDAGED HEAD', H], ['phones', 'DJ HEADPHONES', HH], ['mohawk', 'NEON FIN MOHAWK', H],
     ['jaw', 'EXPOSED MECH JAW', HU], ['optics', 'MULTI-OPTIC CLUSTER', HU], ['horns', 'CAPPED HORNS + FANGS', HU], ['skull', 'GLASS SKULL PLATE', HU], ['muzzle', 'MUZZLE MASK', HU],
     ['crt', 'GLITCHING CRT', R], ['cyclops', 'CYCLOPS SPOTLIGHT', R], ['camcage', 'CAGED SECURITY CAM', R], ['bucket', 'BUCKET-HELM SLIT', R], ['megaphone', 'MEGAPHONE FACE', R],
     ['dish', 'SAT-DISH DOME', R], ['lens', 'CAMERA-LENS HEAD', R], ['helmet', 'WELDED RIOT HELMET', KINDS]] },
-  torso: { label: 'TORSO, UNIFORM & ARMOR', jp: '胴体', opts: [
+  torso: { label: 'TORSO MOD (UNIFORM / ARMOR)', jp: '胴体', opts: [
+    ['none', 'NONE (WARDROBE ONLY)', KINDS],
     ['jumptied', 'JUMPSUIT TIED AT WAIST', HH], ['jumpsleeve', 'SLEEVELESS JUMPSUIT', HH], ['jumphalf', 'HALF-ZIPPED JUMPSUIT', KINDS], ['riothoodie', 'RIOT PLATE OVER HOODIE', HH],
     ['windbreaker', 'STOLEN CORP WINDBREAKER', HH], ['chainvest', 'CHAIN-LINK VEST', KINDS], ['ribs', 'RIBCAGE HYDRAULICS', HR], ['core', 'CAGED POWER CORE', HR],
     ['crop', 'CROPPED JACKET', HH], ['hoodie', 'OVERSIZED HOODIE', H], ['rig', 'HAZARD CHEST RIG', KINDS], ['plate', 'SCRAP STEEL PLATING', HR], ['boombox', 'BOOMBOX TORSO', R]] },
-  arms: { label: 'ARMS & HANDS', jp: '腕', opts: [
+  arms: { label: 'ARM MOD', jp: '腕', opts: [
+    ['none', 'NONE (WARDROBE ONLY)', KINDS],
     ['tape', 'TAPED-UP KNUCKLES', HH], ['brass', 'STEEL KNUCKLE WRAPS', HH], ['prosthetic', 'MISMATCHED PROSTHETIC', KINDS], ['clamp', 'INDUSTRIAL CLAMP HANDS', HR],
     ['gloves', 'OVERSIZED STREET GLOVES', HH], ['robo', 'HYDRAULIC ROBO-ARMS', HR], ['claw', 'INDUSTRIAL CLAWS', R]] },
-  legs: { label: 'LEGS & FEET', jp: '脚', opts: [
+  legs: { label: 'LEG MOD', jp: '脚', opts: [
+    ['none', 'NONE (WARDROBE ONLY)', KINDS],
     ['boots', 'SCUFFED STEEL-TOE BOOTS', HH], ['signguards', 'STREET-SIGN SHIN GUARDS', KINDS], ['brace', 'RUSTED LEG BRACES', KINDS], ['springs', 'HYDRAULIC SPRING-LEGS', HR],
     ['platform', 'CHUNKY PLATFORM BOOTS', HH], ['cyberleg', 'MISMATCHED CYBER LEG', HH], ['treads', 'TANK TREADS', R]] },
   scar: { label: 'RESTRAINT COLLAR & ESCAPE SCARS', jp: '脱走の傷', opts: [
@@ -2267,10 +2272,24 @@ const modOk = (slot, id, kind) => MODS[slot].opts.some((o) => o[0] === id && o[2
 const modName = (slot, id) => (MODS[slot].opts.find((o) => o[0] === id) || [, '—'])[1];
 let custom = { name: '', kind: 'Human', crime: 'heist', build: 'runner', head: 'jagged', torso: 'jumptied', arms: 'tape', legs: 'boots', scar: 'bomb', flair: 'n044', pose: 'crack', grime: 'survivor', pal: 0, skin: 0, inmate: String(1000 + Math.floor(Math.random() * 8999)) };
 try { Object.assign(custom, JSON.parse(localStorage.getItem('deadair.custom') || '{}')); } catch (e) { /* storage unavailable */ }
+if (custom.v !== 2) { custom.v = 2; Object.assign(custom, { head: custom.kind === 'Robot' ? custom.head : 'none', torso: 'none', arms: 'none', legs: 'none' }); } // wardrobe era: mods layer over clothes
 if (!custom.name) custom.name = randomCallsign();
 function fixCustom() { // keep every slot legal for the chosen species
   for (const slot of Object.keys(MODS)) if (!modOk(slot, custom[slot], custom.kind)) custom[slot] = MODS[slot].opts.find((o) => o[2].includes(custom.kind))[0];
   if (!CRIMES[custom.crime]) custom.crime = 'heist';
+  for (const [k, v] of Object.entries(WARD_DEF)) if (custom[k] === undefined) custom[k] = Array.isArray(v) ? [...v] : v;
+  for (const [slot, w] of Object.entries(WARD)) { if (w.multi) custom[slot] = (custom[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === custom[slot])) custom[slot] = w.opts[0][0]; }
+}
+function randomFit() { // RANDOMIZE FIT: a believable outfit, colors and carry-ons (keeps species, crime and mods)
+  for (const [slot, w] of Object.entries(WARD)) {
+    if (w.multi) custom[slot] = w.opts.filter(() => Math.random() < (slot === 'props' ? 0.22 : 0.18)).map((o) => o[0]);
+    else custom[slot] = pick(w.opts)[0];
+  }
+  if (Math.random() < 0.45) custom.hat = 'none'; if (Math.random() < 0.6) custom.eyes = 'none';
+  for (const k of ['hatCol', 'pantsCol', 'shoesCol']) custom[k] = (Math.random() * WASHES.length) | 0;
+  custom.shirtCol = Math.random() < 0.5 ? SHIRT_WASH[custom.shirt] : (Math.random() * WASHES.length) | 0;
+  custom.hairCol = Math.random() < 0.75 ? (Math.random() * 6) | 0 : (Math.random() * HAIRCOLS.length) | 0;
+  custom.led = (Math.random() * LEDS.length) | 0;
 }
 const hexN = (h) => parseInt(h.slice(1), 16);
 const decalCache = {};
@@ -2643,14 +2662,196 @@ function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
     }
   }
 }
+// ---------- WARDROBE: grounded mix-and-match clothing, hair, headwear, footwear, carry-ons and face details ----------
+// Every piece is generic and brand-free. Colors come from cloth washes; patterns are small grey pixel textures the wash tints.
+const WASHES = [['#2b2b30', 'WASHED BLACK'], ['#4f6a8c', 'FADED DENIM'], ['#5a6040', 'OLIVE DRAB'], ['#c4642a', 'PRISON ORANGE'], ['#8a8a88', 'ASH GREY'], ['#6a2a32', 'BURGUNDY'], ['#2a3550', 'NAVY'], ['#a08a62', 'KHAKI'], ['#d8d2c2', 'BONE WHITE']];
+const HAIRCOLS = [['#141216', 'JET BLACK'], ['#3a2618', 'DARK BROWN'], ['#6a3a22', 'CHESTNUT'], ['#a08850', 'DIRTY BLONDE'], ['#8a8a8e', 'ASH GREY'], ['#d8c890', 'BLEACHED ROOTS'], ['#7a2a2e', 'WASHED CRIMSON'], ['#2a5a5a', 'DARK TEAL'], ['#5a4470', 'MUTED VIOLET']];
+const LEDS = [['#ff2e4a', 'RED'], ['#ffb02e', 'AMBER'], ['#3aff7a', 'GREEN'], ['#2bf0ff', 'CYAN'], ['#b06aff', 'VIOLET']];
+const WARD = {
+  hair: { label: 'HAIRSTYLE', jp: '髪型', opts: [['buzz', 'CLOSE BUZZCUT'], ['fade', 'SKIN FADE'], ['crop', 'MESSY TEXTURED CROP'], ['mullet', 'GROWN-OUT MULLET'], ['undercut', 'SLICK-BACK UNDERCUT'], ['cornrows', 'TIGHT CORNROWS'], ['braids', 'BOX BRAIDS'], ['bun', 'MESSY BUN'], ['pony', 'LOW PONYTAIL'], ['curtains', 'WAVY CURTAINS'], ['afro', 'CURLY AFRO FADE'], ['scarpart', 'SHAVED SIDES + SCARRED PART']] },
+  hat: { label: 'HATS & HEADWEAR', jp: '帽子', opts: [['none', 'BAREHEADED'], ['beanie', 'KNIT BEANIE (FOLDED)'], ['beanielow', 'SLOUCHY BEANIE (PULLED LOW)'], ['snapback', 'BACKWARDS SNAPBACK'], ['dadcap', 'FRAYED DAD CAP'], ['bucket', 'BUCKET HAT'], ['bandana', 'BANDANA HEADBAND']] },
+  eyes: { label: 'EYEWEAR', jp: '眼鏡', opts: [['none', 'NONE'], ['y2k', 'RECTANGULAR Y2K SHADES'], ['aviator', 'SCRATCHED AVIATORS'], ['wire', 'THIN METAL FRAMES']] },
+  neck: { label: 'NECK & EARS', jp: '首', opts: [['none', 'NONE'], ['phonesneck', 'HEADPHONES AROUND NECK'], ['phonesears', 'HEADPHONES OVER EARS'], ['gaiter', 'PULLED-DOWN NECK GAITER']] },
+  shirt: { label: 'SHIRTS, TOPS & LAYERS', jp: '上着', opts: [['tee', 'HEAVY COTTON TEE (UNTUCKED)'], ['teetuck', 'HEAVY COTTON TEE (TUCKED)'], ['tank', 'RIBBED TANK TOP'], ['thermal', 'WAFFLE-KNIT THERMAL'], ['flannel', 'OPEN FLANNEL OVER TEE'], ['hoodie', 'PULLOVER HOODIE (HOOD DOWN)'], ['hoodup', 'PULLOVER HOODIE (HOOD UP)'], ['track', 'ZIP-UP TRACK JACKET'], ['denim', 'WORN DENIM JACKET'], ['canvas', 'CROPPED CANVAS WORK JACKET'], ['bomber', 'BEAT-UP LEATHER BOMBER'], ['vest', 'PRISON UTILITY VEST'], ['button', 'ISSUE BUTTON-UP SHIRT'], ['jersey', 'TORN ATHLETIC JERSEY']] },
+  pants: { label: 'PANTS & BOTTOMS', jp: 'ズボン', opts: [['carpenter', 'BAGGY CARPENTER JEANS'], ['raw', 'RAW DENIM, CUFFED'], ['cargo', 'TACTICAL CARGO PANTS'], ['sweats', 'FADED SWEATPANTS'], ['chino', 'CHINO WORK PANTS'], ['trackp', 'NYLON TRACK PANTS'], ['prison', 'ISSUE PRISON TROUSERS'], ['cutoffs', 'CUT-OFFS OVER THERMALS'], ['moto', 'WORN LEATHER MOTO PANTS'], ['coverall', 'COVERALLS TIED AT WAIST']] },
+  shoes: { label: 'SHOES & FOOTWEAR', jp: '靴', opts: [['hitop', 'SCUFFED CANVAS HIGH-TOPS'], ['skate', 'CHUNKY 90s SKATE SHOES'], ['court', 'LOW LEATHER COURT SHOES'], ['work', 'LACE-UP WORK BOOTS'], ['combat', '8-EYELET COMBAT BOOTS'], ['slipon', 'CHECKED SLIP-ONS'], ['runner', 'RETRO RUNNING TRAINERS'], ['steel', 'STEEL-TOE INDUSTRIAL BOOTS'], ['tactical', 'TACTICAL MID-BOOTS'], ['bball', 'STRAPPED HIGH-TOP BALLERS']] },
+  props: { label: 'CARRY-ONS (PICK ANY)', jp: '持ち物', multi: true, opts: [['walkman', 'CASSETTE PLAYER + WIRE'], ['keys', 'RING OF PRISON KEYS'], ['map', 'ROLLED ESCAPE MAP'], ['cigs', 'PACK ROLLED IN SLEEVE'], ['spray', 'SPRAY CAN IN POCKET'], ['tape', 'DUCT TAPE ON CARABINER'], ['fingerless', 'FINGERLESS LEATHER GLOVES'], ['watch', 'CRACKED WRIST-WATCH'], ['chain', 'CHAIN WALLET'], ['scanner', 'POLICE SCANNER RADIO']] },
+  beard: { label: 'FACIAL HAIR', jp: '髭', opts: [['clean', 'CLEAN-SHAVEN'], ['stubble', 'LIGHT STUBBLE'], ['beard', 'FULL BEARD'], ['goatee', 'MUSTACHE + GOATEE']] },
+  marks: { label: 'MARKINGS (PICK ANY)', jp: '傷跡', multi: true, opts: [['brow', 'EYEBROW SLIT'], ['nose', 'NOSE-BRIDGE BANDAGE'], ['tatneck', 'FADED NECK TATTOO'], ['tatarm', 'FADED FOREARM TATTOO']] },
+};
+const WARD_COL = { hair: 'hairCol', hat: 'hatCol', shirt: 'shirtCol', pants: 'pantsCol', shoes: 'shoesCol' };
+const WARD_DEF = { hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', marks: [], led: 0 };
+const SHIRT_WASH = { tee: 8, teetuck: 8, tank: 8, thermal: 4, flannel: 5, hoodie: 4, hoodup: 0, track: 6, denim: 1, canvas: 7, bomber: 0, vest: 2, button: 3, jersey: 5 };
+function wardTex(kind) { // grey value patterns (the wash color tints them) with light wear
+  return stickerC['w' + kind] || (stickerC['w' + kind] = pixelTex(32, 32, (g, w, h) => {
+    g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, w, h);
+    if (kind === 'twill') { g.fillStyle = '#c4c4c4'; for (let i = -32; i < 32; i += 3) for (let y = 0; y < h; y++) g.fillRect(i + y, y, 1, 1); g.fillStyle = '#ffffff'; for (let i = 0; i < 18; i++) g.fillRect(Math.random() * w, Math.random() * h, 3, 1); }
+    if (kind === 'plaid') { g.fillStyle = 'rgba(30,30,30,.35)'; for (const x of [4, 5, 20, 21]) { g.fillRect(x, 0, 1, h); g.fillRect(0, x, w, 1); } g.fillStyle = 'rgba(30,30,30,.22)'; g.fillRect(10, 0, 6, h); g.fillRect(0, 10, w, 6); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(27, 0, 1, h); g.fillRect(0, 27, w, 1); }
+    if (kind === 'waffle') { g.fillStyle = '#bdbdbd'; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 1, h); for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1); }
+    if (kind === 'rib') { g.fillStyle = '#c8c8c8'; for (let x = 0; x < w; x += 2) g.fillRect(x, 0, 1, h); }
+    if (kind === 'mesh') { g.fillStyle = '#a8a8a8'; for (let y = 1; y < h; y += 3) for (let x = (y % 2) + 1; x < w; x += 3) g.fillRect(x, y, 1, 1); }
+    if (kind === 'check') { g.fillStyle = '#2a2a2a'; for (let y = 0; y < h; y += 8) for (let x = (y / 8 % 2) * 8; x < w; x += 16) g.fillRect(x, y, 8, 8); }
+    if (kind === 'leather') { g.fillStyle = '#ffffff'; for (let i = 0; i < 10; i++) g.fillRect(Math.random() * w, Math.random() * h, 4 + Math.random() * 6, 1); }
+    g.fillStyle = 'rgba(40,30,30,.25)'; for (let i = 0; i < 20; i++) g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1); // wear
+  }));
+}
+function buildWardrobe({ part, M, box, ball, cap, g, hideSpikes }, c) {
+  const human = c.kind !== 'Robot', near = (a, b) => Math.abs(a - b) < 0.004;
+  const mute = (hex) => { const k = new THREE.Color(hexN(hex)), hh = {}; k.getHSL(hh); return k.setHSL(hh.h, hh.s * 0.7, hh.l * 0.85); };
+  const cloth = (hex, pat) => (pat ? charMat(mute(hex), 0xffffff, wardTex(pat)) : M(hexN(hex)));
+  const W2 = (slot) => WASHES[c[WARD_COL[slot]] ?? 0][0], hairHex = HAIRCOLS[c.hairCol ?? 0][0];
+  const skinHex = SKINS[c.kind][c.skin][0], skinM = charMat(hexN(skinHex)), dark = M(0x1c1a20), metal = M(0xa8acb4), white = M(0xd8d2c2), basic = (col) => new THREE.MeshBasicMaterial({ color: col });
+  const arms = [g.children[4], g.children[5]], hips = [g.children[0], g.children[1]], torso = g.children[2], waist = g.children[3];
+  const each = (parent, pred, fn) => parent.children.forEach((ch) => { if (ch.isMesh && pred(ch.position, ch)) fn(ch); });
+  const hide = (parent, pred) => each(parent, pred, (ch) => { ch.visible = false; });
+  const cyl = (r1, r2, h, n = 18) => new THREE.CylinderGeometry(r1, r2, h, n);
+  const shell = (r, th, x, y, z, mat, sx = 1, sy = 1, sz = 1) => { const m = part(new THREE.SphereGeometry(r, 24, 14, 0, Math.PI * 2, 0, th), mat, x, y, z, 'head', g, 0.008); m.scale.set(sx, sy, sz); return m; };
+  const tube = (pts, r, mat, parent = g) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 16, r, 6), mat); parent.add(m); return m; };
+  const flat = (tex, w, h, x, y, z, ry = 0, parent = g, tint = 0xffffff) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.2, color: tint, polygonOffset: true, polygonOffsetFactor: -2 })); m.position.set(x, y, z); m.rotation.y = ry; parent.add(m); return m; };
+  // strip the base street kit: strap, buckle, pouch, spray can, wrist gadget, arm warmers, shoulder pad, back print
+  hide(g, (p) => (near(p.y, 1.36) && near(p.z, 0.2)) || (near(p.y, 1.38) && near(p.z, 0.23)) || (near(p.y, 1.05) && near(p.x, -0.2)) || (near(p.y, 0.95) && near(p.x, 0.2)) || (near(p.y, 1.45) && near(p.z, -0.19)));
+  arms.forEach((a, i) => hide(a, (p, ch) => near(p.y, -0.44) || ch.geometry?.parameters?.radiusTop === 0.066 || (i === 0 && near(p.y, 0.03))));
+  hide(g, (p, ch) => ch.userData.part === 'head' && near(p.y, 2.03)); // pushed-up visor shades
+  each(g, (p) => near(p.y, 1.01) && p.x === 0, (ch) => { ch.material = M(0x2a2018); }); // plain leather belt
+  arms.forEach((a) => each(a, (p) => near(p.y, -0.6) || near(p.y, -0.62), (ch) => { ch.material = skinM; ch.scale.set(0.72, 0.78, 0.8); })); // bare hands (big gloves only as a carry-on)
+  arms.forEach((a) => hide(a, (p, ch) => (near(p.y, -0.56) || near(p.y, -0.64)) && ch.geometry.type !== 'CapsuleGeometry')); // knuckle tape
+  // ---- hair ----
+  if (human) {
+    hideSpikes(); hide(g, (p, ch) => ch.userData.part === 'head' && near(p.y, 1.99));
+    const hm = cloth(hairHex), hc = hexN(hairHex);
+    const top = (th = 1.1, r = 0.198) => shell(r, th, 0, 1.9, -0.005, hm, 1, 1, 1.02);
+    switch (c.hair) {
+      case 'buzz': top(1.25, 0.194); break;
+      case 'fade': top(0.95, 0.196); shell(0.193, 1.45, 0, 1.9, -0.005, new THREE.MeshBasicMaterial({ color: hc, transparent: true, opacity: 0.3 })); break;
+      case 'crop': top(1.15); for (let k = 0; k < 7; k++) { const t = part(new THREE.ConeGeometry(0.05, 0.1, 8), hm, -0.12 + k * 0.04, 2.07 - Math.abs(k - 3) * 0.008, 0.06 + (k % 2) * 0.04, 'head', g, 0.006); t.rotation.set(0.5 + (k % 3) * 0.3, 0, (k - 3) * 0.15); } break;
+      case 'mullet': top(1.2, 0.202); part(box(0.3, 0.24, 0.1), hm, 0, 1.76, -0.15, 'head', g, 0.01); for (let k = 0; k < 4; k++) part(new THREE.ConeGeometry(0.04, 0.12, 8), hm, -0.1 + k * 0.066, 1.62, -0.16, 'head', g, 0.004).rotation.x = Math.PI; break;
+      case 'undercut': top(0.85, 0.2); shell(0.193, 1.45, 0, 1.9, 0, new THREE.MeshBasicMaterial({ color: hc, transparent: true, opacity: 0.25 })); { const s = part(cap(0.1, 0.22, 10), hm, 0, 2.06, -0.03, 'head', g, 0.008); s.rotation.x = Math.PI / 2 + 0.25; s.scale.set(1.3, 1, 0.7); } break;
+      case 'cornrows': top(1.25, 0.194); for (let k = 0; k < 6; k++) { const r = part(new THREE.TorusGeometry(0.196, 0.011, 4, 20, Math.PI * 0.9), hm, 0, 1.9, -0.005, 'head', g, 0.003); r.rotation.set(0, Math.PI / 2, -0.1 + 0.15); r.position.x = -0.1 + k * 0.04; r.scale.set(1, 1, 1); } break;
+      case 'braids': top(1.25, 0.198); for (let k = 0; k < 12; k++) { const a = Math.PI * 0.15 + (k / 11) * Math.PI * 0.7, x = Math.cos(a) * 0.18, z = -Math.sin(a) * 0.16; const b = part(cap(0.022, 0.32, 6), hm, x, 1.72, z, 'head', g, 0.004); b.rotation.z = x * 0.6; } break;
+      case 'bun': top(1.2, 0.198); part(ball(0.08), hm, 0, 2.08, -0.13, 'head', g, 0.008); break;
+      case 'pony': top(1.2, 0.198); { const p = part(cap(0.045, 0.22, 8), hm, 0, 1.72, -0.21, 'head', g, 0.006); p.rotation.x = 0.2; part(new THREE.TorusGeometry(0.04, 0.012, 4, 10).rotateX(Math.PI / 2), dark, 0, 1.84, -0.2, 'head', g, 0.002); } break;
+      case 'curtains': top(1.3, 0.205); for (const sx of [-1, 1]) { const d = part(ball(0.1), hm, sx * 0.11, 1.97, 0.13, 'head', g, 0.008); d.scale.set(0.9, 0.6, 0.5); d.rotation.z = sx * 0.5; } part(box(0.34, 0.16, 0.1), hm, 0, 1.8, -0.15, 'head', g, 0.008); break;
+      case 'afro': { const a = part(new THREE.IcosahedronGeometry(0.27, 2), hm, 0, 2.02, -0.04, 'head', g, 0.012); a.scale.set(1, 0.85, 1); shell(0.193, 1.5, 0, 1.9, -0.005, new THREE.MeshBasicMaterial({ color: hc, transparent: true, opacity: 0.3 })); break; }
+      case 'scarpart': { const s = part(box(0.16, 0.06, 0.34), hm, 0, 2.07, -0.01, 'head', g, 0.008); s.rotation.x = 0.1; shell(0.193, 1.4, 0, 1.9, 0, new THREE.MeshBasicMaterial({ color: hc, transparent: true, opacity: 0.22 })); part(box(0.008, 0.012, 0.16), M(0xb07a6a), 0.08, 2.05, 0, 'head', g, 0.002); break; }
+    }
+  }
+  // ---- hats / eyewear / neck ----
+  const hatM = cloth(W2('hat'), c.hat === 'beanie' || c.hat === 'beanielow' ? 'rib' : null);
+  if (human) switch (c.hat) {
+    case 'beanie': shell(0.212, 1.2, 0, 1.92, -0.005, hatM); part(cyl(0.205, 0.205, 0.07, 24), hatM, 0, 1.995, -0.005, 'head', g, 0.008); break;
+    case 'beanielow': shell(0.215, 1.5, 0, 1.9, -0.005, hatM); part(ball(0.12), hatM, 0, 2.1, -0.09, 'head', g, 0.008); break;
+    case 'snapback': shell(0.21, 1.3, 0, 1.93, -0.005, hatM); part(box(0.2, 0.02, 0.15), hatM, 0, 1.99, -0.25, 'head', g, 0.006).rotation.x = -0.12; part(ball(0.02), hatM, 0, 2.14, 0, 'head', g, 0.004); break;
+    case 'dadcap': shell(0.208, 1.2, 0, 1.92, -0.005, hatM); { const b = part(new THREE.CylinderGeometry(0.16, 0.16, 0.015, 18, 1, false, -Math.PI / 2, Math.PI), hatM, 0, 2.0, 0.12, 'head', g, 0.006); b.scale.set(1, 1, 0.9); b.rotation.x = 0.12; } break;
+    case 'bucket': part(cyl(0.2, 0.225, 0.14, 24), hatM, 0, 2.05, -0.01, 'head', g, 0.01); part(cyl(0.24, 0.32, 0.05, 24), hatM, 0, 1.97, -0.01, 'head', g, 0.01); shell(0.2, 0.6, 0, 2.08, -0.01, hatM, 1, 0.5, 1); break;
+    case 'bandana': { const t = part(new THREE.TorusGeometry(0.196, 0.03, 8, 28).rotateX(Math.PI / 2), hatM, 0, 1.98, -0.01, 'head', g, 0.006); t.rotation.x = 0.12; for (const sx of [-1, 1]) part(box(0.04, 0.12, 0.02), hatM, sx * 0.03, 1.9, -0.21, 'head', g, 0.004).rotation.z = sx * 0.4; break; }
+  }
+  const lens = (col, op) => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op });
+  if (human) switch (c.eyes) {
+    case 'y2k': { const l = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.06, 0.02, 2, 0.008), lens(0x18141e, 0.92)); l.position.set(0, 1.893, 0.205); l.userData.part = 'head'; g.add(l); part(box(0.3, 0.012, 0.012), metal, 0, 1.925, 0.205, 'head', g, 0.002); for (const sx of [-1, 1]) part(box(0.01, 0.01, 0.2), dark, sx * 0.165, 1.9, 0.1, 'head', g, 0.002); break; }
+    case 'aviator': for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), lens(0x3a3a2a, 0.85)); l.scale.set(1, 0.85, 1); l.position.set(sx * 0.065, 1.885, 0.207); l.userData.part = 'head'; g.add(l); part(new THREE.TorusGeometry(0.05, 0.006, 4, 18), metal, sx * 0.065, 1.885, 0.207, 'head', g, 0.001).scale.set(1, 0.85, 1); part(box(0.008, 0.008, 0.2), metal, sx * 0.17, 1.9, 0.1, 'head', g, 0.001); } part(box(0.05, 0.006, 0.006), metal, 0, 1.915, 0.207, 'head', g, 0.001); break;
+    case 'wire': for (const sx of [-1, 1]) { part(new THREE.TorusGeometry(0.042, 0.005, 4, 16), metal, sx * 0.062, 1.89, 0.205, 'head', g, 0.001); part(box(0.006, 0.006, 0.2), metal, sx * 0.165, 1.9, 0.1, 'head', g, 0.001); } part(box(0.04, 0.005, 0.005), metal, 0, 1.895, 0.205, 'head', g, 0.001); break;
+  }
+  const phonesBase = (p) => (near(p.y, 1.88) && Math.abs(p.x) > 0.2) || (near(p.y, 1.92) && near(p.z, -0.01));
+  if (c.neck !== 'phonesears' || !human) hide(g, (p, ch) => ch.userData.part === 'head' && phonesBase(p));
+  if (c.neck === 'phonesneck') { const r = part(new THREE.TorusGeometry(0.16, 0.02, 8, 24, Math.PI * 1.2), dark, 0, 1.6, -0.02, 'body', g, 0.004); r.rotation.set(Math.PI / 2 - 0.3, 0, Math.PI * 0.9); for (const sx of [-1, 1]) part(cyl(0.065, 0.065, 0.05).rotateX(Math.PI / 2), dark, sx * 0.13, 1.58, 0.11, 'body', g, 0.006); }
+  if (c.neck === 'gaiter') part(cyl(0.15, 0.17, 0.1, 20), cloth(W2('hat'), 'rib'), 0, 1.6, 0, 'body', g, 0.008);
+  // ---- shirt ----
+  const S = c.shirt, sw = W2('shirt'), pat = { thermal: 'waffle', flannel: 'plaid', denim: 'twill', tank: 'rib', jersey: 'mesh', bomber: 'leather' }[S];
+  const shM = cloth(sw, pat), teeM = cloth(S === 'vest' || S === 'flannel' ? '#d8d2c2' : sw), long = ['thermal', 'flannel', 'hoodie', 'hoodup', 'track', 'denim', 'canvas', 'bomber'].includes(S);
+  const bare = ['tank', 'jersey'].includes(S), short = !long && !bare;
+  torso.material = S === 'vest' ? cloth('#d8d2c2') : shM; waist.material = ['tee', 'hoodie', 'hoodup', 'jersey', 'flannel', 'thermal', 'button'].includes(S) ? shM : teeM;
+  if (S === 'vest') { part(new THREE.CylinderGeometry(0.31, 0.24, 0.4, 18), shM, 0, 1.42, 0, 'body', g, 0.014).scale.set(1, 1, 0.76); for (const sx of [-1, 1]) for (const y of [1.33, 1.47]) part(box(0.1, 0.08, 0.04), shM, sx * 0.12, y, 0.21, 'body', g, 0.006); }
+  arms.forEach((a, i) => {
+    each(a, (p) => near(p.y, 0) || near(p.y, -0.15), (ch) => { ch.material = bare ? skinM : S === 'vest' ? teeM : shM; });
+    each(a, (p) => near(p.y, -0.27), (ch) => { if (bare) ch.visible = false; else ch.material = long ? cloth(sw, pat) : S === 'vest' ? teeM : shM; });
+    each(a, (p, ch) => near(p.y, -0.42) && ch.geometry.type === 'CapsuleGeometry', (ch) => { if (long) ch.material = shM; });
+    if (long) part(cyl(0.07, 0.075, 0.06, 14), S === 'bomber' || S === 'track' ? cloth(sw, 'rib') : shM, 0, -0.52, 0, 'body', a, 0.006); // cuff
+    if (S === 'track') for (const y of [-0.15, -0.42]) part(box(0.02, y < -0.3 ? 0.2 : 0.16, 0.02), white, (i ? 1 : -1) * 0.085, y, 0, 'body', a, 0.002);
+  });
+  const front = (geo, mat, x, y, z) => part(geo, mat, x, y, z, 'body', g, 0.005);
+  if (['tee', 'hoodie', 'hoodup', 'jersey', 'flannel', 'thermal'].includes(S)) { front(new THREE.TorusGeometry(0.175, 0.025, 6, 20).rotateX(Math.PI / 2), S === 'hoodie' || S === 'hoodup' ? cloth(sw, 'rib') : waist.material, 0, 1.03, 0); hide(g, (p) => near(p.y, 1.01) && p.x === 0); }
+  if (S === 'tank') for (const sx of [-1, 1]) front(box(0.05, 0.14, 0.04), shM, sx * 0.12, 1.6, 0.12);
+  if (S === 'flannel') { front(box(0.13, 0.42, 0.03), teeM, 0, 1.42, 0.2); for (const sx of [-1, 1]) front(box(0.07, 0.1, 0.04), shM, sx * 0.08, 1.6, 0.16).rotation.z = sx * 0.5; }
+  if (S === 'hoodie' || S === 'hoodup') { front(box(0.26, 0.13, 0.05), shM, 0, 1.28, 0.17); for (const sx of [-1, 1]) front(cyl(0.006, 0.006, 0.14, 4), white, sx * 0.04, 1.54, 0.2); }
+  if (S === 'hoodie') front(new THREE.TorusGeometry(0.13, 0.06, 8, 18), shM, 0, 1.64, -0.1).rotation.x = 1.2;
+  if (S === 'hoodup') { const h = part(new THREE.SphereGeometry(0.245, 24, 16, Math.PI * 0.85, Math.PI * 1.3, 0, Math.PI * 0.62), shM, 0, 1.9, -0.02, 'head', g, 0.01); h.material = shM.clone(); h.material.side = THREE.DoubleSide; }
+  if (['track', 'bomber'].includes(S)) front(box(0.012, 0.4, 0.02), metal, 0, 1.42, 0.205);
+  if (['track', 'bomber', 'button', 'denim', 'canvas'].includes(S)) front(new THREE.TorusGeometry(0.15, 0.035, 6, 20).rotateX(Math.PI / 2), S === 'canvas' ? M(0x5a3a22) : S === 'bomber' || S === 'track' ? cloth(sw, 'rib') : shM, 0, 1.63, 0);
+  if (['denim', 'canvas', 'button'].includes(S)) for (const sx of [-1, 1]) front(box(0.08, 0.06, 0.03), shM, sx * 0.11, S === 'canvas' ? 1.3 : 1.52, 0.205);
+  if (['denim', 'button'].includes(S)) for (let k = 0; k < 4; k++) front(ball(0.01), metal, 0, 1.58 - k * 0.09, 0.212);
+  if (S === 'bomber' || S === 'denim') front(new THREE.TorusGeometry(0.205, 0.03, 6, 20).rotateX(Math.PI / 2), cloth(sw, S === 'bomber' ? 'rib' : 'twill'), 0, 1.23, 0).scale.set(1, 0.76, 1);
+  if (S === 'button') flat(numberTex(c.inmate), 0.08, 0.04, -0.11, 1.53, 0.226);
+  if (S === 'jersey') { const n = numberTex(String(c.inmate).slice(-2)); flat(n, 0.2, 0.1, 0, 1.43, 0.21); flat(n, 0.22, 0.11, 0, 1.45, -0.21, Math.PI); for (let k = 0; k < 4; k++) front(new THREE.ConeGeometry(0.03, 0.06, 4), shM, -0.12 + k * 0.08, 0.98, 0.14).rotation.x = Math.PI; }
+  // ---- pants ----
+  const PA = c.pants, pw = W2('pants'), ppat = { carpenter: 'twill', raw: 'twill', cutoffs: 'twill', moto: 'leather' }[PA];
+  const pM = cloth(pw, ppat), thermM = cloth('#2b2b30', 'waffle');
+  g.userData.flare = { carpenter: 1.35, raw: 0.6, cargo: 0.9, sweats: 0, chino: 0.75, trackp: 0.8, prison: 1, cutoffs: 0, moto: 0.5, coverall: 1.1 }[PA] ?? 1;
+  g.userData.flareMat = PA === 'cutoffs' ? thermM : pM;
+  hips.forEach((h, i) => {
+    const sx = i ? 1 : -1;
+    each(h, (p, ch) => ch.geometry.type === 'CapsuleGeometry', (ch) => { ch.material = PA === 'cutoffs' && ch.position.y < -0.4 ? thermM : pM; });
+    each(h, (p) => near(p.y, -0.3) && Math.abs(p.x) > 0.1, (ch) => { if (!['cargo', 'carpenter', 'coverall'].includes(PA)) ch.visible = false; else ch.material = pM; });
+    if (PA === 'raw') part(new THREE.TorusGeometry(0.125, 0.03, 6, 18).rotateX(Math.PI / 2), cloth('#8aa0b8', 'twill'), 0, -0.66, 0.01, 'body', h, 0.006);
+    if (PA === 'sweats') part(cyl(0.1, 0.1, 0.06, 14), pM, 0, -0.68, 0.01, 'body', h, 0.006);
+    if (PA === 'cutoffs') part(new THREE.TorusGeometry(0.14, 0.025, 6, 18).rotateX(Math.PI / 2), cloth('#b8c4d0', 'twill'), 0, -0.42, 0, 'body', h, 0.004);
+    if (PA === 'trackp') for (const y of [-0.25, -0.58]) part(box(0.02, 0.3, 0.02), white, sx * 0.13, y, 0, 'body', h, 0.002);
+    if (PA === 'chino') part(box(0.008, 0.5, 0.01), cloth(pw), 0, -0.42, 0.13, 'body', h, 0.001);
+    if (PA === 'moto') part(box(0.12, 0.12, 0.04), cloth(pw, 'leather'), 0, -0.48, 0.12, 'body', h, 0.004);
+    if (PA === 'carpenter' && i) part(box(0.02, 0.1, 0.05), pM, 0.13, -0.15, -0.04, 'body', h, 0.003);
+    if (PA === 'cargo') part(box(0.11, 0.03, 0.21), pM, sx * 0.135, -0.22, 0.02, 'body', h, 0.003);
+    if (PA === 'prison' && i) flat(numberTex(c.inmate), 0.1, 0.05, 0.02, -0.2, 0.14, 0, h);
+  });
+  if (PA === 'coverall') { part(new THREE.TorusGeometry(0.19, 0.04, 8, 22).rotateX(Math.PI / 2), pM, 0, 1.03, 0, 'body', g, 0.006); part(ball(0.06), pM, 0, 1.0, 0.18, 'body', g, 0.006); for (const sx of [-1, 1]) part(cap(0.04, 0.2, 8), pM, sx * 0.05, 0.86, 0.19, 'body', g, 0.005).rotation.z = sx * 0.2; }
+  // ---- shoes ----
+  const SH = c.shoes, swh = W2('shoes');
+  hips.forEach((h) => hide(h, (p) => p.y < -0.68));
+  const upM = cloth(swh, SH === 'slipon' ? 'check' : ['work', 'combat', 'steel', 'tactical', 'court'].includes(SH) ? 'leather' : null);
+  const solM = M(['work', 'combat', 'steel', 'tactical'].includes(SH) ? 0x241e1a : SH === 'runner' ? 0x9a6a3a : 0xe8e2d4);
+  const tall = { hitop: 0.3, skate: 0.22, court: 0.16, work: 0.3, combat: 0.4, slipon: 0.14, runner: 0.16, steel: 0.3, tactical: 0.26, bball: 0.32 }[SH] ?? 0.2;
+  const wide = SH === 'skate' ? 0.3 : SH === 'bball' ? 0.28 : 0.25;
+  hips.forEach((h) => {
+    part(box(wide, 0.08, 0.44), solM, 0, -0.955, 0.07, 'body', h, 0.012);
+    part(box(wide - 0.02, tall, 0.4), upM, 0, -0.92 + tall / 2, 0.07, 'body', h, 0.016);
+    part(box(wide - 0.03, 0.1, 0.12), SH === 'steel' ? metal : ['hitop', 'bball', 'court', 'skate'].includes(SH) ? white : upM, 0, -0.87, 0.23, 'body', h, 0.006); // toe cap
+    if (['hitop', 'work', 'combat', 'tactical', 'bball', 'skate', 'runner'].includes(SH)) for (let k = 0; k < (SH === 'combat' ? 6 : 3); k++) part(box(0.1, 0.012, 0.02), SH === 'combat' ? metal : white, 0, -0.83 + k * 0.05, 0.27 - k * 0.02, 'body', h, 0.001);
+    if (SH === 'bball') part(box(wide, 0.05, 0.42), M(0x1c1a20), 0, -0.66, 0.06, 'body', h, 0.004);
+    if (SH === 'runner') part(box(0.012, 0.06, 0.26), white, (h === hips[0] ? -1 : 1) * (wide / 2 - 0.005), -0.86, 0.06, 'body', h, 0.001).rotation.x = 0.4;
+    if (SH === 'skate') part(cyl(0.11, 0.11, 0.06, 12), upM, 0, -0.76, 0.02, 'body', h, 0.006);
+  });
+  // ---- carry-ons ----
+  const P = new Set(c.props || []);
+  if (P.has('walkman')) { part(box(0.11, 0.14, 0.04), M(0x3a4a5a), -0.17, 1.0, 0.16, 'body', g, 0.006); part(box(0.06, 0.04, 0.01), basic(0x8a2a2a), -0.17, 1.02, 0.185, 'body', g, 0.001); tube([[-0.15, 1.07, 0.17], [-0.12, 1.3, 0.2], [-0.08, 1.5, 0.19], [-0.05, 1.62, 0.13]], 0.006, dark); }
+  if (P.has('keys')) { part(new THREE.TorusGeometry(0.045, 0.008, 4, 14), metal, 0.18, 0.93, 0.12, 'body', g, 0.002); for (let k = 0; k < 4; k++) part(box(0.012, 0.07, 0.004), M(0xc0a050), 0.15 + k * 0.02, 0.87, 0.13, 'body', g, 0.001).rotation.z = (k - 1.5) * 0.3; }
+  if (P.has('map')) { const m = part(cyl(0.035, 0.035, 0.32, 10), M(0x6a8ab0), 0.1, 1.02, -0.15, 'body', g, 0.004); m.rotation.x = -0.3; m.rotation.z = 0.2; }
+  if (P.has('cigs')) part(box(0.03, 0.08, 0.06), white, 0.085, -0.13, 0, 'body', arms[1], 0.003);
+  if (P.has('spray')) part(cyl(0.03, 0.03, 0.14, 10), M(0xa8322e), 0.12, 1.06, 0.15, 'body', g, 0.004);
+  if (P.has('tape')) { part(new THREE.TorusGeometry(0.045, 0.022, 6, 14), M(0x8a8e94), -0.22, 0.9, 0.02, 'body', g, 0.004).rotation.y = Math.PI / 2; part(new THREE.TorusGeometry(0.025, 0.006, 4, 10), metal, -0.21, 0.97, 0.02, 'body', g, 0.001); }
+  if (P.has('fingerless')) arms.forEach((a) => { each(a, (p) => near(p.y, -0.6), (ch) => { ch.material = cloth('#3a2618', 'leather'); }); for (let k = 0; k < 4; k++) part(cap(0.017, 0.03, 6), skinM, -0.06 + k * 0.04, -0.74, 0.05, 'body', a, 0.002); });
+  if (P.has('watch')) { part(cyl(0.062, 0.062, 0.03, 14), dark, 0, -0.5, 0, 'body', arms[0], 0.003); part(cyl(0.03, 0.03, 0.012, 12).rotateZ(Math.PI / 2), M(0xc8d0d8), -0.065, -0.5, 0, 'body', arms[0], 0.002); }
+  if (P.has('chain')) tube([[0.16, 1.0, 0.12], [0.24, 0.88, 0.02], [0.2, 0.92, -0.1], [0.12, 0.96, -0.15]], 0.008, metal);
+  if (P.has('scanner')) { part(box(0.06, 0.12, 0.04), M(0x1c1a20), -0.15, 1.5, 0.19, 'body', g, 0.004); part(cyl(0.006, 0.006, 0.12, 4), dark, -0.13, 1.62, 0.19, 'body', g, 0.001); part(box(0.03, 0.02, 0.005), basic(0x3aff7a), -0.15, 1.53, 0.212, 'body', g, 0.001); }
+  // ---- face ----
+  if (human) {
+    if (c.beard === 'stubble') { const s = new THREE.Mesh(new THREE.SphereGeometry(0.182, 20, 10, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.5, Math.PI * 0.42), new THREE.MeshBasicMaterial({ color: hexN(hairHex), transparent: true, opacity: 0.35, depthWrite: false })); s.position.set(0, 1.86, 0.01); s.userData.part = 'head'; g.add(s); }
+    if (c.beard === 'beard') { const b = part(new THREE.SphereGeometry(0.18, 20, 10, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.5, Math.PI * 0.45), cloth(hairHex), 0, 1.86, 0.015, 'head', g, 0.008); b.material.side = THREE.DoubleSide; }
+    if (c.beard === 'goatee') { part(box(0.1, 0.02, 0.03), cloth(hairHex), 0, 1.81, 0.165, 'head', g, 0.003); part(box(0.05, 0.07, 0.04), cloth(hairHex), 0, 1.73, 0.1, 'head', g, 0.004); }
+    const MK = new Set(c.marks || []);
+    if (MK.has('brow')) part(box(0.012, 0.04, 0.01), skinM, 0.07, 1.915, 0.194, 'head', g, 0.0005).rotation.z = 0.3;
+    if (MK.has('nose')) { part(box(0.075, 0.022, 0.02), M(0xe0d6c0), 0, 1.86, 0.205, 'head', g, 0.002); }
+    if (MK.has('tatneck')) for (const sx of [-1, 1]) flat(tallyTex(), 0.08, 0.05, sx * 0.08, 1.76, 0.02, sx * Math.PI / 2, g, 0x5a5a6a);
+  }
+  if ((c.marks || []).includes('tatarm')) flat(barcodeTex(), 0.09, 0.05, 0, -0.42, 0.058, 0, arms[1], 0x6a6a7a);
+  each(g, (p) => near(p.y, 1.69) && near(p.z, 0.15), (ch) => { ch.material = basic(hexN(LEDS[c.led ?? 0][0])); }); // collar status LED
+}
 function customFighter() {
   fixCustom();
   const c = { ...custom }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
   const jump = ['jumptied', 'jumpsleeve', 'jumphalf'].includes(c.torso);
-  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : P, pants: jump ? P : S, shoe: S, stripe: A, hair: c.kind === 'Human' ? S : A, visor: A, glove: S, iris: pal[2], rim: 0xffffff, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
+  const wash = (k) => hexN(WASHES[c[k] ?? 0][0]);
+  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
   return {
     name: c.name || 'NO-NAME', kind: c.kind, inmate: c.inmate, crime: cr.name, crimeId: c.crime, sentence: 'LIVE FOR THE RATINGS', custom: true,
-    tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, look, extras: (k) => buildMods(k, c),
+    tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, look, extras: (k) => { buildWardrobe(k, c); buildMods(k, c); },
   };
 }
 FIGHTERS.custom = customFighter();
@@ -2659,6 +2860,8 @@ function randomizeBuild() { // one click: a whole new convict
   custom.kind = pick(KINDS); custom.name = randomCallsign(); custom.crime = pick(Object.keys(CRIMES));
   for (const [slot, m] of Object.entries(MODS)) custom[slot] = pick(m.opts.filter((o) => o[2].includes(custom.kind)))[0];
   custom.pal = (Math.random() * PALETTES.length) | 0; custom.skin = (Math.random() * 4) | 0;
+  for (const k of ['head', 'torso', 'arms', 'legs']) if (Math.random() < 0.7 && modOk(k, 'none', custom.kind)) custom[k] = 'none'; // mostly street clothes, sometimes a mod
+  randomFit();
 }
 let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
@@ -3442,7 +3645,16 @@ function channelSwitch(swap) {
 }
 
 // ---------- Convict Creator screen: CONVICT INTAKE // BUILD YOUR CONTENDER ----------
-const CR_TABS = [['build', 'BUILD', ['build']], ['head', 'HEAD', ['head']], ['torso', 'TORSO', ['torso']], ['limbs', 'LIMBS', ['arms', 'legs']], ['scar', 'SCARS', ['scar']], ['color', 'COLORS', ['skin', 'pal', 'grime']], ['flair', 'FLAIR', ['flair', 'pose']]];
+const CR_TABS = [['build', 'BUILD', ['build', 'skin', 'grime', 'pose']], ['hair', 'HAIR', ['hair', 'hairCol']], ['hats', 'HATS', ['hat', 'hatCol', 'eyes', 'neck']], ['shirts', 'SHIRTS', ['shirt', 'shirtCol']],
+  ['pants', 'PANTS', ['pants', 'pantsCol']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['props']], ['face', 'FACE', ['beard', 'marks', 'led', 'scar']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
+const CR_ICON = { // tiny tab pictograms (24x24)
+  build: '<path d="M12 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M7 11h10l-2 6h-2v4h-2v-4H9z"/>', hair: '<path d="M4 13C4 6 8 3 12 3s8 3 8 10c-2-3-4-4-8-4s-6 1-8 4z"/>',
+  hats: '<path d="M5 14c0-6 3-9 7-9s7 3 7 9zM3 15h18v3H3z"/>', shirts: '<path d="M8 3l-5 4 3 4 2-1v11h8V10l2 1 3-4-5-4c-1 2-2 3-4 3S9 5 8 3z"/>',
+  pants: '<path d="M6 3h12l1 18h-5l-2-11-2 11H5z"/>', shoes: '<path d="M3 14l2-8h5l2 4 8 3 1 4H3z"/>', props: '<path d="M7 5h10v14H7zM9 8h6v4H9zM11 14h2v2h-2z"/>',
+  face: '<path d="M12 3c5 0 8 4 8 9s-3 9-8 9-8-4-8-9 3-9 8-9zM8 10h3v2H8zM13 10h3v2h-3zM9 15h6v2H9z"/>', mods: '<path d="M10 2h4l1 3 3-1 2 3-2 2 2 3-2 3-3-1-1 3h-4l-1-3-3 1-2-3 2-3-2-2 2-3 3 1zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
+};
+const COL_SLOT = { hairCol: HAIRCOLS, hatCol: WASHES, shirtCol: WASHES, pantsCol: WASHES, shoesCol: WASHES, led: LEDS };
+const HUMAN_ONLY = ['hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard'];
 const cr = { tab: 'build', open: false, rdr: null, t: 0, rot: 0.5, rotT: 0.5, drag: null, mug: false, model: null, idle: 0 };
 const crPresetOn = () => fighterId !== 'custom';
 function saveCustom() { try { localStorage.setItem('deadair.custom', JSON.stringify(custom)); } catch (e) { /* storage unavailable */ } }
@@ -3516,6 +3728,11 @@ function crRender() {
   $('crPerk').innerHTML = `<span><em>CRIME PERK</em>${cx.perk}: ${cx.text}</span><span><em class="ps">${kind.toUpperCase()}</em>${pn}: ${pt}</span>`;
   // mods: tabbed catalog
   const slotHtml = (slot) => {
+    if (kind === 'Robot' && HUMAN_ONLY.includes(slot)) return slot === 'hair' || slot === 'hat' || slot === 'beard' ? `<div class="cr-slot"><h4>${WARD[slot].label}<small>${WARD[slot].jp}</small></h4><p class="cr-note">Chassis heads can't wear this. Pick a head in MODS.</p></div>` : '';
+    if (COL_SLOT[slot]) return `<div class="cr-slot"><h4>${slot === 'led' ? 'COLLAR LED STATUS' : slot === 'hairCol' ? 'HAIR COLOR / DYE' : 'COLOR / WASH'}<small>色</small></h4><div class="cr-chips">` +
+      COL_SLOT[slot].map(([hex, n], i) => chip(slot, i, `<i class="dot" style="background:${hex}"></i>${n}`, (custom[slot] ?? 0) === i)).join('') + `</div></div>`;
+    if (WARD[slot]) { const w = WARD[slot], on = (id) => (w.multi ? (custom[slot] || []).includes(id) : custom[slot] === id);
+      return `<div class="cr-slot"><h4>${w.label}<small>${w.jp}</small></h4><div class="cr-chips">` + w.opts.map((o) => chip(slot, o[0], (w.multi ? (on(o[0]) ? '☑ ' : '☐ ') : '') + o[1], on(o[0]))).join('') + `</div></div>`; }
     if (slot === 'skin') return `<div class="cr-slot"><h4>${kind === 'Robot' ? 'CHASSIS FINISH' : kind === 'Humanoid' ? 'BIO-MOD TINT' : 'SKIN TONE'}<small>肌</small></h4><div class="cr-chips">` +
       SKINS[kind].map(([hex, n], i) => chip('skin', i, `<i class="dot" style="background:${hex}"></i>${n}`, custom.skin === i)).join('') + `</div></div>`;
     if (slot === 'pal') return `<div class="cr-slot"><h4>GRIMY BASE + ACCENT PALETTE<small>配色</small></h4><div class="cr-pals">` +
@@ -3524,17 +3741,22 @@ function crRender() {
     return `<div class="cr-slot"><h4>${m.label}<small>${m.jp}</small></h4><div class="cr-chips">` + m.opts.filter((o) => o[2].includes(kind)).map((o) => chip(slot, o[0], o[1], custom[slot] === o[0])).join('') + `</div></div>`;
   };
   const tab = CR_TABS.find((t) => t[0] === cr.tab) || CR_TABS[0];
-  $('crMods').innerHTML = `<nav class="cr-tabs">${CR_TABS.map(([id, n]) => `<button class="cr-tab ${id === tab[0] ? 'on' : ''}" data-tab="${id}">${n}</button>`).join('')}</nav>` + tab[2].map(slotHtml).join('');
+  $('crMods').innerHTML = `<nav class="cr-tabs">${CR_TABS.map(([id, n]) => `<button class="cr-tab ${id === tab[0] ? 'on' : ''}" data-tab="${id}" title="${n}"><svg viewBox="0 0 24 24" aria-hidden="true">${CR_ICON[id]}</svg>${n}</button>`).join('')}</nav>` +
+    `<button class="cr-fit" id="crFit" type="button">⟳ RANDOMIZE FIT</button>` + tab[2].map(slotHtml).join('');
+  $('crFit').onclick = () => { randomFit(); uiSound('scratch'); toCustom(false); crChanged(); };
   $('crMods').querySelectorAll('.cr-tab').forEach((b) => b.onclick = () => { cr.tab = b.dataset.tab; uiSound('click'); crRender(); });
   $('crMods').querySelectorAll('[data-slot]').forEach((b) => b.onclick = () => {
-    const slot = b.dataset.slot; custom[slot] = slot === 'pal' || slot === 'skin' ? +b.dataset.id : b.dataset.id;
+    const slot = b.dataset.slot;
+    if (WARD[slot]?.multi) { const a = new Set(custom[slot] || []); a.has(b.dataset.id) ? a.delete(b.dataset.id) : a.add(b.dataset.id); custom[slot] = [...a]; }
+    else custom[slot] = slot === 'pal' || slot === 'skin' || COL_SLOT[slot] ? +b.dataset.id : b.dataset.id;
     uiSound('click'); toCustom(false); crChanged(); b.classList.add('slam');
   });
-  $('crRecord').innerHTML = f.custom ? `<em>INTAKE RECORD</em>` + ['build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime'].map((k) => `<span><b>${k.toUpperCase()}</b>${modName(k, custom[k])}</span>`).join('') : `<em>INTAKE RECORD</em><span>${f.tag}</span>`;
+  const wn = (slot) => (WARD[slot].opts.find((o) => o[0] === custom[slot]) || [, '—'])[1];
+  $('crRecord').innerHTML = f.custom ? `<em>INTAKE RECORD</em>` + [['BUILD', modName('build', custom.build)], ['HAIR', kind === 'Robot' ? '—' : wn('hair')], ['TOP', wn('shirt')], ['PANTS', wn('pants')], ['SHOES', wn('shoes')], ['CARRY', (custom.props || []).length ? custom.props.map((id) => WARD.props.opts.find((o) => o[0] === id)[1]).join(', ') : 'NOTHING'], ['COLLAR', modName('scar', custom.scar)]].map(([k, v]) => `<span><b>${k}</b>${v}</span>`).join('') : `<em>INTAKE RECORD</em><span>${f.tag}</span>`;
   // mugshot / broadcast card
   $('crStage').classList.toggle('mug', cr.mug);
   $('crMugBtn').textContent = cr.mug ? 'TURNTABLE VIEW' : 'MUGSHOT CARD';
-  const mods = f.custom ? ['build', 'head', 'torso', 'arms', 'legs', 'scar'].map((k) => modName(k, custom[k])) : [f.tag];
+  const mods = f.custom ? [wn('shirt'), wn('pants'), wn('shoes'), ...['head', 'torso'].filter((k) => custom[k] !== 'none').map((k) => modName(k, custom[k]))] : [f.tag];
   $('crMug').innerHTML = `<div class="mg-top"><span class="mg-live">● LIVE</span> DEAD AIR <span>//</span> CONVICT PROFILE <small>デッド・エアー</small></div>
     <div class="mg-card" style="--p:${f.css[0]};--s:${f.css[1]};--a:${f.css[2]}"><b>${f.name}</b><span class="mg-id">INMATE #${f.inmate} · ${f.kind.toUpperCase()}</span>
     <span class="mg-crime"><em>CRIME</em>${f.crime}</span><span class="mg-mods">${mods.join(' · ')}</span><span class="mg-sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span></div>`;
@@ -4078,4 +4300,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };

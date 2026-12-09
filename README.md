@@ -130,3 +130,11 @@ The Warden replaces MC DECIBEL as the voice of the show (the old MC clips are no
 - Characters: oversized gloves, striped arm warmers, printed back graphic (glyph + inmate number).
 - Fighters (pass 2): lanky proportions (taller and slimmer, smaller head), flared pant cuffs, applied to every convict incl. custom builds.
 - Weapons: pixel stickers (bolt icon, number) and hazard tape on both sides of every gun, first and third person.
+
+## Wardrobe (Convict Creator)
+Tabs: BUILD | HAIR | HATS | SHIRTS | PANTS | SHOES | PROPS | FACE | MODS, with icon tabs and RANDOMIZE FIT.
+- HAIR: 12 styles + 9 natural/faded dye colors. HATS: 7 headwear, 4 eyewear, 4 neck/ear options + wash.
+- SHIRTS: 14 tops, PANTS: 10, SHOES: 10, each with 9 washes (washed black, faded denim, olive drab, prison orange, ash grey, burgundy, navy, khaki, bone white). Patterns (twill, plaid, waffle, rib, mesh, checks, leather) are grey pixel textures tinted by the wash.
+- PROPS: 10 carry-ons, pick any. FACE: facial hair, markings (pick any), collar LED color, restraint collar/escape scars.
+- MODS: the older cyber/uniform mods now layer over the clothes and default to NONE. Robots skip hair/hats/eyewear/beards.
+- All generic and brand-free. Code: WARD/WASHES/HAIRCOLS/LEDS, buildWardrobe() (runs before buildMods), randomFit().

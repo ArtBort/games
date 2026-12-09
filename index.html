@@ -422,6 +422,10 @@
   @keyframes wfIn { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
   @keyframes wfDot { 50% { opacity: .2; } }
   body.touch #wfeed:not(.menu) { top: 64px; } @media (max-height: 500px) { #wfeed canvas { width: 130px; height: 44px; } #wfeed.menu { top: 6px; right: 10px; } #wfeed.menu:not(.live) { display: none; } }
+  .cr-tab { display: inline-flex; align-items: center; gap: 4px; } .cr-tab svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+  .cr-fit { font: inherit; font-family: var(--lab); font-style: italic; font-weight: 700; font-size: 13px; width: 100%; margin: 0 0 6px; padding: 3px 8px; border: 2px solid #14101e; background: var(--acc); color: #14101e; cursor: pointer; clip-path: polygon(2% 0, 100% 0, 98% 100%, 0 100%); }
+  .cr-note { margin: 2px 0 6px; font-size: 12px; opacity: .7; }
+  @media (max-height: 520px), (max-width: 820px) { .cr-tab svg { display: none; } .cr-fit { font-size: 11px; padding: 1px 6px; margin-bottom: 3px; } }
 </style>
 </head>
 <body>
