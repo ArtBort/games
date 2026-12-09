@@ -100,3 +100,7 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - 12 body builds (4 per species) change proportions and add silhouette parts; 22 head/face/optic mods; 13 torsos; 7 arm and 7 leg augments; 6 collar/scar options; 8 grimy base + accent palettes; 3 grime levels (Fresh Intake, Block Survivor, Escaped & Scraped); 12 stencils/tattoos/stickers; 4 idle poses (Neck-Crack, Camera Glare, Weapon Rest, Static Twitch).
 - RANDOMIZE FULL BUILD rolls a whole convict. The dossier shows an intake record; the mugshot card lists the build.
 - Data lives in `MODS`, `BUILDS`, `PALETTES` and `buildMods()`; poses in `crPose()`.
+
+### Type system
+- Russo One (display: logo, titles, names, big buttons), Chakra Petch italic (labels, body, buttons), Share Tech Mono (IDs, stats, timers, serials), Noto Sans JP 900 (katakana/kanji sub-labels). Loaded from Google Fonts in index.html; CSS variables `--disp`, `--lab`, `--mono`, `--jp`.
+- Screen titles sit in slanted charcoal slash-banners with an accent edge; hard drop shadows, no glows. Arena stencils and the jumbotron use Russo One too (slanted).

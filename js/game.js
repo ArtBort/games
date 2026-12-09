@@ -73,7 +73,7 @@ const PAL = ['#ff2e93', '#20e3b2', '#ffe600', '#7a5cff', '#ff7a1a', '#28b4ff', '
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const redrawables = [];
 // Repaint canvas text once the Bangers font has loaded (canvas text uses a fallback until then).
-Promise.all([document.fonts?.load('900 40px "Bangers"'), document.fonts?.load('900 40px "Noto Sans JP"', 'ラーメン'), document.fonts?.load('40px "Dela Gothic One"', 'ラーメン区画')]).then(() => redrawables.forEach((f) => f())).catch(() => {});
+Promise.all([document.fonts?.load('40px "Russo One"'), document.fonts?.load('italic 700 40px "Chakra Petch"'), document.fonts?.load('40px "Share Tech Mono"'), document.fonts?.load('900 40px "Noto Sans JP"', 'ラーメン')]).then(() => redrawables.forEach((f) => f())).catch(() => {});
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -123,8 +123,8 @@ const contTexes = ['#ff7a1a', '#6b4fb0', '#3b2d6e'].map((base) => canvasTex(512,
   g.fillStyle = base; g.fillRect(0, 0, w, h);
   const dark = new THREE.Color(base).offsetHSL(0, 0, -0.12).getStyle();
   for (let x = 0; x < w; x += 32) { g.fillStyle = dark; g.fillRect(x, 0, 10, h); } // corrugation as flat bands
-  g.font = '900 44px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffffff';
-  g.fillText('SECTOR 4', 26, 64); g.font = '900 30px "Dela Gothic One", "Noto Sans JP", sans-serif'; g.fillText('第四区画  貨物', 26, 104);
+  g.font = '900 44px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffffff';
+  g.fillText('SECTOR 4', 26, 64); g.font = '900 30px "Russo One", "Noto Sans JP", sans-serif'; g.fillText('第四区画  貨物', 26, 104);
   bakedBands(g, w, h);
 }));
 
@@ -321,7 +321,7 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
   function sign(g, x, y, text, color) {
     put(g, rb(2.4, 0.62, 0.16, 0.06), ink, x, y, 0.08, 0.02);
     put(g, new THREE.PlaneGeometry(2.2, 0.5), new THREE.MeshBasicMaterial({ transparent: true, map: canvasTex(512, 116, (c, w, h) => {
-      c.font = '900 72px "Bangers", "Dela Gothic One", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 72px "Russo One", "Russo One", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.shadowColor = color; c.shadowBlur = 18; c.fillStyle = color; c.fillText(text, w / 2, h / 2 + 4, w - 24); c.shadowBlur = 0; c.fillStyle = '#fff'; c.globalAlpha = 0.5; c.fillText(text, w / 2, h / 2 + 4, w - 24);
     }) }), x, y, 0.17);
   }
@@ -453,19 +453,19 @@ function drawJumbotron() {
   g.fillStyle = '#0c0a14'; g.fillRect(0, 0, w, h);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (match.state === 'menu') {
-    g.font = '900 104px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText('DEAD AIR', w / 2, h / 2 - 34);
-    g.font = '900 34px "Dela Gothic One", "Noto Sans JP", sans-serif'; g.fillStyle = '#ffffff'; g.fillText('デッド・エアー', w / 2, h / 2 + 22);
-    g.font = '900 40px "Bangers", Impact, sans-serif'; g.fillStyle = '#ff2e93'; g.fillText('● DEATH ROW LIVE', w / 2, h / 2 + 60);
+    g.font = '900 104px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText('DEAD AIR', w / 2, h / 2 - 34);
+    g.font = '900 34px "Russo One", "Noto Sans JP", sans-serif'; g.fillStyle = '#ffffff'; g.fillText('デッド・エアー', w / 2, h / 2 + 22);
+    g.font = '900 40px "Russo One", Impact, sans-serif'; g.fillStyle = '#ff2e93'; g.fillText('● DEATH ROW LIVE', w / 2, h / 2 + 60);
   } else {
     // whoever is winning the duel takes over the big screen
     if (lead === 'you' || lead === 'bot') { g.fillStyle = lead === 'you' ? '#1fa6a0' : '#ff2e93'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let x = -h; x < w; x += 60) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 26, h); g.lineTo(x + 26 + h, 0); g.lineTo(x + h, 0); g.fill(); } }
-    g.font = '900 30px "Bangers", Impact, sans-serif'; g.fillStyle = match.sd ? '#ffe600' : '#ff2e55'; g.fillText(match.sd ? '☠ DEAD AIR · SUDDEN DEATH' : '● LIVE · DEAD AIR', w / 2, 30);
-    g.font = '900 92px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffffff'; g.strokeStyle = '#14101e'; g.lineWidth = 10;
+    g.font = '900 30px "Russo One", Impact, sans-serif'; g.fillStyle = match.sd ? '#ffe600' : '#ff2e55'; g.fillText(match.sd ? '☠ DEAD AIR · SUDDEN DEATH' : '● LIVE · DEAD AIR', w / 2, 30);
+    g.font = '900 92px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffffff'; g.strokeStyle = '#14101e'; g.lineWidth = 10;
     const name = lead === 'you' ? F().name : lead === 'bot' ? 'VOLT' : 'DEAD EVEN';
     g.strokeText(name, w / 2, 108, w - 30); g.fillText(name, w / 2, 108, w - 30);
-    g.font = '900 34px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600';
+    g.font = '900 34px "Russo One", Impact, sans-serif'; g.fillStyle = '#ffe600';
     g.fillText(lead === 'even' ? `ROUND ${match.round}` : `LEADS THE DUEL · ROUND ${match.round}`, w / 2, 168, w - 30);
-    g.font = '900 46px "Bangers", Impact, sans-serif'; g.fillStyle = '#fff'; g.fillText(`${match.you} – ${match.bot}   ·   ${fmtClock(match.clock ?? 0)}`, w / 2, 222);
+    g.font = '900 46px "Russo One", Impact, sans-serif'; g.fillStyle = '#fff'; g.fillText(`${match.you} – ${match.bot}   ·   ${fmtClock(match.clock ?? 0)}`, w / 2, 222);
   }
   s.tex.needsUpdate = true;
 }
@@ -548,8 +548,8 @@ function dumpster() {
       g.fillStyle = bg; g.fillRect(0, 0, w, h);
       g.fillStyle = 'rgba(0,0,0,0.25)'; for (let x = -h; x < w; x += 40) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 18, h); g.lineTo(x + 18 + h, 0); g.lineTo(x + h, 0); g.fill(); } // hazard-stripe texture
       g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '900 96px "Bangers", Impact, sans-serif'; g.fillText(big, w / 2, 90, w - 30);
-      g.font = '900 40px "Dela Gothic One", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif'; g.fillText(small, w / 2, 172, w - 30);
+      g.font = '900 96px "Russo One", Impact, sans-serif'; g.fillText(big, w / 2, 90, w - 30);
+      g.font = '900 40px "Russo One", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif'; g.fillText(small, w / 2, 172, w - 30);
     });
     const b = new THREE.Mesh(new THREE.PlaneGeometry(11, 4.7), new THREE.MeshBasicMaterial({ map: t }));
     b.position.set(Math.sin(ang) * (HALL - 0.1) + Math.cos(ang) * off, 14.2, Math.cos(ang) * (HALL - 0.1) - Math.sin(ang) * off);
@@ -583,7 +583,7 @@ function dumpster() {
       c.fillStyle = '#1a1240'; c.fillRect(0, 0, w, h);
       const cols = ['#ff7a1a', '#9a5cff', '#ffffff', '#ff7a1a'];
       for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) { c.fillStyle = cols[(r + k) % 4]; c.fillRect(10 + k * 28, 14 + r * 46, 20, 32); c.fillStyle = '#ffffff'; c.fillRect(12 + k * 28, 50 + r * 46, 16, 4); }
-      c.fillStyle = '#ff7a1a'; c.font = '900 22px "Dela Gothic One", "Noto Sans JP", sans-serif'; c.fillText('つめた〜い', 8, 170);
+      c.fillStyle = '#ff7a1a'; c.font = '900 22px "Russo One", "Noto Sans JP", sans-serif'; c.fillText('つめた〜い', 8, 170);
     }) }));
     panel.position.set(0, 1.25, 0.43); g.add(panel);
     const slot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.05), ink); slot.position.set(0, 0.35, 0.44); g.add(slot);
@@ -607,8 +607,8 @@ function dumpster() {
   // stencilled floor typography: SECTOR 4, CAUTION, arrows
   const stencil = (text, sub, w, h, color) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, map: canvasTex(512, 256, (c, cw, ch) => {
     c.clearRect(0, 0, cw, ch); c.fillStyle = color; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '900 120px "Bangers", Impact, sans-serif'; c.fillText(text, cw / 2, ch * 0.42, cw - 20);
-    if (sub) { c.font = '900 56px "Dela Gothic One", "Noto Sans JP", sans-serif'; c.fillText(sub, cw / 2, ch * 0.82, cw - 20); }
+    c.font = '900 120px "Russo One", Impact, sans-serif'; c.fillText(text, cw / 2, ch * 0.42, cw - 20);
+    if (sub) { c.font = '900 56px "Russo One", "Noto Sans JP", sans-serif'; c.fillText(sub, cw / 2, ch * 0.82, cw - 20); }
   }) });
   for (const sgn of [1, -1]) {
     const sec = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), stencil('SECTOR 4', '第四区画', 6, 3, 'rgba(255,122,26,0.75)'));
@@ -1012,7 +1012,7 @@ const mc = makeRival({ convict: false, jacket: 0xffe600, stripe: 0x14101e, hair:
   front.position.set(bx - 1.4, bh + 0.45, 0); outline(front, 0.03); scene.add(front);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(512, 128, (g, w, h) => {
     g.fillStyle = '#14101e'; g.fillRect(0, 0, w, h);
-    g.font = '900 84px "Bangers", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 84px "Russo One", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineWidth = 10; g.strokeStyle = '#ff2e93'; g.strokeText('MC DECIBEL', w / 2, h / 2 + 4); g.fillStyle = '#ffe600'; g.fillText('MC DECIBEL', w / 2, h / 2 + 4);
   }) }));
   sign.position.set(bx - 1.52, bh + 0.45, 0); sign.rotation.y = -Math.PI / 2; scene.add(sign);
@@ -1769,7 +1769,7 @@ const zone = { r: ARENA, walls: [] };
     for (let x = -h; x < w + h; x += 48) { g.fillStyle = (x / 48) % 2 ? 'rgba(255,46,147,0.75)' : 'rgba(255,224,58,0.75)'; g.beginPath(); g.moveTo(x, h); g.lineTo(x + 24, h); g.lineTo(x + 24 + h, 0); g.lineTo(x + h, 0); g.fill(); }
     g.fillStyle = '#14101e'; g.fillRect(0, h * 0.34, w, h * 0.34);
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '900 64px "Bangers", Impact, sans-serif'; g.fillText('DEAD AIR · デッド・エアー', w / 2, h / 2, w - 20);
+    g.font = '900 64px "Russo One", Impact, sans-serif'; g.fillText('DEAD AIR · デッド・エアー', w / 2, h / 2, w - 20);
   });
   tex.repeat.set(4, 1);
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
@@ -1817,8 +1817,8 @@ function fmtClock(t) { if (!isFinite(t)) return 'PRACTICE'; const s = Math.ceil(
   };
   const stencilTxt = (big, small, color) => (g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `900 ${h * 0.5}px "Bangers", Impact, sans-serif`; g.fillText(big, w / 2, h * 0.38, w - 10);
-    g.font = `900 ${h * 0.24}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(small, w / 2, h * 0.8, w - 10);
+    g.font = `900 ${h * 0.5}px "Russo One", Impact, sans-serif`; g.fillText(big, w / 2, h * 0.38, w - 10);
+    g.font = `900 ${h * 0.24}px "Russo One", "Noto Sans JP", sans-serif`; g.fillText(small, w / 2, h * 0.8, w - 10);
   };
   for (const sgn of [1, -1]) {
     plane(6, 2, stencilTxt('CONVICT ZONE', '受刑者区域', 'rgba(255,224,58,0.8)'), 4.6 * sgn, 0.014, sgn * -19.5, sgn > 0 ? Math.PI : 0, -Math.PI / 2);
@@ -1835,15 +1835,15 @@ function fmtClock(t) { if (!isFinite(t)) return 'PRACTICE'; const s = Math.ceil(
     plane(5.2, 1.1, (g, w, h) => { // LIVE BROADCAST / DEAD AIR logo banners
       g.fillStyle = '#14101e'; g.fillRect(0, 0, w, h); g.fillStyle = live ? '#ff2e55' : '#ffe03a'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8);
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = live ? '#ff2e55' : '#ffffff';
-      g.font = `900 ${h * 0.5}px "Bangers", Impact, sans-serif`; g.fillText(live ? '● LIVE BROADCAST' : 'DEAD AIR', w / 2, h * 0.42, w - 20);
-      g.fillStyle = '#ffe03a'; g.font = `900 ${h * 0.2}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(live ? '生放送 · 死刑囚チャンネル' : 'デッド・エアー · 恩赦をかけて', w / 2, h * 0.8, w - 20);
+      g.font = `900 ${h * 0.5}px "Russo One", Impact, sans-serif`; g.fillText(live ? '● LIVE BROADCAST' : 'DEAD AIR', w / 2, h * 0.42, w - 20);
+      g.fillStyle = '#ffe03a'; g.font = `900 ${h * 0.2}px "Russo One", "Noto Sans JP", sans-serif`; g.fillText(live ? '生放送 · 死刑囚チャンネル' : 'デッド・エアー · 恩赦をかけて', w / 2, h * 0.8, w - 20);
     }, ...at(0, 4.0), ang);
     const [name, jp, col] = SPONSORS[side];
     plane(2.6, 1.1, (g, w, h) => { // katakana sponsor sticker
       g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 18); g.fill(); g.strokeStyle = '#14101e'; g.lineWidth = 8; g.stroke();
       g.fillStyle = '#14101e'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `900 ${h * 0.34}px "Bangers", Impact, sans-serif`; g.fillText(name, w / 2, h * 0.38, w - 24);
-      g.font = `900 ${h * 0.24}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(jp, w / 2, h * 0.72, w - 24);
+      g.font = `900 ${h * 0.34}px "Russo One", Impact, sans-serif`; g.fillText(name, w / 2, h * 0.38, w - 24);
+      g.font = `900 ${h * 0.24}px "Russo One", "Noto Sans JP", sans-serif`; g.fillText(jp, w / 2, h * 0.72, w - 24);
     }, ...at(-4.6, 4.0), ang).rotation.z = 0.06;
     plane(2.4, 0.6, (g, w, h) => { // prisoner tracking barcode
       g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#14101e';
@@ -1855,7 +1855,7 @@ function fmtClock(t) { if (!isFinite(t)) return 'PRACTICE'; const s = Math.ceil(
       g.fillStyle = '#ffe03a'; g.fillRect(0, 0, w, h);
       g.fillStyle = '#14101e'; for (let x = -h; x < w; x += 44) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 20, h); g.lineTo(x + 20 + h, 0); g.lineTo(x + h, 0); g.fill(); }
       g.fillStyle = '#14101e'; g.fillRect(0, h * 0.36, w, h * 0.3); g.fillStyle = '#ffe03a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `900 ${h * 0.22}px "Bangers", Impact, sans-serif`; g.fillText('BLAST WALL · 爆風壁', w / 2, h * 0.52, w - 10);
+      g.font = `900 ${h * 0.22}px "Russo One", Impact, sans-serif`; g.fillText('BLAST WALL · 爆風壁', w / 2, h * 0.52, w - 10);
     }, ...at(off, 0.78), ang);
   }
 }
@@ -2127,7 +2127,7 @@ function decalTex(id) {
   g.fillStyle = '#14101e'; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (id === 'star') { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 30 : 72; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fillStyle = '#FF2E93'; g.fill(); g.lineWidth = 8; g.stroke(); }
   else if (id === 'smile') { g.lineWidth = 12; g.beginPath(); g.arc(0, 10, 46, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); g.fillRect(-36, -38, 18, 34); g.fillRect(18, -38, 18, 34); }
-  else { g.font = `bold ${id === 'pardon' ? 40 : id === 'nosig' ? 44 : 64}px 'Dela Gothic One', 'Noto Sans JP', Impact, sans-serif`; g.fillText(label, 0, 6); }
+  else { g.font = `bold ${id === 'pardon' ? 40 : id === 'nosig' ? 44 : 64}px 'Russo One', 'Noto Sans JP', Impact, sans-serif`; g.fillText(label, 0, 6); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; decalCache[id] = t; return t;
 }
 let crtTexCache = null;
@@ -2144,7 +2144,7 @@ function numberTex(text) {
   const key = 'num' + text; if (decalCache[key]) return decalCache[key];
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(8, 8, 240, 112); g.lineWidth = 8; g.strokeStyle = '#14101e'; g.strokeRect(8, 8, 240, 112);
-  g.fillStyle = '#14101e'; g.font = "bold 54px monospace"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 68);
+  g.fillStyle = '#14101e'; g.font = "54px 'Share Tech Mono', monospace"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 68);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; decalCache[key] = t; return t;
 }
 const BUILDS = { // proportions: shoulder spread, arm scale, torso scale, leg thickness, hunch (head forward/down)
@@ -2168,7 +2168,7 @@ function texOnce(key, w, h, draw) { if (texCache2[key]) return texCache2[key]; c
 function stencilTex(text, col, spray = false) {
   return texOnce('st' + text + col + spray, 256, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `900 ${text.length > 5 ? 52 : 74}px 'Dela Gothic One', 'Noto Sans JP', Impact, sans-serif`;
+    g.font = `900 ${text.length > 5 ? 52 : 74}px 'Russo One', 'Noto Sans JP', Impact, sans-serif`;
     if (spray) { g.shadowColor = col; g.shadowBlur = 8; }
     g.fillText(text, w / 2, h / 2 + 4, w - 16);
     g.globalCompositeOperation = 'destination-out'; g.shadowBlur = 0;
@@ -2182,7 +2182,7 @@ const anticorpTex = () => texOnce('anticorp', 256, 256, (g) => { // an eye (the 
   g.beginPath(); g.ellipse(128, 128, 90, 50, 0, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(128, 128, 22, 0, 7); g.stroke();
   g.beginPath(); g.moveTo(40, 220); g.lineTo(216, 36); g.stroke(); g.lineWidth = 4; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(60 + i * 34, 180); g.lineTo(60 + i * 34, 210 + Math.random() * 30); g.stroke(); }
 });
-const barcodeTex = () => texOnce('barcode', 256, 128, (g) => { g.clearRect(0, 0, 256, 128); g.fillStyle = 'rgba(20,16,30,.85)'; let x = 16; while (x < 240) { const w = 2 + ((Math.random() * 4) | 0); g.fillRect(x, 16, w, 70); x += w + 2 + ((Math.random() * 4) | 0); } g.font = 'bold 20px monospace'; g.fillText('DA-' + custom.inmate, 70, 112); });
+const barcodeTex = () => texOnce('barcode', 256, 128, (g) => { g.clearRect(0, 0, 256, 128); g.fillStyle = 'rgba(20,16,30,.85)'; let x = 16; while (x < 240) { const w = 2 + ((Math.random() * 4) | 0); g.fillRect(x, 16, w, 70); x += w + 2 + ((Math.random() * 4) | 0); } g.font = "20px 'Share Tech Mono', monospace"; g.fillText('DA-' + custom.inmate, 70, 112); });
 const tallyTex = () => texOnce('tally', 128, 64, (g) => { g.clearRect(0, 0, 128, 64); g.strokeStyle = 'rgba(150,40,40,.9)'; g.lineWidth = 4; g.lineCap = 'round'; for (let grp = 0; grp < 2; grp++) { const x0 = 10 + grp * 56; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(x0 + k * 10, 10); g.lineTo(x0 + k * 10 + 2, 54); g.stroke(); } g.beginPath(); g.moveTo(x0 - 4, 46); g.lineTo(x0 + 36, 16); g.stroke(); } });
 const scorchTex = () => texOnce('scorchC', 128, 128, (g) => { g.clearRect(0, 0, 128, 128); const r = g.createRadialGradient(64, 64, 2, 64, 64, 60); r.addColorStop(0, 'rgba(10,8,12,.95)'); r.addColorStop(0.35, 'rgba(30,20,20,.7)'); r.addColorStop(1, 'rgba(30,20,20,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); g.fillStyle = '#ff7a1a'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill(); g.fillStyle = '#0a080c'; g.beginPath(); g.arc(64, 64, 4, 0, 7); g.fill(); });
 const chainTex = () => texOnce('chain', 128, 128, (g) => { g.clearRect(0, 0, 128, 128); g.strokeStyle = '#9a9ea8'; g.lineWidth = 5; for (let y = 8; y < 128; y += 20) for (let x = (y / 20) % 2 ? 0 : 10; x < 128; x += 20) { g.beginPath(); g.ellipse(x, y, 9, 6, 0.6, 0, 7); g.stroke(); } });
@@ -3353,14 +3353,14 @@ const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beaco
   for (const l of stadium.leds) l.scale.x = 0.62; // half the LED ribbon is dead
   // Faded wall stencils, lit by a neon edge strip
   const stencilMat = (en, jp, col) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.6, map: canvasTex(1024, 256, (g, w, h) => {
-    g.clearRect(0, 0, w, h); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = "900 150px 'Dela Gothic One', 'Bangers', Impact, sans-serif"; g.fillText(en, w / 2, 100, w - 40);
-    g.font = "900 54px 'Dela Gothic One', 'Noto Sans JP', sans-serif"; g.fillText(jp, w / 2, 212);
+    g.clearRect(0, 0, w, h); g.transform(1, 0, -0.16, 1, 24, 0); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = "900 150px 'Russo One', Impact, sans-serif"; g.fillText(en, w / 2, 100, w - 40);
+    g.font = "900 54px 'Russo One', 'Noto Sans JP', sans-serif"; g.fillText(jp, w / 2, 212);
     g.globalCompositeOperation = 'destination-out'; // stencil bridges + wear
     for (let x = 30; x < w; x += 96) g.fillRect(x, 0, 6, 180);
     for (let i = 0; i < 160; i++) { g.globalAlpha = Math.random() * 0.8; g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 14, 2 + Math.random() * 6); }
   }) });
-  const stencils = [['NO SIGNAL', '信号なし', '#2bf0ff'], ['SECTOR LOCKDOWN', 'セクター封鎖', '#ffd400'], ['DEAD AIR', 'デッド・エアー', '#ff2e93'], ['CONVICT ZONE', '囚人区域', '#b6ff2e']];
+  const stencils = [['ESCAPE BLOCK // 04', '脱走ブロック', '#2bf0ff'], ['SECTOR LOCKDOWN', 'セクター封鎖', '#ffd400'], ['DEAD AIR', 'デッド・エアー', '#ff2e93'], ['CONVICT ZONE', '囚人区域', '#b6ff2e']];
   stencils.forEach(([en, jp, col], side) => {
     const ang = side * Math.PI / 2, d = HALL - 0.06;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), stencilMat(en, jp, col));
@@ -3370,10 +3370,10 @@ const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beaco
   });
   // Dead monitors bolted to the hall walls: NO SIGNAL, color bars, static. They change slowly.
   const monTex = [
-    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#101a5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = "900 26px 'Bangers', Impact, sans-serif"; g.textAlign = 'center'; g.fillText('NO SIGNAL', w / 2, h / 2 + 4); g.font = "900 13px 'Noto Sans JP', sans-serif"; g.fillText('信号なし', w / 2, h / 2 + 26); }),
+    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#101a5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = "900 26px 'Russo One', Impact, sans-serif"; g.textAlign = 'center'; g.fillText('NO SIGNAL', w / 2, h / 2 + 4); g.font = "900 13px 'Noto Sans JP', sans-serif"; g.fillText('信号なし', w / 2, h / 2 + 26); }),
     canvasTex(160, 120, (g, w, h) => { ['#c8c8c8', '#c8c800', '#00c8c8', '#00c800', '#c800c8', '#c80000', '#0000c8'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 7, 0, w / 7 + 1, h * 0.75); }); g.fillStyle = '#14101e'; g.fillRect(0, h * 0.75, w, h); }),
     canvasTex(160, 120, (g, w, h) => { for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const v = (Math.random() * 160) | 0; g.fillStyle = `rgb(${v},${v},${v + 30})`; g.fillRect(x, y, 2, 2); } }),
-    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#05040c'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff2e55'; g.font = "900 18px monospace"; g.fillText('● OFF AIR', 12, 24); }),
+    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#05040c'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff2e55'; g.font = "18px 'Share Tech Mono', monospace"; g.fillText('● OFF AIR', 12, 24); }),
   ];
   dark.monTex = monTex; const housing = toon(0x2a2440);
   for (let side = 0; side < 4; side++) for (const off of [-22, -7, 7, 22]) {
@@ -3406,7 +3406,7 @@ const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beaco
   // A few small original spray tags (Bort: tags only, no murals)
   const tagTex = (text, col, col2) => canvasTex(256, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h); g.save(); g.translate(w / 2, h / 2); g.rotate(-0.12);
-    g.font = "900 58px 'Bangers', Impact, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.font = "900 58px 'Russo One', Impact, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     g.lineWidth = 12; g.strokeStyle = col2; g.strokeText(text, 0, 0); g.fillStyle = col; g.fillText(text, 0, 0);
     g.fillStyle = col; for (let i = 0; i < 5; i++) { const x = -70 + Math.random() * 140; g.fillRect(x, 14, 3, 14 + Math.random() * 26); } // drips
     g.restore();
@@ -3507,8 +3507,8 @@ const block = { steam: [], vents: [], lamps: [], tubes: [], search: [], t: 0 };
   // Torn warning stencils, scratched tally marks, smeared spray on the perimeter walls
   const torn = (en, jp, bg, fg) => canvasTex(512, 160, (g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    g.fillStyle = fg; g.font = "900 56px 'Dela Gothic One', 'Bangers', Impact, sans-serif"; g.textAlign = 'center'; g.fillText(en, w / 2, 76, w - 30);
-    g.font = "900 26px 'Dela Gothic One', 'Noto Sans JP', sans-serif"; g.fillText(jp, w / 2, 124);
+    g.fillStyle = fg; g.font = "900 56px 'Russo One', Impact, sans-serif"; g.textAlign = 'center'; g.fillText(en, w / 2, 76, w - 30);
+    g.font = "900 26px 'Russo One', 'Noto Sans JP', sans-serif"; g.fillText(jp, w / 2, 124);
     g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(w, 0); // torn-off corner and ragged bottom edge
     for (let x = w; x > w * 0.62; x -= 18) g.lineTo(x, Math.random() * 40 + (w - x) * 0.25); g.lineTo(w, h); g.fill();
     g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 14) g.lineTo(x, h - 6 - Math.random() * 18); g.lineTo(w, h); g.fill();
@@ -3529,7 +3529,7 @@ const block = { steam: [], vents: [], lamps: [], tubes: [], search: [], t: 0 };
     g.fillStyle = '#1e2026'; g.fillRect(w / 2 - 3, 0, 6, h - 40);
     for (let y = 30; y < h - 40; y += 40) for (const x of [16, w - 16]) { g.fillStyle = '#6a6e78'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(150,70,30,0)'); gr.addColorStop(1, 'rgba(150,70,30,.35)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#f2efe6'; g.font = "900 26px 'Dela Gothic One', Impact, sans-serif"; g.textAlign = 'center'; g.fillText('BLOCK D', w / 2, 120);
+    g.fillStyle = '#f2efe6'; g.font = "900 26px 'Russo One', Impact, sans-serif"; g.textAlign = 'center'; g.fillText('BLOCK D', w / 2, 120);
   });
   for (const side of [1, 3]) {
     const p = wallAt(side, 0, 1.9, 0.12);
