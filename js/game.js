@@ -776,6 +776,25 @@ function salvage(mk, b) {
   mk(new THREE.CylinderGeometry(0.032, 0.032, 0.16, 12).rotateX(Math.PI / 2), 0x6b4a3a, 0.075, ty - 0.06, tz * 0.4);                // pressure tank
   mk(new THREE.SphereGeometry(0.02, 8, 6), 0xff2e55, 0.075, ty - 0.03, tz * 0.4 - 0.06, { glow: true });                              // gauge
   for (const sx of [-1, 1]) for (const zz of [0.3, 0.55]) mk(new THREE.SphereGeometry(0.008, 6, 4), 0x8a8e98, sx * 0.05, ty + 0.03, tz * zz); // rivets
+  // street-painted stickers + hazard tape slapped on both sides of the body (pixel textures, no outlines on planes)
+  const host = b.tip.parent || mk(new THREE.SphereGeometry(0.001), 0, 0, 0, 0, { glass: true }).parent;
+  let x0 = 0.05;
+  host.children.forEach((m) => { if (!m.isMesh || !m.geometry) return; m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox; if (bb.max.z - bb.min.z > 0.12) x0 = Math.max(x0, Math.min(0.085, m.position.x + bb.max.x * m.scale.x)); });
+  const stick = (kind, w, h, x, y, z, ry) => { const st = mk(new THREE.PlaneGeometry(w, h), 0xffffff, x, y, z, { glass: true }); st.material = new THREE.MeshBasicMaterial({ map: stickerTex(kind), transparent: true, alphaTest: 0.1, color: 0xcfcfcf, side: THREE.DoubleSide }); st.rotation.y = ry; st.rotation.z = (Math.random() - 0.5) * 0.4; return st; };
+  for (const sx of [-1, 1]) {
+    stick(sx < 0 ? 'icon' : 'num', 0.042, 0.042, sx * (x0 + 0.004), ty + 0.005, tz * 0.22, sx * Math.PI / 2);
+    stick('tape', 0.09, 0.02, sx * (x0 + 0.005), ty - 0.035, tz * 0.5, sx * Math.PI / 2);
+  }
+}
+const stickerC = {};
+function stickerTex(kind) { // small cached pixel stickers for guns: pictogram, number, hazard tape
+  if (stickerC[kind]) return stickerC[kind];
+  return (stickerC[kind] = pixelTex(kind === 'tape' ? 32 : 16, kind === 'tape' ? 8 : 16, (g, w, h) => {
+    if (kind === 'tape') { for (let x = -8; x < w; x += 6) { g.fillStyle = '#d8b02a'; g.fillRect(0, 0, w, h); break; } g.fillStyle = '#14101e'; for (let x = -8; x < w + 8; x += 6) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 3, h); g.lineTo(x + 3 + h, 0); g.lineTo(x + h, 0); g.fill(); } return; }
+    g.fillStyle = '#14101e'; g.fillRect(0, 0, w, h); g.fillStyle = kind === 'icon' ? '#c8662a' : '#e3d6b0'; g.fillRect(1, 1, w - 2, h - 2);
+    if (kind === 'icon') { g.fillStyle = '#14101e'; ['....##..', '...##...', '..##....', '.#####..', '...##...', '..##....', '.##.....', '##......'].forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') g.fillRect(4 + i, 4 + j, 1, 1); })); }
+    else { g.fillStyle = '#a8322e'; g.font = '400 8px "Russo One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('13', w / 2, h / 2 + 1); }
+  }));
 }
 const grimeTexC = [];
 function grimeTex(level = 1) { // painted wear: oil stains, scuffs, ink hatching and rust runs (multiplies the outfit color)
@@ -911,6 +930,13 @@ function makeRival(c = {}) {
     }
   }
   if (c.extras) c.extras({ part, M, MA, box, ball, cap, g, hideSpikes: () => g.children.forEach((ch) => { if (ch.userData.spike) ch.visible = false; }) });
+  // street-style silhouette (inspired by the reference lineup): flared pant cuffs, then lanky proportions with a smaller head
+  for (const hipJ of [g.children[0], g.children[1]]) { const fl = part(new THREE.CylinderGeometry(0.13, 0.19, 0.16, 18), pants, 0, -0.62, 0.02, 'body', hipJ, 0.014); fl.userData.flare = true; }
+  const HP = new THREE.Vector3(0, 1.72, 0);
+  g.children.forEach((ch) => {
+    if (ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part)) { ch.position.sub(HP).multiplyScalar(0.9).add(HP); ch.scale.multiplyScalar(0.9); }
+    ch.position.y *= 1.07; ch.position.x *= 0.94; ch.position.z *= 0.94; ch.scale.y *= 1.07; ch.scale.x *= 0.94; ch.scale.z *= 0.94;
+  });
   // last child: the weapon
   const gun = new THREE.Group(); gun.position.set(0.14, 1.36, 0.42); g.add(gun);
   if (c.weapon) {

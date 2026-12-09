@@ -128,3 +128,5 @@ The Warden replaces MC DECIBEL as the voice of the show (the old MC clips are no
 - Big rooftop pole sign (恩赦 / PARDON) with a steady neon-tube frame in one corner.
 - Street props placed only in free spots by the walls: NEKOCOLA vending machines, newsstand kiosks, nobori shop flags.
 - Characters: oversized gloves, striped arm warmers, printed back graphic (glyph + inmate number).
+- Fighters (pass 2): lanky proportions (taller and slimmer, smaller head), flared pant cuffs, applied to every convict incl. custom builds.
+- Weapons: pixel stickers (bolt icon, number) and hazard tape on both sides of every gun, first and third person.
