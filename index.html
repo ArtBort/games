@@ -620,6 +620,37 @@
   #tNade { right: 104px; bottom: 228px; width: 56px; height: 56px; font-size: 13px; background: #ffa21a; }
   #flashFx.white { background: #fff; }
   @media (max-height: 520px), (max-width: 820px) { #loadout .lo-nades button { font-size: 10px !important; padding: 1px 5px !important; } .lo-nades em { display: none; } }
+  /* ---------- PHONE PASS: compact menus, small touch controls ---------- */
+  /* on-screen controls: smaller, tighter cluster, a bit see-through so the fight stays visible */
+  #touch .tb { opacity: .72; border-width: 2px; font-size: 11px !important; letter-spacing: 0; }
+  #tFire { right: 18px !important; bottom: 64px !important; width: 74px !important; height: 74px !important; font-size: 16px !important; }
+  #tAim { right: 100px !important; bottom: 108px !important; width: 46px !important; height: 46px !important; }
+  #tJump { right: 98px !important; bottom: 50px !important; width: 50px !important; height: 50px !important; }
+  #tCrouch { right: 156px !important; bottom: 22px !important; width: 44px !important; height: 44px !important; }
+  #tSlide { right: 158px !important; bottom: 74px !important; width: 42px !important; height: 36px !important; }
+  #tReload { right: 26px !important; bottom: 148px !important; width: 40px !important; height: 40px !important; }
+  #tNade { right: 76px !important; bottom: 164px !important; width: 42px !important; height: 42px !important; }
+  #tPause, #tBoard, #tCam { width: 34px !important; height: 34px !important; left: 10px !important; font-size: 11px !important; }
+  #tPause { top: 132px !important; } #tBoard { top: 172px !important; } #tCam { top: 212px !important; }
+  body.touch #wfeed { transform: skewX(-8deg) scale(.7); transform-origin: top left; }
+  body.touch #score { font-size: 13px; white-space: nowrap; } body.touch #score .round { font-size: 11px; } body.touch #score div { padding: 1px 6px; }
+  body.touch #ammo .count { font-size: 30px !important; } body.touch #wpn { font-size: 12px; } body.touch #nadeHud { font-size: 11px; }
+  body.touch #banner { transform: scale(.7); }
+  @media (max-height: 520px), (max-width: 820px) {
+    body:not(.ingame) #wfeed { display: none !important; }
+    /* the tab bar already says where you are: drop the big screen titles and stripes */
+    .lo-head, .cr-head, .md-head { display: none !important; }
+    .rs-head h2 { font-size: 16px !important; } .rs-head .lo-sub { display: none; }
+    .md-desc { display: none; } .md-card { padding: 8px 10px !important; min-height: 0 !important; height: auto !important; } .md-icon { display: none; }
+    .md-cards { align-items: start !important; flex: 0 1 auto !important; margin-top: 8px; } #modes { justify-content: center !important; }
+    #menu.lobby #settings { top: 44px; transform: translateX(-50%); max-height: calc(100vh - 54px); overflow-y: auto; gap: 5px; padding: 8px 12px; }
+    #settings .controls { font-size: 10px; }
+    .lo-foot button, .cr-foot button { min-height: 0 !important; }
+    #loBack, #crBack, #mdBack { font-size: 14px !important; padding: 4px 12px !important; }
+    #loEquip, #crNext { font-size: 18px !important; padding: 4px 16px !important; }
+    .rs-open { font-size: 11px !important; padding: 2px 8px !important; }
+    .lo-foot, .cr-foot { gap: 6px !important; }
+  }
 </style>
 </head>
 <body>
