@@ -73,3 +73,11 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Mods per species: head, torso, limbs, skin/tint/finish, 8 three-color street palettes, sticker stamps. All parts are built in code (`MODS`, `buildMods`).
 - Live turntable: drag to spin, preset angles, beat bounce, MUGSHOT CARD view.
 - Your alias, species, colors and mods carry into the loadout, the HUD score bug, the scoreboard and your 3rd-person model. Saved in localStorage (`deadair.custom`).
+
+### After dark: deserted broadcast ruins
+- The arena is now empty and dark: no crowd, just rows of faded empty seats (a few knocked over), with only quiet canned applause.
+- Darkness is colored, not black: indigo/violet fog and ambient light, cold moonlight from the roof opening.
+- Six fixed floodlights cast sharp pools of light in the night palettes (acid lime, cyan, magenta, amber, hazard yellow, crimson). A few of them flicker gently, at most one change every ~1.5 s, never strobing.
+- Set dressing: dead wall monitors (NO SIGNAL, color bars, static, OFF AIR) that change slowly, faded wall stencils (NO SIGNAL, SECTOR LOCKDOWN, DEAD AIR, CONVICT ZONE) with neon edge strips, dead windows and street lamps (one or two still buzz), slow-pulsing hazard beacons, rusted scaffolding, and five small original spray tags.
+- DEAD AIR blackouts: every 35–55 s of play the lights fade out for ~3 s (SIGNAL LOST), then surge back (BACK ON AIR). VOLT's aim drops 40% while it's dark.
+- Tuning lives in `updateDark` and the `dark` object.

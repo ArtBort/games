@@ -476,12 +476,12 @@ function updateStadium(dt) {
   for (const s of stadium.spots) {
     // sweep across the arena floor; sweep faster and brighter when the crowd is hyped
     const sp = 0.12; // slow, steady sweep
-    _tgt.set(Math.sin(t * sp + s.phase) * 15, 0, Math.cos(t * sp * 0.8 + s.phase * 1.3) * 15);
+    if (s.fixed) _tgt.copy(s.fixed); else _tgt.set(Math.sin(t * sp + s.phase) * 15, 0, Math.cos(t * sp * 0.8 + s.phase * 1.3) * 15);
     s.spot.target.position.copy(_tgt);
-    s.spot.intensity = 3.5;
+    s.spot.intensity = s.fixed ? 9 * (s.lvl ?? 1) : 3.5;
     s.beam.lookAt(_tgt);
     s.beam.scale.z = s.spot.position.distanceTo(_tgt) / s.len;
-    s.beam.material.opacity = 0.05;
+    s.beam.material.opacity = 0.05 * (s.lvl ?? 1); s.lens.visible = (s.lvl ?? 1) > 0.3;
   }
   const pulse = 0.5 + 0.5 * Math.sin(t * 0.4); // gentle breathing
   for (const l of stadium.leds) l.material.color.setHSL(0.06, 1, 0.45 + 0.05 * pulse); // neon orange
@@ -691,7 +691,7 @@ function crowdSound() {
   }
   const h = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.7);
   const duck = caster.playing ? 0.35 : 1;
-  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : (0.015 + h * h * 0.2) * duck, actx.currentTime, 0.3);
+  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : (0.008 + h * h * 0.07) * duck, actx.currentTime, 0.3);
 }
 function sfx(type, vol = 1) {
   if (!actx) return;
@@ -1676,7 +1676,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
   const muzzle = new THREE.Vector3(0.12, 1.3, 0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), bot.yaw).add(bot.pos);
   // aim settles in the longer VOLT tracks you; moving targets and running-and-gunning cost accuracy
   const settle = Math.min(1, 0.45 + 0.55 * (bot.seeTime - D.react) / D.settle);
-  let chance = D.hit * settle * Math.max(0.3, 1 - dist / 50);
+  let chance = D.hit * settle * Math.max(0.3, 1 - dist / 50) * (dark.level < 0.5 ? 0.6 : 1); // blackout: VOLT can barely see you
   const miss = 1 - D.track;
   if (player.vel.length() > 3) chance *= 1 - 0.7 * miss;
   if (player.crouch) chance *= 0.9;
@@ -3030,6 +3030,143 @@ function crTick() {
   cr.rdr.render(cr.scene, cr.cam);
 }
 
+// ---------- After dark: the deserted DEAD AIR broadcast ruins ----------
+// Rich colored darkness (indigo/violet, never flat black), sharp pools of light, empty stands,
+// dead monitors and slow, gentle flicker. DEAD AIR blackouts fade the lights down and surge them back.
+const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beacons: [], monitors: [], lamps: [] };
+{
+  scene.background.set(0x0a0620); scene.fog.color.set(0x150c34); scene.fog.near = 24; scene.fog.far = 82;
+  dark.hemi = scene.children.find((o) => o.isHemisphereLight);
+  dark.hemi.color.set(0x6a5cff); dark.hemi.groundColor.set(0x1c0f40); dark.hemi.intensity = 0.52;
+  sun.color.set(0x8f9cff); sun.intensity = 0.6; // cold moonlight through the roof opening
+  dark.base = { hemi: dark.hemi.intensity, sun: sun.intensity };
+  // Night color scripts for the light pools: lockdown yard, static arcade, furnace depot
+  const pools = [[0xb6ff2e, -10, -8], [0x2bf0ff, 9, 9], [0xff2e93, -11, 10], [0xffa21a, 11, -9], [0xffd400, 0, 1], [0xff2e55, 0, -15]];
+  stadium.spots.forEach((s, i) => {
+    const [col, x, z] = pools[(i * (IS_TOUCH ? 2 : 1)) % pools.length];
+    s.spot.color.set(col); s.beam.material.color.set(col); s.lens.material.color.set(col);
+    s.spot.angle = 0.27; s.spot.penumbra = 0.12; s.fixed = new THREE.Vector3(x, 0, z);
+    s.flicker = i % 3 === 1 ? { v: 1, to: 1, hold: 2 + Math.random() * 3 } : null; // a few tired floodlights
+  });
+  // Nobody came: hide the crowd, leave rows of empty, faded seats (a few knocked over)
+  for (const k of ['bodies', 'heads', 'arms']) crowd[k].visible = false;
+  const seats = crowd.fans.filter((_, i) => i % 2 === 0), seatCols = [0x4a2a78, 0x1f4a6e, 0x6e2a5a, 0x3a3462];
+  const seatMk = (geo) => { const m = new THREE.InstancedMesh(geo, toon(0xffffff), seats.length); scene.add(m); return m; };
+  const seatBase = seatMk(new THREE.BoxGeometry(0.5, 0.12, 0.45).translate(0, 0.3, 0)), seatBack = seatMk(new THREE.BoxGeometry(0.5, 0.5, 0.08).translate(0, 0.55, 0.22));
+  const sc = new THREE.Color(), sm = new THREE.Matrix4(), sq = new THREE.Quaternion(), se = new THREE.Euler(), sp = new THREE.Vector3(), ss = new THREE.Vector3(1, 1, 1);
+  seats.forEach((f, i) => {
+    const tipped = Math.random() < 0.08;
+    se.set(tipped ? -1.2 : 0, f.face + Math.PI, tipped ? 0.3 : 0); sq.setFromEuler(se); sp.set(f.x, f.y, f.z);
+    sm.compose(sp, sq, ss); seatBase.setMatrixAt(i, sm); seatBack.setMatrixAt(i, sm);
+    sc.set(pick(seatCols)); seatBase.setColorAt(i, sc); seatBack.setColorAt(i, sc);
+  });
+  // Dead windows and street lamps: most are out, a couple still buzz on
+  const deadGlass = new THREE.MeshBasicMaterial({ color: 0x241c50 }), deadBulb = new THREE.MeshBasicMaterial({ color: 0x3a3456 });
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.isMeshBasicMaterial || !o.material.color) return;
+    const hex = o.material.color.getHex();
+    if (hex === 0xffe98a && Math.random() < 0.8) o.material = deadGlass;
+    else if (hex === 0xfff3a0) {
+      if (o.geometry.type === 'SphereGeometry' && o.position.y > 5 && dark.lamps.length < 2) { o.material = new THREE.MeshBasicMaterial({ color: 0xffb03a }); dark.lamps.push({ m: o.material, v: 1, to: 1, hold: 1 + Math.random() * 3 }); }
+      else o.material = deadBulb;
+    }
+  });
+  for (const l of stadium.leds) l.scale.x = 0.62; // half the LED ribbon is dead
+  // Faded wall stencils, lit by a neon edge strip
+  const stencilMat = (en, jp, col) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.6, map: canvasTex(1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = "900 150px 'Dela Gothic One', 'Bangers', Impact, sans-serif"; g.fillText(en, w / 2, 100, w - 40);
+    g.font = "900 54px 'Dela Gothic One', 'Noto Sans JP', sans-serif"; g.fillText(jp, w / 2, 212);
+    g.globalCompositeOperation = 'destination-out'; // stencil bridges + wear
+    for (let x = 30; x < w; x += 96) g.fillRect(x, 0, 6, 180);
+    for (let i = 0; i < 160; i++) { g.globalAlpha = Math.random() * 0.8; g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 14, 2 + Math.random() * 6); }
+  }) });
+  const stencils = [['NO SIGNAL', '信号なし', '#2bf0ff'], ['SECTOR LOCKDOWN', 'セクター封鎖', '#ffd400'], ['DEAD AIR', 'デッド・エアー', '#ff2e93'], ['CONVICT ZONE', '囚人区域', '#b6ff2e']];
+  stencils.forEach(([en, jp, col], side) => {
+    const ang = side * Math.PI / 2, d = HALL - 0.06;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), stencilMat(en, jp, col));
+    m.position.set(Math.sin(ang) * d, 13.6, Math.cos(ang) * d); m.rotation.y = ang + Math.PI; scene.add(m);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(16.5, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: col }));
+    strip.position.set(Math.sin(ang) * (d - 0.05), 11.4, Math.cos(ang) * (d - 0.05)); strip.rotation.y = ang; scene.add(strip);
+  });
+  // Dead monitors bolted to the hall walls: NO SIGNAL, color bars, static. They change slowly.
+  const monTex = [
+    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#101a5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = "900 26px 'Bangers', Impact, sans-serif"; g.textAlign = 'center'; g.fillText('NO SIGNAL', w / 2, h / 2 + 4); g.font = "900 13px 'Noto Sans JP', sans-serif"; g.fillText('信号なし', w / 2, h / 2 + 26); }),
+    canvasTex(160, 120, (g, w, h) => { ['#c8c8c8', '#c8c800', '#00c8c8', '#00c800', '#c800c8', '#c80000', '#0000c8'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 7, 0, w / 7 + 1, h * 0.75); }); g.fillStyle = '#14101e'; g.fillRect(0, h * 0.75, w, h); }),
+    canvasTex(160, 120, (g, w, h) => { for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const v = (Math.random() * 160) | 0; g.fillStyle = `rgb(${v},${v},${v + 30})`; g.fillRect(x, y, 2, 2); } }),
+    canvasTex(160, 120, (g, w, h) => { g.fillStyle = '#05040c'; g.fillRect(0, 0, w, h); g.fillStyle = '#ff2e55'; g.font = "900 18px monospace"; g.fillText('● OFF AIR', 12, 24); }),
+  ];
+  dark.monTex = monTex; const housing = toon(0x2a2440);
+  for (let side = 0; side < 4; side++) for (const off of [-22, -7, 7, 22]) {
+    if (Math.random() < 0.25) continue;
+    const ang = side * Math.PI / 2, d = HALL - 0.6, y = 7.2 + Math.random() * 1.6;
+    const g = new THREE.Group(); g.position.set(Math.sin(ang) * d + Math.cos(ang) * off, y, Math.cos(ang) * d - Math.sin(ang) * off); g.rotation.y = ang + Math.PI + (Math.random() - 0.5) * 0.3; g.rotation.z = (Math.random() - 0.5) * 0.15; scene.add(g);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.4, 1.1), housing); outline(b, 0.05); g.add(b);
+    const mat = new THREE.MeshBasicMaterial({ map: monTex[(Math.random() * 4) | 0], color: 0x9a90c0 });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), mat); scr.position.z = 0.56; g.add(scr);
+    dark.monitors.push({ mat, hold: 2 + Math.random() * 6 });
+  }
+  // Hazard beacons on the blast walls: slow amber/crimson pulse (never a strobe)
+  for (const [x, z, col] of [[-ARENA + 0.4, -ARENA + 0.4, 0xff2e55], [ARENA - 0.4, ARENA - 0.4, 0xff2e55], [ARENA - 0.4, -ARENA + 0.4, 0xffa21a], [-ARENA + 0.4, ARENA - 0.4, 0xffa21a]]) {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.2, 10), toon(0x2a2440)); base.position.set(x, WALL_H + 0.1, z); scene.add(base);
+    const m = new THREE.MeshBasicMaterial({ color: col }), dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), m);
+    dome.position.set(x, WALL_H + 0.2, z); outline(dome, 0.02); scene.add(dome);
+    const pl = new THREE.PointLight(col, 0, 9, 1.6); pl.position.set(x, WALL_H + 0.6, z); scene.add(pl);
+    dark.beacons.push({ m, pl, col: new THREE.Color(col), ph: Math.random() * 6 });
+  }
+  // Rusted scaffolding towers in two corners of the hall (flat colors, no grime)
+  const rust = toon(0xc8562a), teal = toon(0x1d5a6a);
+  for (const [cx, cz] of [[-HALL + 4, -HALL + 4], [HALL - 4, HALL - 4]]) {
+    for (let lvl = 0; lvl < 4; lvl++) {
+      const y = lvl * 3;
+      for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3, 0.14), rust); p.position.set(cx + dx, y + 1.5, cz + dz); scene.add(p); }
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 3.2), teal); deck.position.set(cx, y + 3, cz); outline(deck, 0.04); scene.add(deck);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.08, 4.2, 0.08), rust); brace.position.set(cx, y + 1.5, cz - 1.5); brace.rotation.z = lvl % 2 ? 0.78 : -0.78; scene.add(brace);
+    }
+  }
+  // A few small original spray tags (Bort: tags only, no murals)
+  const tagTex = (text, col, col2) => canvasTex(256, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.save(); g.translate(w / 2, h / 2); g.rotate(-0.12);
+    g.font = "900 58px 'Bangers', Impact, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = 12; g.strokeStyle = col2; g.strokeText(text, 0, 0); g.fillStyle = col; g.fillText(text, 0, 0);
+    g.fillStyle = col; for (let i = 0; i < 5; i++) { const x = -70 + Math.random() * 140; g.fillRect(x, 14, 3, 14 + Math.random() * 26); } // drips
+    g.restore();
+  });
+  const tags = [['D.A.', '#ff2e93', '#14101e'], ['OFF AIR', '#2bf0ff', '#14101e'], ['NO PARDON', '#ffd400', '#14101e'], ['404 WAS HERE', '#b6ff2e', '#14101e'], ['STAY TUNED?', '#ffffff', '#ff2e93']];
+  tags.forEach(([t, c, c2], i) => {
+    const side = i % 4, ang = side * Math.PI / 2 + Math.PI, d = ARENA - 0.08, off = -12 + i * 5.5;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.75), new THREE.MeshBasicMaterial({ map: tagTex(t, c, c2), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, color: 0xb8b0d8 }));
+    m.position.set(Math.sin(ang) * -d + Math.cos(ang) * off, 0.75 + (i % 2) * 0.5, Math.cos(ang) * -d - Math.sin(ang) * off); m.rotation.y = ang + Math.PI; scene.add(m);
+  });
+}
+// Gentle flicker toward a target: one change at most every ~1.5 s, eased, never a strobe
+function easeFlicker(f, dt, lo = 0.25) {
+  f.hold -= dt; if (f.hold <= 0) { f.to = f.to < 1 ? 1 : lo + Math.random() * 0.3; f.hold = f.to < 1 ? 0.6 + Math.random() * 0.8 : 2 + Math.random() * 4; }
+  f.v += (f.to - f.v) * Math.min(1, dt * 4); return f.v;
+}
+function updateDark(dt) {
+  dark.t += dt;
+  const live = match.state === 'playing';
+  // DEAD AIR blackout: lights fade down, hold, then surge back with a soft overshoot
+  if (live) {
+    dark.timer -= dt;
+    if (dark.phase === 'on' && dark.timer <= 0) { dark.phase = 'out'; dark.target = 0.12; dark.hold = 3; uiSound('static'); beatPop('SIGNAL LOST'); }
+    else if (dark.phase === 'out') { dark.hold -= dt; if (dark.hold <= 0) { dark.phase = 'surge'; dark.target = 1.35; dark.hold = 0.9; beatPop('BACK ON AIR'); } }
+    else if (dark.phase === 'surge') { dark.hold -= dt; if (dark.hold <= 0) { dark.phase = 'on'; dark.target = 1; dark.timer = 35 + Math.random() * 20; } }
+  } else if (dark.phase !== 'on') { dark.phase = 'on'; dark.target = 1; dark.timer = 30 + Math.random() * 15; }
+  dark.level += (dark.target - dark.level) * Math.min(1, dt * (dark.phase === 'out' ? 1.6 : 3));
+  const L = dark.level;
+  dark.hemi.intensity = dark.base.hemi * (0.45 + 0.55 * L); sun.intensity = dark.base.sun * L;
+  for (const s of stadium.spots) s.lvl = L * (s.flicker ? easeFlicker(s.flicker, dt) : 1);
+  for (const l of stadium.leds) l.visible = L > 0.4;
+  for (const b of dark.beacons) { // slow pulse; brighter while the lights are out
+    const p = 0.5 + 0.5 * Math.sin(dark.t * 1.6 + b.ph), boost = 1 + (1 - Math.min(1, L)) * 1.5;
+    b.m.color.copy(b.col).multiplyScalar(0.35 + 0.65 * p); b.pl.intensity = (0.6 + 2.4 * p) * boost;
+  }
+  for (const l of dark.lamps) l.m.color.setHSL(0.09, 1, 0.12 + 0.45 * easeFlicker(l, dt, 0.1) * Math.min(1, L));
+  for (const m of dark.monitors) { m.hold -= dt; if (m.hold <= 0) { m.hold = 3 + Math.random() * 6; m.mat.map = pick(dark.monTex); } m.mat.color.setScalar(0.35 + 0.3 * Math.min(1, L)); }
+}
+
 // ---------- Main loop ----------
 const clock = new THREE.Clock();
 function tick() {
@@ -3071,7 +3208,7 @@ function tick() {
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
-  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); updateDrones(dt); }
+  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); updateDark(dt); updateDrones(dt); }
   updateBotBar();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
@@ -3080,4 +3217,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
