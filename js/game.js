@@ -28,23 +28,16 @@ renderer.shadowMap.type = THREE.BasicShadowMap; // hard-edged shadows suit the c
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-{ // sunset sky gradient
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#2a3cff'); gr.addColorStop(0.45, '#ff4fb4'); gr.addColorStop(0.75, '#ffb03a'); gr.addColorStop(1, '#ffe15a');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  scene.background = t;
-}
-scene.fog = new THREE.Fog(0xff9a6a, 60, 140);
+scene.background = new THREE.Color(0x0d0a14); // indoors: the roof and hall walls close everything in
+scene.fog = new THREE.Fog(0x1a1426, 40, 95); // haze
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xffe6f2, 0x6a4cff, 1.2));
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.6);
-sun.position.set(18, 30, 10);
+scene.add(new THREE.HemisphereLight(0xb8a8d8, 0x2a2238, 1.0));
+const sun = new THREE.DirectionalLight(0xfff2dc, 1.9); // overhead house lights
+sun.position.set(6, 30, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 80 });
@@ -72,58 +65,69 @@ function outline(mesh, t = 0.035) {
 const PAL = ['#ff2e93', '#20e3b2', '#ffe600', '#7a5cff', '#ff7a1a', '#28b4ff', '#b6ff2e'];
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const redrawables = [];
-// Repaint graffiti once the Bangers font has loaded (canvas text uses a fallback until then).
+// Repaint canvas text once the Bangers font has loaded (canvas text uses a fallback until then).
 document.fonts?.load('900 40px "Bangers"').then(() => redrawables.forEach((f) => f())).catch(() => {});
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
-  redrawables.push(() => { draw(c.getContext('2d'), w, h); t.needsUpdate = true; });
+  redrawables.push(() => { const g = c.getContext('2d'); g.clearRect(0, 0, w, h); draw(g, w, h); t.needsUpdate = true; });
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
-const TAGS = ['DUSTLINE', '1V1', 'NO LOOT', 'BEST OF 3', 'ONE LIFE', 'DSTL', 'GO!', 'ZONE 7', 'KEEP OUT'];
-function graffiti(g, w, h, base) {
-  g.fillStyle = base; g.fillRect(0, 0, w, h);
-  // drips and blobs
-  for (let i = 0; i < 10; i++) {
-    g.fillStyle = pick(PAL); g.globalAlpha = 0.9;
-    const x = Math.random() * w, y = Math.random() * h * 0.7, r = 20 + Math.random() * 50;
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.fillRect(x - 3, y, 6, r + Math.random() * 80);
+// Realistic street surfaces, still drawn flat so they sit well with the cel shading.
+function grime(g, w, h, amount = 0.25) { // darker toward the floor, plus stains
+  const gr = g.createLinearGradient(0, h * 0.5, 0, h);
+  gr.addColorStop(0, 'rgba(20,16,30,0)'); gr.addColorStop(1, `rgba(20,16,30,${amount})`);
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 6; i++) {
+    g.fillStyle = `rgba(30,24,20,${0.05 + Math.random() * 0.08})`;
+    g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 10 + Math.random() * 40, 6 + Math.random() * 20, 0, 0, Math.PI * 2); g.fill();
   }
-  // stripes
-  g.globalAlpha = 1;
-  for (let i = 0; i < 3; i++) { g.fillStyle = pick(PAL); g.save(); g.translate(Math.random() * w, h); g.rotate(-0.5); g.fillRect(0, 0, 30, -h * 2); g.restore(); }
-  // bubble tag
-  const text = pick(TAGS), size = Math.min(h * 0.42, (w / text.length) * 1.5);
-  g.font = `900 ${size}px "Bangers", Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.save(); g.translate(w / 2, h / 2); g.rotate((Math.random() - 0.5) * 0.25);
-  g.lineJoin = 'round';
-  g.lineWidth = size * 0.32; g.strokeStyle = '#14101e'; g.strokeText(text, 0, 0);
-  g.lineWidth = size * 0.16; g.strokeStyle = pick(PAL); g.strokeText(text, 0, 0);
-  g.fillStyle = '#fff'; g.fillText(text, 0, 0);
-  g.restore();
+}
+function bricks(g, w, h, base) {
+  g.fillStyle = '#8c8478'; g.fillRect(0, 0, w, h); // mortar
+  const bw = 32, bh = 14;
+  for (let row = 0; row * bh < h; row++) for (let col = -1; col * bw < w; col++) {
+    const x = col * bw + (row % 2 ? bw / 2 : 0), y = row * bh;
+    const c = new THREE.Color(base).offsetHSL((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08);
+    g.fillStyle = '#' + c.getHexString(); g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+  }
+  grime(g, w, h, 0.35);
 }
 const tex = {
-  ground: canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#e9e2d0'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#c9bfa8'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
-    g.strokeStyle = '#d8cfba'; g.lineWidth = 2; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  ground: canvasTex(256, 256, (g, w, h) => { // worn asphalt
+    g.fillStyle = '#4a4752'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.1)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    g.strokeStyle = 'rgba(20,16,30,0.5)'; g.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - 0.5) * 40; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); } // cracks
+    for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(10,8,14,0.18)'; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 30, 10 + Math.random() * 20, Math.random(), 0, Math.PI * 2); g.fill(); } // oil stains
   }),
-  wood: canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#ffb21e'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#14101e'; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8);
-    g.beginPath(); g.moveTo(8, 8); g.lineTo(w - 8, h - 8); g.stroke();
+  wood: canvasTex(128, 128, (g, w, h) => { // pallet-wood crate
+    g.fillStyle = '#a77a4a'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 21) { g.fillStyle = `rgba(60,36,16,${0.15 + Math.random() * 0.15})`; g.fillRect(0, y, w, 2); }
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(60,36,16,0.12)'; g.fillRect(0, Math.random() * h, w, 1); }
+    g.fillStyle = 'rgba(30,20,10,0.6)'; for (const [x, y] of [[8, 8], [w - 12, 8], [8, h - 12], [w - 12, h - 12]]) g.fillRect(x, y, 4, 4); // nails
+  }),
+  concrete: canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#a9a6a0'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); // form joints
+    g.fillStyle = 'rgba(0,0,0,0.18)'; for (let x = 32; x < w; x += 64) for (let y = 32; y < h; y += 64) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } // tie holes
+    grime(g, w, h, 0.3);
   }),
 };
-tex.ground.repeat.set(40, 40);
-const wallTexes = Array.from({ length: 6 }, () => canvasTex(512, 256, (g, w, h) => graffiti(g, w, h, pick(['#3d3a5c', '#2b6f8f', '#e94a6b', '#f2f2f2', '#2f2a44']))));
-const contTexes = Array.from({ length: 3 }, (_, i) => canvasTex(512, 256, (g, w, h) => {
-  graffiti(g, w, h, ['#ff2e93', '#20e3b2', '#7a5cff'][i]);
-  g.globalAlpha = 0.25; g.fillStyle = '#000';
-  for (let x = 0; x < w; x += 24) g.fillRect(x, 0, 6, h); // corrugation
+tex.ground.repeat.set(30, 30);
+const wallTexes = ['#8a3b2c', '#7a4a3a', '#6e5a52'].map((c) => canvasTex(512, 256, (g, w, h) => bricks(g, w, h, c)));
+const contTexes = ['#a8442a', '#2f5d8a', '#3f6b45'].map((base) => canvasTex(512, 256, (g, w, h) => {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 24) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x, 0, 7, h); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x + 8, 0, 3, h); } // corrugation
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(110,52,20,${0.15 + Math.random() * 0.25})`; const x = Math.random() * w, y = Math.random() * h * 0.6; g.fillRect(x, y, 2 + Math.random() * 3, 20 + Math.random() * 70); } // rust streaks
+  g.font = 'bold 22px monospace'; g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.fillText(`DSTU ${100000 + ((Math.random() * 899999) | 0)} 2`, 22, 40); g.font = 'bold 14px monospace'; g.fillText('22G1   MAX GROSS 30,480 KG', 22, 62);
+  grime(g, w, h, 0.3);
 }));
+
 
 // ---------- Arena ----------
 const solids = [];      // meshes bullets collide with
@@ -134,10 +138,10 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground); solids.push(ground);
 // painted arena markings
 {
-  const ring = new THREE.Mesh(new THREE.RingGeometry(5, 5.4, 48), new THREE.MeshBasicMaterial({ color: 0xff2e93 }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(5, 5.4, 48), new THREE.MeshBasicMaterial({ color: 0xf2f2f2, transparent: true, opacity: 0.45 }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
   for (const z of [-19, 19]) {
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(1.4, 32), new THREE.MeshBasicMaterial({ color: z < 0 ? 0x20e3b2 : 0xffe600 }));
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(1.4, 32), new THREE.MeshBasicMaterial({ color: z < 0 ? 0xf2f2f2 : 0xffd400, transparent: true, opacity: 0.5 }));
     pad.rotation.x = -Math.PI / 2; pad.position.set(0, 0.01, z); scene.add(pad);
   }
 }
@@ -195,7 +199,7 @@ function barrel(color) {
 function tireStack(n) {
   const g = new THREE.Group();
   for (let i = 0; i < n; i++) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.17, 10, 24).rotateX(Math.PI / 2), toon(i % 2 ? 0x2f2a44 : 0x3b2a6e));
+    const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.17, 10, 24).rotateX(Math.PI / 2), toon(i % 2 ? 0x1c1a22 : 0x26232e));
     t.position.y = 0.17 + i * 0.32; t.rotation.y = i; outline(t, 0.02); g.add(t);
   }
   return g;
@@ -215,9 +219,12 @@ function addBox(x, z, w, d, h, kind) {
   } else if (kind === 'crate') {
     mat = toon(0xffffff, tex.wood);
   } else if (kind === 'barrier') {
-    mat = toon(pick([0xffe600, 0x20e3b2, 0xff7a1a]));
+    const t = tex.concrete.clone(); t.needsUpdate = true; t.repeat.set(Math.max(w, d) / 3, 1);
+    mat = toon(0xffffff, t);
   } else {
-    const t = wallTexes[boxN % wallTexes.length].clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 8)), 1);
+    const centre = w < 4 && d < 4;
+    const t = (centre ? tex.concrete : wallTexes[boxN % wallTexes.length]).clone(); t.needsUpdate = true;
+    if (centre) t.repeat.set(1, 1); else t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 4)), 2);
     mat = toon(0xffffff, t);
   }
   boxN++;
@@ -261,9 +268,9 @@ for (const [x, z, w, d, h, k] of half) { addBox(x, z, w, d, h, k); addBox(-x, -z
 addBox(0, 0, 3, 3, 3.2, 'wall'); // centre block
 // Props (point-symmetric, so both spawns stay fair)
 for (const sgn of [1, -1]) {
-  addProp(barrel(0xff2e93), sgn * 12, sgn * -14, 0.38, 1.05);
-  addProp(barrel(0x20e3b2), sgn * 12.8, sgn * -14.6, 0.38, 1.05);
-  addProp(barrel(0xffe600), sgn * -6, sgn * -17.5, 0.38, 1.05);
+  addProp(barrel(0x2f5d8a), sgn * 12, sgn * -14, 0.38, 1.05);
+  addProp(barrel(0xa8442a), sgn * 12.8, sgn * -14.6, 0.38, 1.05);
+  addProp(barrel(0x3f6b45), sgn * -6, sgn * -17.5, 0.38, 1.05);
   addProp(tireStack(4), sgn * 20.3, sgn * -20.3, 0.6, 1.3);
   addProp(tireStack(3), sgn * -20.3, sgn * -20.3, 0.6, 1.0);
   for (const [cx, cz] of [[3.6, -14.8], [-3.6, -14.8], [-15.2, 0]]) { const c = cone(); c.position.set(sgn * cx, 0, sgn * cz); c.rotation.y = Math.random(); scene.add(c); }
@@ -271,9 +278,9 @@ for (const sgn of [1, -1]) {
 // Rounded pillars along the perimeter walls
 for (let u = -ARENA; u <= ARENA; u += 8.8) for (const [px, pz] of [[u, -ARENA - 0.5], [u, ARENA + 0.5], [-ARENA - 0.5, u], [ARENA + 0.5, u]]) {
   if (Math.abs(px) > ARENA && Math.abs(u) < 3) continue; // leave the announcer side clear
-  const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, WALL_H + 0.3, 20), toon(0xf2f2f2)); pil.position.set(px, (WALL_H + 0.3) / 2, pz);
+  const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, WALL_H + 0.3, 20), toon(0x9a968f)); pil.position.set(px, (WALL_H + 0.3) / 2, pz);
   pil.castShadow = true; outline(pil, 0.04); scene.add(pil);
-  const capb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff2e93)); capb.position.y = (WALL_H + 0.3) / 2; outline(capb, 0.03); pil.add(capb);
+  const capb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x4a4655)); capb.position.y = (WALL_H + 0.3) / 2; outline(capb, 0.03); pil.add(capb);
 }
 
 const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
@@ -338,7 +345,7 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
       } else {
         windowUnit(wall, u - 1.8, 2.6, 1.3, 1.1, { ac: true });
         windowUnit(wall, u + 1.8, 2.6, 1.3, 1.1, { plant: true });
-        put(wall, rb(2.6, 0.9, 0.08, 0.04), toon(pick([0xffe600, 0xff2e93, 0x20e3b2])), u, 0.9, 0.06, 0.012); // pasted poster
+        put(wall, rb(2.6, 0.9, 0.08, 0.04), toon(pick([0xe8dcc0, 0xd9c7a3, 0xc9d6df])), u, 0.9, 0.06, 0.012); // pasted poster
       }
       put(wall, new THREE.CylinderGeometry(0.06, 0.06, WALL_H, 8), grey, u + 3.7, WALL_H / 2, 0.12); // drainpipe
     }
@@ -359,37 +366,158 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
 // Fire hydrants (block movement and bullets)
 for (const sgn of [1, -1]) {
   const h = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.7, 14), toon(0xff2e93)); body.position.y = 0.35; outline(body, 0.02); h.add(body);
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff2e93)); top.position.y = 0.7; h.add(top);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.7, 14), toon(0xc8282e)); body.position.y = 0.35; outline(body, 0.02); h.add(body);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xc8282e)); top.position.y = 0.7; h.add(top);
   for (const sx of [-1, 1]) { const n = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8).rotateZ(Math.PI / 2), toon(0xffe600)); n.position.set(sx * 0.2, 0.5, 0); h.add(n); }
   addProp(h, sgn * 18, sgn * -6, 0.25, 0.8);
 }
 
-// City skyline backdrop
-for (let i = 0; i < 60; i++) {
-  const a = (i / 60) * Math.PI * 2 + Math.random() * 0.05, r = 45 + Math.random() * 30;
-  const w = 5 + Math.random() * 7, h = 10 + Math.random() * 30;
-  const bmat = toon(pick([0x3b2a6e, 0x4b3a8e, 0x2a5a8e, 0x6a2a6e, 0x2f2a44]));
-  const b = new THREE.Mesh(new RoundedBoxGeometry(w, h, w, 2, 0.6), bmat);
-  b.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); b.rotation.y = -a;
-  outline(b, 0.25);
-  const roof = Math.random();
-  if (roof < 0.3) { // water tank
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.6, 16), toon(0xb3700f)); tank.position.set(w * 0.2, h / 2 + 1.4, 0); outline(tank, 0.08); b.add(tank);
-    const top = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.8, 16), toon(0x6a2a6e)); top.position.y = 1.2; tank.add(top);
-    for (const lx of [-0.6, 0.6]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.2, 6), toon(0x14101e)); leg.position.set(lx, -1.1, 0); tank.add(leg); }
-  } else if (roof < 0.55) { // antenna with a light
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5, 6), toon(0x14101e)); ant.position.y = h / 2 + 2.5; b.add(ant);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2e93 })); bulb.position.y = 2.6; ant.add(bulb);
-  } else if (roof < 0.75) { // dome
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(w * 0.4, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x20e3b2)); dome.position.y = h / 2 - 0.1; outline(dome, 0.12); b.add(dome);
+// ---------- Indoor stadium: hall, roof truss, jumbotron, mood lights ----------
+const HALL = 31, ROOF_Y = 20;
+const stadium = { spots: [], beams: [], screens: null, t: 0 };
+{
+  const hallMat = toon(0x221c30), steel = toon(0x3a3448), black = toon(0x14101e);
+  for (let side = 0; side < 4; side++) { // hall walls with an LED ribbon at the top of the stands
+    const ang = side * Math.PI / 2;
+    const w = new THREE.Mesh(new THREE.BoxGeometry(HALL * 2 + 2, ROOF_Y, 1), hallMat);
+    w.position.set(Math.sin(ang) * (HALL + 0.5), ROOF_Y / 2, Math.cos(ang) * (HALL + 0.5)); w.rotation.y = ang; scene.add(w);
+    const led = new THREE.Mesh(new THREE.BoxGeometry(HALL * 2, 0.35, 0.1), new THREE.MeshBasicMaterial({ color: 0xff2e93 }));
+    led.position.set(Math.sin(ang) * HALL, 9.2, Math.cos(ang) * HALL); led.rotation.y = ang; scene.add(led); stadium.leds = (stadium.leds || []).concat(led);
+    for (const off of [-14, 14]) { // exit signs over the tunnels
+      const ex = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.5), new THREE.MeshBasicMaterial({ map: canvasTex(128, 46, (g, cw, ch) => { g.fillStyle = '#0a7a3a'; g.fillRect(0, 0, cw, ch); g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.fillText('EXIT', cw / 2, 34); }) }));
+      ex.position.set(Math.sin(ang) * (HALL - 0.05) + Math.cos(ang) * off, 11, Math.cos(ang) * (HALL - 0.05) - Math.sin(ang) * off); ex.rotation.y = ang + Math.PI; scene.add(ex);
+    }
   }
-  // lit windows
-  const win = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.7, h * 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(32, 64, (g, cw, ch) => {
-    for (let y = 2; y < ch; y += 6) for (let x = 2; x < cw; x += 6) { g.fillStyle = Math.random() < 0.35 ? '#ffe98a' : 'rgba(0,0,0,0)'; g.fillRect(x, y, 3, 3); }
-  }), transparent: true }));
-  win.position.set(0, 0, -w / 2 - 0.02); win.rotation.y = Math.PI; b.add(win);
-  scene.add(b);
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALL * 2 + 2, HALL * 2 + 2), toon(0x15111d));
+  roof.rotation.x = Math.PI / 2; roof.position.y = ROOF_Y; scene.add(roof);
+  // Steel roof trusses: top + bottom chords with zig-zag struts
+  function truss(len) {
+    const g = new THREE.Group();
+    for (const y of [0, -1.2]) { const c = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.18), steel); c.position.y = y; g.add(c); }
+    for (let x = -len / 2; x < len / 2 - 0.1; x += 1.2) {
+      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, Math.hypot(1.2, 1.2), 5), steel);
+      s.position.set(x + 0.6, -0.6, 0); s.rotation.z = ((x / 1.2) | 0) % 2 ? Math.PI / 4 : -Math.PI / 4; g.add(s);
+    }
+    return g;
+  }
+  for (let u = -HALL + 3; u <= HALL - 3; u += 7.5) {
+    const a = truss(HALL * 2); a.position.set(0, ROOF_Y - 0.3, u); scene.add(a);
+    const b = truss(HALL * 2); b.position.set(u, ROOF_Y - 1.6, 0); b.rotation.y = Math.PI / 2; scene.add(b);
+  }
+  // Square lighting rig hanging over the arena
+  for (let i = 0; i < 4; i++) {
+    const r = truss(26); const ang = i * Math.PI / 2;
+    r.position.set(Math.sin(ang) * 13, 14.6, Math.cos(ang) * 13); r.rotation.y = ang + Math.PI / 2; scene.add(r);
+  }
+  for (const [x, z] of [[-13, -13], [13, -13], [-13, 13], [13, 13]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, ROOF_Y - 14.6, 4), black); c.position.set(x, (ROOF_Y + 14.6) / 2, z); scene.add(c); }
+  // Jumbotron: four screens showing the score
+  const jc = document.createElement('canvas'); jc.width = 512; jc.height = 256;
+  const jt = new THREE.CanvasTexture(jc); jt.colorSpace = THREE.SRGBColorSpace;
+  const jumbo = new THREE.Group(); jumbo.position.set(0, 12.2, 0); scene.add(jumbo);
+  const box = new THREE.Mesh(new RoundedBoxGeometry(6.4, 3.6, 6.4, 2, 0.2), black); outline(box, 0.08); jumbo.add(box);
+  for (let i = 0; i < 4; i++) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 3.0), new THREE.MeshBasicMaterial({ map: jt }));
+    const ang = i * Math.PI / 2; s.position.set(Math.sin(ang) * 3.22, 0, Math.cos(ang) * 3.22); s.rotation.y = ang; jumbo.add(s);
+  }
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x20e3b2 }); stadium.ring = [{ material: ringMat }];
+  for (const y of [-1.95, 1.95]) for (let i = 0; i < 4; i++) { // LED trim around the top and bottom edges
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.16, 0.16), ringMat); const ang = i * Math.PI / 2;
+    bar.position.set(Math.sin(ang) * 3.25, y, Math.cos(ang) * 3.25); bar.rotation.y = ang; jumbo.add(bar);
+  }
+  for (const [x, z] of [[-2.5, -2.5], [2.5, -2.5], [-2.5, 2.5], [2.5, 2.5]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, ROOF_Y - 14, 4), black); c.position.set(x, (ROOF_Y - 12.2) / 2 + 1.8, z); jumbo.add(c); }
+  stadium.screens = { canvas: jc, tex: jt, key: '' };
+  // Moving-head spotlights on the rig, with visible beams in the haze
+  const n = IS_TOUCH ? 3 : 6, colors = [0xff2e93, 0x20e3b2, 0x7a5cff, 0xffb03a, 0x28b4ff, 0xff2e93];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + 0.4, fx = Math.cos(a) * 13, fz = Math.sin(a) * 13, fy = 13.6;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.6, 12), black); head.position.set(fx, fy + 0.3, fz); scene.add(head);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.3, 14), new THREE.MeshBasicMaterial({ color: colors[i] })); lens.rotation.x = Math.PI / 2; lens.position.set(fx, fy - 0.01, fz); scene.add(lens);
+    const spot = new THREE.SpotLight(colors[i], 5, 60, 0.32, 0.55, 0);
+    spot.position.set(fx, fy, fz); scene.add(spot); scene.add(spot.target);
+    const len = 14, beamGeo = new THREE.CylinderGeometry(0.25, 4.6, len, 20, 1, true).translate(0, -len / 2, 0).rotateX(-Math.PI / 2);
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: colors[i], transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.copy(spot.position); scene.add(beam);
+    stadium.spots.push({ spot, beam, lens, len, phase: i * 1.7, base: colors[i] });
+  }
+}
+function drawJumbotron() {
+  const s = stadium.screens, key = `${match.you}-${match.bot}-${match.round}-${match.state === 'menu'}`;
+  if (s.key === key) return; s.key = key;
+  const g = s.canvas.getContext('2d'), w = s.canvas.width, h = s.canvas.height;
+  g.fillStyle = '#0c0a14'; g.fillRect(0, 0, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (match.state === 'menu') {
+    g.font = '900 96px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText('DUSTLINE', w / 2, h / 2 - 20);
+    g.font = '900 40px "Bangers", Impact, sans-serif'; g.fillStyle = '#ff2e93'; g.fillText('FIGHT NIGHT', w / 2, h / 2 + 60);
+  } else {
+    g.font = '900 54px "Bangers", Impact, sans-serif';
+    g.fillStyle = '#20e3b2'; g.fillText('YOU', w * 0.22, 70); g.fillStyle = '#ff2e93'; g.fillText('VOLT', w * 0.78, 70);
+    g.font = '900 120px "Bangers", Impact, sans-serif'; g.fillStyle = '#fff'; g.fillText(`${match.you} – ${match.bot}`, w / 2, 150);
+    g.font = '900 36px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText(`ROUND ${match.round}`, w / 2, 225);
+  }
+  s.tex.needsUpdate = true;
+}
+const _tgt = new THREE.Vector3();
+function updateStadium(dt) {
+  stadium.t += dt;
+  const t = stadium.t, hypeLvl = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.6);
+  for (const s of stadium.spots) {
+    // sweep across the arena floor; sweep faster and brighter when the crowd is hyped
+    const sp = 0.25 + hypeLvl * 0.6;
+    _tgt.set(Math.sin(t * sp + s.phase) * 15, 0, Math.cos(t * sp * 0.8 + s.phase * 1.3) * 15);
+    s.spot.target.position.copy(_tgt);
+    s.spot.intensity = 3 + hypeLvl * 6;
+    s.beam.lookAt(_tgt);
+    s.beam.scale.z = s.spot.position.distanceTo(_tgt) / s.len;
+    s.beam.material.opacity = 0.045 + hypeLvl * 0.07;
+  }
+  const pulse = 0.5 + 0.5 * Math.sin(t * (1.5 + hypeLvl * 6));
+  for (const l of stadium.leds) l.material.color.setHSL((0.92 + t * 0.03) % 1, 1, 0.35 + 0.25 * pulse * (0.4 + hypeLvl));
+  for (const r of stadium.ring) r.material.color.setHSL((0.45 + t * 0.05) % 1, 0.9, 0.45 + 0.15 * pulse);
+  drawJumbotron();
+}
+
+// ---------- Street clutter: dumpsters, trash bags, puddles, pipes, vents, cameras ----------
+function dumpster() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new RoundedBoxGeometry(1.9, 1.2, 1.05, 2, 0.06), toon(0x2f5d3a)); body.position.y = 0.75; outline(body, 0.03); g.add(body);
+  const lid = new THREE.Mesh(new RoundedBoxGeometry(1.95, 0.08, 1.1, 2, 0.03), toon(0x1f3f28)); lid.position.set(0, 1.38, -0.02); lid.rotation.x = -0.08; g.add(lid);
+  for (const sx of [-0.75, 0.75]) for (const sz of [-0.38, 0.38]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10).rotateZ(Math.PI / 2), toon(0x14101e)); wh.position.set(sx, 0.1, sz); g.add(wh); }
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.18), new THREE.MeshBasicMaterial({ color: 0xf2f2f2 })); label.position.set(0, 0.95, 0.53); g.add(label);
+  return g;
+}
+{
+  const spots = [[-13.2, -ARENA + 0.65, 0], [13.2, ARENA - 0.65, Math.PI], [-ARENA + 0.65, 4.4, Math.PI / 2], [ARENA - 0.65, -4.4, -Math.PI / 2]];
+  const bagMat = [toon(0x1c1a22), toon(0x2a2834), toon(0x3b5a8e)];
+  for (const [x, z, ry] of spots) {
+    const d = dumpster(); d.rotation.y = ry; addProp(d, x, z, 0.75, 1.4);
+    for (let i = 0; i < 3; i++) { // trash bags piled beside it
+      const off = 1.3 + i * 0.45, side = new THREE.Vector3(Math.cos(ry), 0, -Math.sin(ry)).multiplyScalar(off);
+      const bag = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), pick(bagMat)); bag.scale.set(1, 0.8 + Math.random() * 0.3, 0.9);
+      bag.position.set(x + side.x, 0.26, z + side.z); bag.rotation.y = Math.random() * 3; bag.castShadow = true; outline(bag, 0.02); scene.add(bag);
+      const knot = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.15, 6), bag.material); knot.position.set(0, 0.34, 0); bag.add(knot);
+    }
+  }
+  // puddles reflecting the mood lights
+  const pud = new THREE.MeshBasicMaterial({ color: 0x6a5c9e, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  for (const [x, z, r] of [[4, 8, 1.2], [-4, -8, 1.2], [-12, -2, 0.9], [12, 2, 0.9], [17, -12, 1], [-17, 12, 1]]) {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(r, 20), pud); p.rotation.x = -Math.PI / 2; p.scale.set(1, 0.6, 1); p.position.set(x, 0.008, z); scene.add(p);
+  }
+  // pipes, vents and security cameras along the top of every street wall
+  const pipeMat = toon(0x6e6a7a), ventMat = toon(0x8c8898), black = toon(0x14101e);
+  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const wall = new THREE.Group(); wall.position.set(-nx * ARENA, 0, -nz * ARENA); wall.rotation.y = Math.atan2(nx, nz); scene.add(wall);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, ARENA * 2, 10).rotateZ(Math.PI / 2), pipeMat); pipe.position.set(0, WALL_H - 0.35, 0.2); wall.add(pipe);
+    for (let u = -ARENA + 3; u < ARENA; u += 6) { const br = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.25, 0.2), black); br.position.set(u, WALL_H - 0.2, 0.12); wall.add(br); }
+    for (const u of [-13.2, 4.4]) {
+      if (nx === -1 && Math.abs(u) < 3) continue;
+      const v = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.6, 0.18, 2, 0.04), ventMat); v.position.set(u, 3.6, 0.1); outline(v, 0.015); wall.add(v);
+      for (let k = 0; k < 4; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.04), black); sl.position.set(0, -0.2 + k * 0.13, 0.1); v.add(sl); }
+    }
+    const cam = new THREE.Group(); cam.position.set(ARENA - 2, WALL_H - 0.7, 0.35); wall.add(cam);
+    const cb = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.2, 0.42, 2, 0.05), toon(0xe0e0e8)); cb.rotation.x = 0.4; outline(cb, 0.01); cam.add(cb);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 })); led.position.set(0.06, 0.05, 0.2); cb.add(led);
+  }
 }
 
 // ---------- Collision helpers ----------
@@ -1265,7 +1393,7 @@ function tick() {
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
-  if (!paused) { updateCrowd(dt); updateMC(dt); }
+  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); }
   updateBotBar();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);

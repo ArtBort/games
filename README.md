@@ -10,7 +10,8 @@ Original 3D 1v1 arena shooter prototype (browser, Three.js).
 - Camera: 1st or 3rd person (menu, V key, CAM button).
 - Health: 150 HP each, big HUD bar with numbers, floating bar over VOLT.
 - Fight night: crowd in the stands reacts to hits, headshots and kills; announcer MC DECIBEL introduces fighters and calls rounds with pre-generated voice clips (`audio/mc`, see its README for the voice licence).
-- Urban street arena: shopfronts, doors, windows, signs, lamps, hydrants.
+- Indoor stadium: roof trusses, lighting rig with sweeping colored spotlights and haze beams, jumbotron with live score, LED ribbons.
+- Urban street arena (no graffiti): brick shopfronts, doors, windows, signs, lamps, hydrants, dumpsters, trash bags, puddles, pipes, vents, cameras, painted-metal containers.
 - Reload animation: gun rolls, mag drops out, new mag slapped in, rack; sounds per step.
 - Blood spray and splats, knock-back death animation with a blood pool.
 - Phones: on-screen touch controls (joystick, drag to look, fire/aim/jump/duck/reload). Starting a match goes fullscreen and locks landscape where the browser allows it. Add `?touch` to the URL to force them on desktop.
