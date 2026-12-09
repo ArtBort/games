@@ -1345,7 +1345,7 @@ function updateHud() {
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
-  $('roundLbl').textContent = `ROUND ${match.round} · ${fmtClock(match.clock ?? MODE().clock)}`;
+  $('roundLbl').textContent = `${MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -1407,8 +1407,15 @@ function resetRound() {
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
   match.state = 'countdown'; match.lowYou = match.lowBot = false; match.quiet = 0; match.stalled = match.sd10 = match.sd3 = match.wasLow = match.timeout = false; match.clock = MODE().clock; match.sd = false; player.hp = pMax(); bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
+  if (MODE().waves && match.nextWave) {
+    match.nextWave = false; rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
+    player.hp = match.carry ?? pMax();
+  }
   const n = match.round;
-  if (n === 1) {
+  if (n > 1 && MODE().waves) {
+    match.timer = 4;
+    match.intro = [{ t: 3.9, b: rival.name, sub: `WAVE ${n} · ${rival.tag}`, say: 'pink', team: 'pink', hype: 0.4 }];
+  } else if (n === 1) {
     match.timer = 12;
     match.intro = [
       { t: 11.9, b: 'DEATH ROW LIVE', sub: 'ONE PARDON ON THE LINE', say: 'intro', hype: 0.5 },
@@ -1473,10 +1480,11 @@ function startMatch(diff, mode = 'duel') {
   $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
   rollRival();
   lockPointer(); // first, while the tap still counts as a user gesture
-  bot.diff = DIFF[diff] || DIFF.normal;
+  if (MODES[match.mode].tourney) diff = stepDiff(DIFF[diff] ? diff : 'normal', tour.stage);
+  bot.diff = DIFF[diff] || DIFF.normal; match.baseDiff = DIFF[diff] ? diff : 'normal'; match.nextWave = false;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
-  match.you = 0; match.bot = 0; match.round = 1;
+  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank();
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
@@ -1484,13 +1492,38 @@ function startMatch(diff, mode = 'duel') {
   actx?.resume?.(); loadVoice();
   resetRound();
 }
+// ---------- Background weapon stats, per player preset (saved convict or preset fighter) ----------
+const WSTAT_KEY = 'deadair.wstats';
+const loadNum = (k) => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+const saveNum = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { /* storage unavailable */ } };
+let trackStats = true; try { trackStats = localStorage.getItem('deadair.trackStats') !== 'off'; } catch (e) { /* storage unavailable */ }
+const profKey = () => (fighterId === 'custom' ? 'c:' + (rosterSlot || 'unsaved') : 'p:' + fighterId);
+function loadWStats() { try { return JSON.parse(localStorage.getItem(WSTAT_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function saveWStats(r) { try { localStorage.setItem(WSTAT_KEY, JSON.stringify(r)); } catch (e) { /* storage unavailable */ } }
+function wRec(r, key, w) { r[key] = r[key] || {}; return (r[key][w] = r[key][w] || { shots: 0, hits: 0, dmg: 0, heads: 0, kills: 0, deaths: 0, rounds: 0, roundsWon: 0, matches: 0, matchWins: 0 }); }
+function commitRound(won) {
+  const snap = match.snap || blank(), cur = stats.you; match.snap = { ...cur };
+  if (!trackStats) return;
+  const r = loadWStats(), x = wRec(r, profKey(), wid());
+  for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) x[k] += Math.max(0, (cur[k] || 0) - (snap[k] || 0));
+  x.rounds++; if (won) x.roundsWon++; else x.deaths++;
+  saveWStats(r);
+}
+function commitMatch(won) { if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
 // After the final round: REMATCH, CHANGE WEAPONS or MAIN MENU (the board stays up until you pick)
 function showPostMatch() {
   match.post = true; banner(''); setPaused(false); player.mouseDown = false; touch.mx = touch.my = 0;
   $('touch').classList.add('hidden'); document.exitPointerLock?.();
   const won = match.you > match.bot;
-  $('pmTitle').textContent = won ? 'PARDON GRANTED' : 'DEAD AIR'; $('pmTitle').className = won ? 'won' : 'lost';
-  $('pmSub').textContent = `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
+  $('pmTitle').textContent = MODE().waves ? 'RUN OVER' : !won ? (MODE().tourney ? 'ELIMINATED' : 'DEAD AIR') : MODE().tourney && tour.stage < 2 ? 'BOUT WON' : 'PARDON GRANTED'; $('pmTitle').className = won && !MODE().waves ? 'won' : 'lost';
+  $('pmSub').textContent = MODE().waves ? `${F().name} · ${match.you} WAVE${match.you === 1 ? '' : 'S'} SURVIVED · BEST ${loadNum('deadair.bestWave')}` : `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
+  let again = 'REMATCH';
+  if (MODE().waves) again = 'RUN IT BACK';
+  if (MODE().tourney) {
+    if (won && tour.stage < 2) { tour.beaten.push(rival.name); tour.stage++; again = `NEXT: ${STAGES[tour.stage]}`; $('pmSub').textContent += ` · BRACKET: ${tour.beaten.join(' ✕ ')}`; }
+    else { if (won) $('pmTitle').textContent = 'CHAMPION'; tour.stage = 0; tour.beaten = []; again = 'NEW TOURNAMENT'; }
+  }
+  $('pmRematch').innerHTML = `${again} <span>▶</span>`;
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
@@ -1499,18 +1532,37 @@ function leaveMatch(then) {
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
 }
-$('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(stats.diff || diffId, match.mode || modeId)); };
+$('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId)); };
 $('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => openLoadout())); };
 $('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => hud.menu.classList.remove('hidden'))); };
 function endRound(playerWon) {
+  commitRound(playerWon);
   if (playerWon) match.you++; else match.bot++;
   updateHud();
+  if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
+    if (playerWon) {
+      match.state = 'roundEnd'; match.timer = 3; match.nextWave = true; match.carry = Math.min(pMax(), player.hp + 50);
+      banner(`WAVE ${match.you} CLEARED`, `+50 HP · ${rival.name} IS DOWN · NEXT CONVICT INCOMING`); hype(0.8);
+    } else {
+      const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false);
+      match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
+      banner('DEAD AIR', `SURVIVED ${match.you} WAVE${match.you === 1 ? '' : 'S'} · BEST ${best}`); setBoard(true);
+      setTimeout(() => channelSwitch(() => {}), 900); wardenSay(match.you >= 5 ? 'lw_comeback' : 'da_lose', { urgent: true });
+    }
+    return;
+  }
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
+    commitMatch(match.you > match.bot);
     match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
     const won = match.you > match.bot;
     banner(won ? 'PARDON GRANTED' : 'DEAD AIR', won ? `COLLAR OFF · DOORS OPEN · ${match.you} – ${match.bot}` : `SIGNAL LOST · ${match.you} – ${match.bot}`);
     if (!won) setTimeout(() => channelSwitch(() => {}), 900); // loser's feed cuts to static
-    if (match.mode !== 'trials') saveResult(match.you > match.bot); setBoard(true);
+    if (MODE().tourney) {
+      if (!won) banner('ELIMINATED', `OUT IN THE ${STAGES[tour.stage]} · ${match.you} – ${match.bot}`);
+      else if (tour.stage < 2) banner('BOUT WON', `${STAGES[tour.stage]} CLEARED · NEXT: ${STAGES[tour.stage + 1]}`);
+      else { banner('PARDON GRANTED', 'TOURNAMENT CHAMPION · COLLAR OFF'); saveNum('deadair.titles', loadNum('deadair.titles') + 1); }
+    }
+    if (match.mode === 'duel') saveResult(match.you > match.bot); setBoard(true);
     hype(1); hype(1, match.you > match.bot ? 'mint' : 'pink');
     wardenSay(!won ? (match.timeout ? 'da_timeout' : 'da_lose') : player.hp >= pMax() ? 'pg_win_flawless' : match.wasLow ? 'lw_comeback' : match.timeout ? 'da_timeout' : oneOf(['pg_win', 'pg_beat_volt']), { urgent: true });
   } else {
@@ -1544,9 +1596,13 @@ function lockPointer() {
 function setPaused(on) { paused = on; hud.pause.classList.toggle('hidden', !on); if (on) { player.mouseDown = false; touch.mx = touch.my = 0; } }
 $('view').value = thirdPerson ? '3p' : '1p';
 $('view').onchange = () => setView($('view').value === '3p');
+const statsBtn = $('trackStats');
+const showTrack = () => { statsBtn.textContent = 'WEAPON STATS: ' + (trackStats ? 'TRACKING ON' : 'OFF'); };
+statsBtn.onclick = () => { trackStats = !trackStats; saveNum('deadair.trackStats', trackStats ? 'on' : 'off'); try { localStorage.setItem('deadair.trackStats', trackStats ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } showTrack(); };
+$('openProfile').onclick = () => openProfile();
 const voiceBtn = $('voice');
 const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
-showVoice();
+showVoice(); showTrack();
 voiceBtn.onclick = () => { caster.voice = !caster.voice; try { localStorage.setItem('dustline.voice', caster.voice ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } if (!caster.voice) stopVoice(); showVoice(); };
 hud.pause.onclick = () => { setPaused(false); lockPointer(); };
 $('rotate').onclick = () => goFullscreenLandscape();
@@ -3874,17 +3930,20 @@ addEventListener('resize', () => { if (lo.open) sizePreview(); });
 
 // ---------- Mode select (channel select) ----------
 const MODES = {
-  duel: { name: '1V1 PARDON DUEL', jp: '恩赦デュエル', ch: '01', tag: 'RANKED / STANDARD', color: '#ff2e93', clock: 90, sd: 20, hp: MAX_HP,
-    desc: '150 HP, 90-second rounds, and DEAD AIR sudden death in the last 20. Best of 3. Wins go on your record.' },
-  sudden: { name: 'DEAD AIR SUDDEN DEATH', jp: '一撃必殺', ch: '02', tag: '1-HIT · FAST ROUNDS', color: '#ffe03a', clock: 30, sd: 15, hp: 1,
-    desc: 'One hit kills. 30-second rounds, and the arena starts closing at 0:15. Best of 3.' },
-  trials: { name: 'BOT TRIALS', jp: '練習試合', ch: '03', tag: 'PRACTICE VS AI CONVICT', color: '#2bf0ff', clock: Infinity, sd: 0, hp: MAX_HP,
-    desc: 'Practice against a random AI convict with no round clock. Nothing goes on your record.' },
+  duel: { name: '1V1 PARDON DUEL', jp: '恩赦デュエル', ch: '01', tag: 'BEST OF 3 ROUNDS', color: '#ff2e93', clock: 90, sd: 20, hp: MAX_HP,
+    desc: 'The classic. 150 HP, 90-second rounds, DEAD AIR sudden death in the last 20. First to two rounds wins. Goes on your record.' },
+  waves: { name: 'ENDLESS WAVES', jp: '無限ウェーブ', ch: '02', tag: 'ONE LIFE · NEW RIVAL EVERY WAVE', color: '#ffe03a', clock: 60, sd: 15, hp: MAX_HP, waves: true,
+    desc: 'One life. Every kill sends in a fresh convict. You heal 50 between waves and the rivals get sharper every 3 waves. How long can you stay on air?' },
+  tourney: { name: 'PARDON TOURNAMENT', jp: '恩赦トーナメント', ch: '03', tag: 'QUARTER → SEMI → GRAND FINAL', color: '#2bf0ff', clock: 90, sd: 20, hp: MAX_HP, tourney: true,
+    desc: 'Three best-of-3 bouts in a row, each rival tougher than the last. Lose once and you are out. Win the Grand Final for the pardon.' },
 };
+const STAGES = ['QUARTERFINAL', 'SEMIFINAL', 'GRAND FINAL'];
+const tour = { stage: 0, beaten: [] };
+const stepDiff = (d, n) => { const L = ['easy', 'normal', 'hard']; return L[Math.min(2, Math.max(0, L.indexOf(d) + n))]; };
 const MODE_ICON = {
   duel: '<circle cx="18" cy="20" r="11"/><circle cx="46" cy="20" r="11"/><text x="32" y="26" text-anchor="middle" class="a" font-size="16" font-weight="900">VS</text>',
-  sudden: '<path d="M32 4 C46 4 54 14 54 24 C54 32 48 36 46 40 L18 40 C16 36 10 32 10 24 C10 14 18 4 32 4Z"/><circle cx="23" cy="23" r="6" class="a"/><circle cx="41" cy="23" r="6" class="a"/>',
-  trials: '<rect x="8" y="6" width="48" height="30" rx="4"/><circle cx="24" cy="20" r="5" class="a"/><circle cx="40" cy="20" r="5" class="a"/><rect x="22" y="28" width="20" height="4" class="a"/>',
+  waves: '<path d="M2 30 Q10 14 18 30 T34 30 T50 30 T62 30" class="w"/><path d="M2 20 Q10 4 18 20 T34 20 T50 20 T62 20" class="w"/><circle cx="54" cy="8" r="5" class="a"/>',
+  tourney: '<path d="M4 6h10v8h10v12H14v8H4M60 6H50v8H40v12h10v8h10" class="w"/><rect x="26" y="14" width="12" height="16" class="a"/>',
 };
 let modeId = 'duel', diffId = 'normal';
 try { if (DIFF[localStorage.getItem('dustline.diff')]) diffId = localStorage.getItem('dustline.diff'); } catch (e) { /* storage unavailable */ }
@@ -3902,7 +3961,7 @@ const MODE = () => MODES[match.mode || modeId];
 }
 function openModes() { uiSound('click'); channelSwitch(() => { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }); }
 function pickMode(id) {
-  modeId = id; uiSound('scratch');
+  modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; }
   channelSwitch(() => { $('modes').classList.add('hidden'); openCreator(); });
 }
 $('playBot').onclick = openModes;
@@ -4155,6 +4214,31 @@ function useEntry(e, go) { // LOAD / EDIT or EQUIP FOR 1V1
     channelSwitch(() => { $('modes').classList.add('hidden'); if (cr.open) closeCreator(); openLoadout(); });
   }
 }
+// PLAYER PROFILE: weapon performance for one preset (tracked in the background)
+function renderProfile(key, title) {
+  rs.profile = { key, title };
+  const r = loadWStats()[key] || {}, rows = Object.entries(r).filter(([w]) => WEAPONS[w]).sort((a, b) => b[1].rounds - a[1].rounds);
+  const tot = rows.reduce((t, [, x]) => { for (const k in x) t[k] = (t[k] || 0) + x[k]; return t; }, {});
+  const pct = (a, b) => (b ? Math.round(100 * a / b) + '%' : '—');
+  const fav = rows[0] ? WEAPONS[rows[0][0]].name : '—';
+  const best = rows.filter(([, x]) => x.rounds >= 3).sort((a, b) => b[1].roundsWon / b[1].rounds - a[1].roundsWon / a[1].rounds)[0];
+  $('rsCount').textContent = 'PLAYER PROFILE';
+  $('rsCards').innerHTML = `<section class="pf">
+    <div class="pf-head"><button class="pf-back" type="button">◀ ROSTER</button><b>${title}</b><span>プロフィール · WEAPON PERFORMANCE</span>
+      <button class="pf-reset" type="button">${rs.confirmReset ? 'CONFIRM RESET?' : 'RESET STATS'}</button></div>
+    <div class="pf-tiles">${[['ROUNDS', tot.rounds || 0], ['ROUND W–L', `${tot.roundsWon || 0}–${tot.deaths || 0}`], ['MATCH WINS', `${tot.matchWins || 0}/${tot.matches || 0}`], ['ACCURACY', pct(tot.hits, tot.shots)], ['HEADSHOTS', tot.heads || 0], ['DAMAGE', Math.round(tot.dmg || 0)],
+      ['MOST USED', fav], ['BEST WIN RATE', best ? WEAPONS[best[0]].name : '—'], ['BEST WAVE', loadNum('deadair.bestWave')], ['TITLES', loadNum('deadair.titles')]].map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('')}</div>
+    ${rows.length ? `<table class="pf-t"><thead><tr><th>WEAPON</th><th>ROUNDS</th><th>W–L</th><th>WIN %</th><th>ACC</th><th>DMG / RND</th><th>HS</th><th>KILLS</th></tr></thead><tbody>` +
+      rows.map(([w, x]) => `<tr><td><i style="background:${CAT_COLOR[GEAR[w]?.cat] || '#fff'}"></i>${WEAPONS[w].name}</td><td>${x.rounds}</td><td>${x.roundsWon}–${x.deaths}</td><td>${pct(x.roundsWon, x.rounds)}</td><td>${pct(x.hits, x.shots)}</td><td>${x.rounds ? Math.round(x.dmg / x.rounds) : 0}</td><td>${x.heads}</td><td>${x.kills}</td></tr>`).join('') + `</tbody></table>`
+      : `<p class="pf-none">No rounds on file yet. Play a few matches with this convict and every weapon's numbers show up here.</p>`}
+    <p class="pf-note">${trackStats ? 'Stats are recorded in the background after every round.' : 'Stat tracking is OFF (turn it on from the main menu).'}</p></section>`;
+  $('rsCards').querySelector('.pf-back').onclick = () => { uiSound('click'); rs.profile = null; renderRoster(); };
+  $('rsCards').querySelector('.pf-reset').onclick = () => {
+    if (!rs.confirmReset) { rs.confirmReset = true; renderProfile(key, title); setTimeout(() => { rs.confirmReset = false; if (rs.profile) renderProfile(key, title); }, 3000); return; }
+    const all = loadWStats(); delete all[key]; saveWStats(all); rs.confirmReset = false; rsFlash('STATS RESET'); renderProfile(key, title);
+  };
+}
+function openProfile() { openRoster(); renderProfile(profKey(), F().name); }
 function renderRoster() {
   $('rsCards').innerHTML = roster.map((e, i) => {
     const c = e.c, pal = PALETTES[c.pal].c, sel = e.id === rosterSlot && fighterId === 'custom';
@@ -4162,7 +4246,7 @@ function renderRoster() {
       <div class="rs-mug"><span class="rs-cell">CELL ${String(i + 1).padStart(2, '0')}</span><img alt="" src="${rosterThumb(e)}"><i class="rs-h"></i></div>
       <div class="rs-info"><b>${c.name || 'NO-NAME'} <span>//</span> ${rsCode(e)}</b><span class="rs-kind">${c.kind.toUpperCase()}</span><span class="rs-crime">${CRIMES[c.crime].name}</span>
       <span class="rs-gear">${rsGear(c)}</span><span class="rs-w">PREFERRED: ${WEAPONS[e.w].name}</span></div>
-      <div class="rs-act"><button data-a="edit">LOAD / EDIT</button><button data-a="equip" class="hot">EQUIP FOR 1V1</button><button data-a="dup" ${roster.length >= ROSTER_MAX ? 'disabled' : ''}>DUPLICATE</button><button data-a="code">COPY CODE</button><button data-a="del" class="del">${rs.confirm === e.id ? 'CONFIRM EXPUNGE?' : 'EXPUNGE FILE'}</button></div>
+      <div class="rs-act"><button data-a="edit">LOAD / EDIT</button><button data-a="equip" class="hot">EQUIP FOR 1V1</button><button data-a="dup" ${roster.length >= ROSTER_MAX ? 'disabled' : ''}>DUPLICATE</button><button data-a="prof">PROFILE</button><button data-a="code">COPY CODE</button><button data-a="del" class="del">${rs.confirm === e.id ? 'CONFIRM EXPUNGE?' : 'EXPUNGE FILE'}</button></div>
     </article>`;
   }).join('') + (roster.length < ROSTER_MAX ? `<article class="rs-card rs-empty"><div class="rs-mug"><span class="rs-cell">CELL ${String(roster.length + 1).padStart(2, '0')}</span><b>EMPTY<br>CELL</b></div><div class="rs-info"><b>VACANCY</b><span class="rs-gear">Build a convict in the Creator and hit SAVE CONVICT // LOCK DOSSIER.</span></div></article>` : '');
   $('rsCount').textContent = `${roster.length} / ${ROSTER_MAX} FILED`;
@@ -4170,6 +4254,7 @@ function renderRoster() {
     const id = b.closest('.rs-card').dataset.id, e = roster.find((x) => x.id === id); if (!e) return;
     const a = b.dataset.a;
     if (a === 'edit' || a === 'equip') return useEntry(e, a);
+    if (a === 'prof') { uiSound('click'); return renderProfile('c:' + e.id, e.c.name || 'NO-NAME'); }
     if (a === 'dup') {
       if (roster.length >= ROSTER_MAX) return; const d = rosterNew(e.c, e.w);
       d.c.name = (e.c.name || 'NO-NAME').slice(0, 11) + ' II'; d.c.inmate = String(1000 + Math.floor(Math.random() * 8999));

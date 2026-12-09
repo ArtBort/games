@@ -157,3 +157,9 @@ Six weapons on one 12-point budget (Damage / Fire rate / Range / Handling), each
 ## Body motion and random rivals
 - `animateBody()` drives both fighters: distance-based gait, hips shifting over the planted foot, lean into speed (with lag), strafe steps, airborne tuck, gun at the shoulder when aiming, carried lower on a run, recoil kick, breathing at rest, and a flinch on every hit.
 - Every match rolls a new rival (`rollRival()`): usually a freshly generated convict with a random callsign, sometimes a preset fighter, with a random weapon model. Name shows on the scoreboard, intro and board.
+
+## Modes, post-match, stats
+- Modes: **1V1 PARDON DUEL** (best of 3), **ENDLESS WAVES** (one life, new random rival each wave, +50 HP between waves, difficulty steps up every 3 waves, best wave saved), **PARDON TOURNAMENT** (quarterfinal → semifinal → grand final, best of 3 each, rising difficulty; lose once and you're out).
+- Post-match panel: REMATCH / NEXT BOUT / RUN IT BACK, CHANGE WEAPONS (back to loadout), MAIN MENU.
+- Full-auto guns: YARD RIFLE, CELL BUZZER (SMG), ION SPITTER (plasma). Light aim assist, floating damage numbers.
+- Weapon stats are tracked in the background per player preset (saved convict or preset fighter) in localStorage `deadair.wstats`; toggle on the main menu. PLAYER PROFILE (main menu, or PROFILE on a roster card) shows per-weapon rounds, W–L, win %, accuracy, damage per round, headshots, kills.
