@@ -762,7 +762,7 @@ function resolveCircle(pos, r, reach = STEP_UP) {
     }
   }
 }
-const ray = new THREE.Raycaster();
+const ray = new THREE.Raycaster(); ray.layers.enableAll(); // merged static meshes keep raycasting on a hidden layer
 function blocked(from, to) {
   const dir = to.clone().sub(from); const dist = dir.length(); dir.normalize();
   ray.set(from, dir); ray.far = dist;
@@ -1461,7 +1461,7 @@ function updateHud() {
 // ---------- Game state ----------
 const keys = {};
 const player = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, hp: MAX_HP, ammo: MAG, reload: 0, cd: 0, ads: false, crouch: false, eye: EYE_STAND, vel: new THREE.Vector3(), mouseDown: false, recoil: 0 };
-const botMesh = makeRival({ rim: 0xffc0e0 });
+const botMesh = makeRival({ rim: 0xffc0e0 }); botMesh.userData.dynamic = true;
 // The player's own character (seen in third person): a mint-and-violet look so it reads differently from VOLT.
 // Floating health bar over VOLT's head (always faces the camera).
 const botBar = new THREE.Group();
@@ -3367,7 +3367,7 @@ function applyLoadout() {
   const f = F(), model = W().model;
   // third-person body
   scene.remove(playerMesh);
-  playerMesh = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: model });
+  playerMesh = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: model }); playerMesh.userData.dynamic = true;
   playerMesh.visible = false; scene.add(playerMesh);
   playerGunTip = new THREE.Object3D(); playerGunTip.position.set(0.14, 1.3, 0.85); playerMesh.add(playerGunTip);
   // first-person weapon model
@@ -3436,7 +3436,7 @@ const muzzleWorld = () => (thirdPerson ? playerGunTip : flash).getWorldPosition(
 
 // ---- Projectiles ----
 const projs = [], zones = [], smokes = [];
-const _pr = new THREE.Raycaster(), _UP = new THREE.Vector3(0, 1, 0);
+const _pr = new THREE.Raycaster(); _pr.layers.enableAll(); const _UP = new THREE.Vector3(0, 1, 0);
 function spawnProj(p) { p.mesh.position.copy(p.pos); scene.add(p.mesh); projs.push(p); }
 function killProj(i) { const p = projs[i]; scene.remove(p.mesh); projs.splice(i, 1); }
 function updateProjs(dt) {
@@ -5087,7 +5087,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -5156,3 +5156,75 @@ $('playBot').onclick = () => {
   channelSwitch(() => { cancelAnimationFrame(lb.raf); startMatch(diffId, modeId); }, true);
 };
 showLobby();
+
+// ---------- PERFORMANCE: merge everything that never moves into one mesh per material ----------
+// The yard is ~3,800 meshes; drawn one by one that is 2,000+ draw calls a frame. Static ones get baked together;
+// the originals stay (on a hidden layer) so bullets and line-of-sight still hit them exactly as before.
+const PERF = { merged: 0, calls: 0 };
+const _snap = new Map();
+const _matSnap = new Map();
+const matState = (m) => `${m.color?.getHexString()}|${m.emissive?.getHexString()}|${m.emissiveIntensity}|${m.opacity}|${m.visible}|${m.map?.uuid}`;
+const matSig = (m) => { const t = m.map; return [m.type, m.color?.getHexString(), m.emissive?.getHexString(), m.emissiveIntensity, m.transparent, m.opacity, m.side, m.depthWrite, m.blending, m.alphaTest, m.toneMapped, m.fog,
+  m.gradientMap?.uuid, m.customProgramCacheKey?.(), t ? [t.source.uuid, t.repeat.x, t.repeat.y, t.offset.x, t.offset.y, t.rotation, t.wrapS, t.wrapT, t.center.x, t.center.y].join(',') : ''].join('|'); };
+function snapStatic() { scene.updateMatrixWorld(true); scene.traverse((o) => { if (o.isMesh) { _snap.set(o, o.matrixWorld.clone()); if (!Array.isArray(o.material)) _matSnap.set(o.material, matState(o.material)); } }); }
+function isDynamic(o) {
+  for (let q = o; q; q = q.parent) if (q.userData.dynamic || q === camera || !q.visible) return true;
+  return false;
+}
+function mergeStatic() {
+  scene.updateMatrixWorld(true);
+  const groups = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.layers.mask !== 1) return;
+    const g = o.geometry, pos = g && g.attributes.position;
+    if (!pos || pos.isInterleavedBufferAttribute || !g.attributes.normal || o.material.vertexColors || o.morphTargetInfluences) return;
+    const was = _snap.get(o); if (!was || !was.equals(o.matrixWorld) || isDynamic(o)) return; // moved since load, or flagged
+    const animated = _matSnap.get(o.material) !== matState(o.material); // material changed since load: keep it to itself
+    const key = (animated ? o.material.uuid : matSig(o.material)) + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+    (groups.get(key) || groups.set(key, []).get(key)).push(o);
+  });
+  const nm = new THREE.Matrix3(), v = new THREE.Vector3();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    let nv = 0, ni = 0; const uv = list.every((o) => o.geometry.attributes.uv);
+    for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = uv ? new Float32Array(nv * 2) : null, I = new Uint32Array(ni);
+    let vo = 0, io = 0;
+    for (const o of list) {
+      const g = o.geometry, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv; nm.getNormalMatrix(o.matrixWorld);
+      for (let i = 0; i < pa.count; i++) {
+        v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); P.set([v.x, v.y, v.z], (vo + i) * 3);
+        v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N.set([v.x, v.y, v.z], (vo + i) * 3);
+        if (U) { U[(vo + i) * 2] = ua.getX(i); U[(vo + i) * 2 + 1] = ua.getY(i); }
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) I[io++] = g.index.getX(i) + vo; else for (let i = 0; i < pa.count; i++) I[io++] = i + vo;
+      vo += pa.count;
+      o.layers.set(5); // stop drawing the original; raycasts still see it
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    if (U) geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+    geo.setIndex(new THREE.BufferAttribute(I, 1)); geo.computeBoundingSphere(); geo.computeBoundingBox();
+    const m = new THREE.Mesh(geo, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
+    m.raycast = () => {}; m.matrixAutoUpdate = false; m.userData.merged = true; scene.add(m);
+    PERF.merged += list.length;
+  }
+}
+// QUALITY: LOW / MEDIUM / HIGH (resolution, shadows, extra lights). Phones default to MEDIUM.
+const QUALITY = { low: { pr: 0.75, shadows: false, lights: false }, medium: { pr: 1, shadows: true, lights: true }, high: { pr: 2, shadows: true, lights: true } };
+let quality = 'high';
+try { quality = localStorage.getItem('deadair.quality') || (IS_TOUCH ? 'medium' : 'high'); } catch (e) { /* storage unavailable */ }
+const _extraLights = [];
+function applyQuality(q) {
+  quality = QUALITY[q] ? q : 'medium'; const Q = QUALITY[quality];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr)); renderer.setSize(innerWidth, innerHeight, false);
+  if (sun.castShadow !== Q.shadows) { sun.castShadow = Q.shadows; }
+  if (!_extraLights.length) scene.traverse((o) => { if (o.isPointLight && o !== flash) _extraLights.push(o); });
+  for (const l of _extraLights) l.visible = Q.lights;
+  try { localStorage.setItem('deadair.quality', quality); } catch (e) { /* storage unavailable */ }
+  const b = $('quality'); if (b) b.textContent = `GRAPHICS: ${quality.toUpperCase()}`;
+}
+$('quality').onclick = () => { applyQuality({ low: 'medium', medium: 'high', high: 'low' }[quality]); uiSound('click'); };
+setTimeout(snapStatic, 300);
+setTimeout(() => { mergeStatic(); applyQuality(quality); }, 1600);
+window.__dustline.PERF = PERF;
