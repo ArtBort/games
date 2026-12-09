@@ -482,6 +482,9 @@
   .pm-row button { font-family: var(--disp); font-style: normal; font-size: 20px; padding: 5px 18px; border: 3px solid #14101e; cursor: pointer; transform: skewX(-8deg); box-shadow: 4px 4px 0 #0a0616; }
   #pmRematch { background: #ffe03a; color: #14101e; } #pmRematch span { color: #ff2e93; } #pmWeapons { background: #2bf0ff; color: #14101e; } #pmMenu { background: #fff; color: #14101e; }
   @media (max-height: 520px), (max-width: 820px) { #postMatch { bottom: 3%; padding: 5px 12px; } #postMatch p { font-size: 11px; margin-bottom: 5px; } .pm-row button { font-size: 14px; padding: 3px 10px; } #postMatch small { display: none; } }
+  .dmgnum { position: absolute; z-index: 20; transform: translate(-50%,-50%); font-family: var(--disp); font-size: 22px; color: #fff; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; pointer-events: none; animation: dmgUp .7s ease-out forwards; }
+  .dmgnum.head { color: #ffe03a; font-size: 28px; } .dmgnum.big { font-size: 34px; color: #ff9a3a; } .dmgnum.head.big { color: #ffe03a; }
+  @keyframes dmgUp { 0% { opacity: 1; transform: translate(-50%,-50%) scale(1.4); } 20% { transform: translate(-50%,-70%) scale(1); } 100% { opacity: 0; transform: translate(-50%,-180%) scale(.9); } }
 </style>
 </head>
 <body>
