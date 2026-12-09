@@ -1,4 +1,4 @@
-# DUSTLINE
+# DEAD AIR
 
 Original 3D 1v1 arena shooter prototype (browser, Three.js).
 
@@ -51,3 +51,12 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - PIXIE TAPE + CAPSULE CANNON: random GLUE / SMOKE / BOUNCY BOMB / HEAL capsules; the hopper shows the next one.
 - Japanese signage uses Dela Gothic One (OFL 1.1, Google Fonts).
 - Kenney / Quaternius CC0 packs could not be downloaded from the build machine, so VFX are hand-made flat shapes following the doc's recolor guide.
+
+### DEAD AIR: loadout menu + death-row broadcast (Dec 9)
+- Title is now DEAD AIR (デッド・エアー): start screen, loadout, billboards, jumbotron.
+- GEAR button opens the Weapon Select & Loadout screen, styled as a prisoner-intake broadcast: weapon carousel, 3D turntable preview with callouts, segmented stats, crowd hype rating, perk stickers, Human/Humanoid/Robot synergy, sponsor stickers, CLEARED FOR ARENA stamp, scratch/click sounds.
+- 6 playable weapons (adds BOOMBLOCK and JUMPSTART). Any fighter can use any weapon; signature pairings get +10% damage.
+- Death-row perks: ENCORE, COLLAR OVERLOAD, PAPARAZZI, SPONSOR GIFT, RATINGS SPIKE, COMMUTED SENTENCE.
+- Fighters are framed as convicts (inmate number, crime, sentence) and wear glowing restraint collars and ankle cuffs.
+- 90 s round clock. At 0:20, DEAD AIR sudden death: the arena closes in (outside it your collar shocks you) and all damage overloads +25%. At 0:00 the fighter with more health wins.
+- The jumbotron shows whichever convict is leading the duel. Camera drones, LIVE BROADCAST / sponsor banners, prisoner barcodes, CONVICT ZONE and NO PARDON BEYOND THIS LINE stencils, hazard blast walls. Graffiti stays off for now.

@@ -1,4 +1,4 @@
-// DUSTLINE — 1v1 arena shooter prototype (vs bot).
+// DEAD AIR (デッド・エアー) — 1v1 death-row broadcast arena shooter (vs bot).
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 
@@ -446,19 +446,26 @@ const stadium = { spots: [], beams: [], screens: null, t: 0 };
   }
 }
 function drawJumbotron() {
-  const s = stadium.screens, key = `${match.you}-${match.bot}-${match.round}-${match.state === 'menu'}`;
+  const lead = match.state === 'menu' ? '' : player.hp > bot.hp + 0.5 ? 'you' : bot.hp > player.hp + 0.5 ? 'bot' : 'even';
+  const s = stadium.screens, key = `${match.you}-${match.bot}-${match.round}-${match.state === 'menu'}-${lead}-${Math.ceil(match.clock ?? 0)}-${match.sd}`;
   if (s.key === key) return; s.key = key;
   const g = s.canvas.getContext('2d'), w = s.canvas.width, h = s.canvas.height;
   g.fillStyle = '#0c0a14'; g.fillRect(0, 0, w, h);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (match.state === 'menu') {
-    g.font = '900 96px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText('DUSTLINE', w / 2, h / 2 - 20);
-    g.font = '900 40px "Bangers", Impact, sans-serif'; g.fillStyle = '#ff2e93'; g.fillText('FIGHT NIGHT', w / 2, h / 2 + 60);
+    g.font = '900 104px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText('DEAD AIR', w / 2, h / 2 - 34);
+    g.font = '900 34px "Dela Gothic One", "Noto Sans JP", sans-serif'; g.fillStyle = '#ffffff'; g.fillText('デッド・エアー', w / 2, h / 2 + 22);
+    g.font = '900 40px "Bangers", Impact, sans-serif'; g.fillStyle = '#ff2e93'; g.fillText('● DEATH ROW LIVE', w / 2, h / 2 + 60);
   } else {
-    g.font = '900 54px "Bangers", Impact, sans-serif';
-    g.fillStyle = '#20e3b2'; g.fillText('YOU', w * 0.22, 70); g.fillStyle = '#ff2e93'; g.fillText('VOLT', w * 0.78, 70);
-    g.font = '900 120px "Bangers", Impact, sans-serif'; g.fillStyle = '#fff'; g.fillText(`${match.you} – ${match.bot}`, w / 2, 150);
-    g.font = '900 36px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600'; g.fillText(`ROUND ${match.round}`, w / 2, 225);
+    // whoever is winning the duel takes over the big screen
+    if (lead === 'you' || lead === 'bot') { g.fillStyle = lead === 'you' ? '#1fa6a0' : '#ff2e93'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let x = -h; x < w; x += 60) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 26, h); g.lineTo(x + 26 + h, 0); g.lineTo(x + h, 0); g.fill(); } }
+    g.font = '900 30px "Bangers", Impact, sans-serif'; g.fillStyle = match.sd ? '#ffe600' : '#ff2e55'; g.fillText(match.sd ? '☠ DEAD AIR · SUDDEN DEATH' : '● LIVE · DEAD AIR', w / 2, 30);
+    g.font = '900 92px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffffff'; g.strokeStyle = '#14101e'; g.lineWidth = 10;
+    const name = lead === 'you' ? F().name : lead === 'bot' ? 'VOLT' : 'DEAD EVEN';
+    g.strokeText(name, w / 2, 108, w - 30); g.fillText(name, w / 2, 108, w - 30);
+    g.font = '900 34px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffe600';
+    g.fillText(lead === 'even' ? `ROUND ${match.round}` : `LEADS THE DUEL · ROUND ${match.round}`, w / 2, 168, w - 30);
+    g.font = '900 46px "Bangers", Impact, sans-serif'; g.fillStyle = '#fff'; g.fillText(`${match.you} – ${match.bot}   ·   ${fmtClock(match.clock ?? 0)}`, w / 2, 222);
   }
   s.tex.needsUpdate = true;
 }
@@ -530,9 +537,9 @@ function dumpster() {
     ['RHYTHM IS LAW', 'リズムは法律だ', '#ff7a1a', '#2a1a4a'],
     ['STAY IN LINE.', 'STAY IN TUNE. 整列せよ', '#9a5cff', '#ffe600'],
     ['VOLTAGE+', 'エナジー全開 ⚡ DRINK LOUD', '#ffe600', '#14101e'],
-    ['NEO DUSTLINE CORP', '未来はここにある', '#ff2e93', '#ffffff'],
-    ['FIGHT NIGHT', '毎週金曜日 LIVE', '#20e3b2', '#14101e'],
-    ['SKATE OR DIE?', 'ローラー禁止 NO SKATING', '#ff7a1a', '#ffffff'],
+    ['DEAD AIR', 'デッド・エアー 毎晩LIVE', '#ff2e93', '#ffffff'],
+    ['WIN YOUR PARDON', '恩赦は視聴率しだい', '#20e3b2', '#14101e'],
+    ['NO PARDON BEYOND THIS LINE', '死刑囚チャンネル', '#ff7a1a', '#ffffff'],
   ];
   let i = 0;
   for (let side = 0; side < 4; side++) for (const off of [-9, 9]) {
@@ -824,6 +831,12 @@ function makeRival(c = {}) {
   const strap = part(box(0.07, 0.62, 0.05), phones, 0, 1.36, 0.2, 'body', g, 0.008); strap.rotation.z = 0.75;
   part(box(0.12, 0.08, 0.06), stripe, 0.04, 1.38, 0.23, 'body', g, 0.008);              // buckle
   part(box(0.18, 0.14, 0.1), phones, -0.2, 1.05, 0.12, 'body', g, 0.012);             // gadget pouch
+  if (c.convict !== false) {
+    const glow = new THREE.MeshBasicMaterial({ color: c.stripe ?? 0xffe600 });
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 5, 12).rotateX(Math.PI / 2), glow); collar.position.set(0, 1.71, 0); outline(collar, 0.012); g.add(collar);
+    const tag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xff2e55 })); tag.position.set(0, 1.69, 0.15); g.add(tag); // blinking tracker light
+    for (const hipJ of [g.children[0], g.children[1]]) { const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 5, 12).rotateX(Math.PI / 2), glow); cuff.position.set(0, -0.66, 0.02); outline(cuff, 0.01); hipJ.add(cuff); }
+  }
   if (c.extras) c.extras({ part, M, box, ball, cap, g, hideSpikes: () => g.children.forEach((ch) => { if (ch.userData.spike) ch.visible = false; }) });
   // last child: the weapon
   const gun = new THREE.Group(); gun.position.set(0.14, 1.36, 0.42); g.add(gun);
@@ -932,7 +945,7 @@ function hype(amount, team = null) {
 }
 
 // ---------- Announcer: MC DECIBEL, on a booth at the east side ----------
-const mc = makeRival({ jacket: 0xffe600, stripe: 0x14101e, hair: 0x14101e, shoe: 0xffffff, skin: 0x6b4630, visor: 0xff2e93, pants: 0x14101e, iris: '#ffb03a', rim: 0xffd9a0 });
+const mc = makeRival({ convict: false, jacket: 0xffe600, stripe: 0x14101e, hair: 0x14101e, shoe: 0xffffff, skin: 0x6b4630, visor: 0xff2e93, pants: 0x14101e, iris: '#ffb03a', rim: 0xffd9a0 });
 {
   const bx = ARENA + 3.2, bh = WALL_H + 1.4;
   const booth = new THREE.Mesh(new THREE.BoxGeometry(3, bh, 4), toon(0xff2e93));
@@ -1084,7 +1097,7 @@ function updateHud() {
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
-  $('roundLbl').textContent = 'ROUND ' + match.round;
+  $('roundLbl').textContent = `ROUND ${match.round} · ${fmtClock(match.clock ?? ROUND_TIME)}`;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -1136,23 +1149,23 @@ for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
-  Object.assign(player, { hp: MAX_HP, ammo: W().mag, nextCap: rollCapsule(), beatCombo: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
+  Object.assign(player, { hp: MAX_HP, ammo: W().mag, nextCap: rollCapsule(), beatCombo: 0, boomHits: 0, clampT: [-9, -9], clampSide: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
   player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0);
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   clearProjs();
-  Object.assign(bot, { blind: 0, tag: 0, glued: 0, ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
+  Object.assign(bot, { blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
-  match.state = 'countdown'; match.lowYou = match.lowBot = false;
+  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = ROUND_TIME; match.sd = false; document.body.classList.remove('deadair');
   const n = match.round;
   if (n === 1) {
     match.timer = 12;
     match.intro = [
-      { t: 11.9, b: 'FIGHT NIGHT', sub: 'LIVE FROM DUSTLINE', say: 'intro', hype: 0.5 },
+      { t: 11.9, b: 'DEATH ROW LIVE', sub: 'ONE PARDON ON THE LINE', say: 'intro', hype: 0.5 },
       { t: 8.0, b: F().name, sub: F().tag, say: 'mint', team: 'mint' },
-      { t: 5.5, b: 'VOLT', sub: 'THE SPARK OF THE STREETS', say: 'pink', team: 'pink' },
+      { t: 5.5, b: 'VOLT', sub: 'INMATE #0001 · GRID SABOTAGE', say: 'pink', team: 'pink' },
       { t: 2.1, say: 'round1' },
     ];
   } else {
@@ -1559,6 +1572,9 @@ function updateBot(dt) {
   if (match.state !== 'playing') return;
   const D = bot.diff;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt);
+  if (bot.kb && bot.kb.lengthSq() > 0.01) { bot.pos.addScaledVector(bot.kb, dt); bot.kb.multiplyScalar(Math.max(0, 1 - dt * 6)); resolveCircle(bot.pos, PLAYER_R); }
+  if (bot.stun > 0) { bot.stun -= dt; botMesh.rotation.z = Math.sin(performance.now() / 40) * 0.06; return; } // shocked: twitching in place
+  botMesh.rotation.z = 0;
   const eye = botEye(), aim = playerAimPoint();
   const toPlayer = aim.clone().sub(eye), flat = toPlayer.clone().setY(0);
   const dist = toPlayer.length();
@@ -1620,6 +1636,7 @@ function updateBot(dt) {
   }
   if (move.lengthSq() > D.speed * D.speed) move.setLength(D.speed);
   if (bot.blind > 0) { const t = performance.now(); move.set(Math.sin(t / 210) * 1.6, 0, Math.cos(t / 270) * 1.6); } // stumbling, blinded
+  if (match.sd && outside(bot.pos, zone.r - 1.5)) move.set(-bot.pos.x, 0, -bot.pos.z).setLength(D.speed); // get inside the closing zone
   move.multiplyScalar(botStatusMult());
   // look: at the player when visible, else where you were last seen (in cover) or where it's going
   if (sees) desiredYaw = Math.atan2(flat.x, flat.z);
@@ -1671,7 +1688,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.5));
   tracer(muzzle, end, 0x20e3b2);
   if (hit) {
-    const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1);
+    const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult();
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg;
     hurtFlash(head); sfx('hurt');
@@ -1683,7 +1700,134 @@ function botShoot(dist, aim, selfSpeed = 0) {
   }
 }
 
-// ---------- Fighters & signature weapons (from the DUSTLINE asset & character doc) ----------
+// ---------- DEAD AIR broadcast: round clock, sudden death, closing arena ----------
+const ROUND_TIME = 90, SD_TIME = 20, SD_MIN = 6;
+const zone = { r: ARENA, walls: [] };
+{
+  const tex = canvasTex(512, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let x = -h; x < w + h; x += 48) { g.fillStyle = (x / 48) % 2 ? 'rgba(255,46,147,0.75)' : 'rgba(255,224,58,0.75)'; g.beginPath(); g.moveTo(x, h); g.lineTo(x + 24, h); g.lineTo(x + 24 + h, 0); g.lineTo(x + h, 0); g.fill(); }
+    g.fillStyle = '#14101e'; g.fillRect(0, h * 0.34, w, h * 0.34);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 64px "Bangers", Impact, sans-serif'; g.fillText('DEAD AIR · デッド・エアー', w / 2, h / 2, w - 20);
+  });
+  tex.repeat.set(4, 1);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+  for (let k = 0; k < 4; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 5), mat); m.visible = false; m.position.y = 2.5; m.rotation.y = k * Math.PI / 2; scene.add(m); zone.walls.push(m); }
+}
+const outside = (pos, r) => Math.abs(pos.x) > r || Math.abs(pos.z) > r;
+function updateBroadcast(dt) {
+  if (match.state !== 'playing') return;
+  match.clock = Math.max(0, match.clock - dt);
+  if (!match.sd && match.clock <= SD_TIME) {
+    match.sd = true; banner('DEAD AIR', 'SUDDEN DEATH · ARENA CLOSING · PERKS OVERLOAD'); hype(1);
+    document.body.classList.add('deadair'); setTimeout(() => { if (match.state === 'playing') banner(''); }, 2200);
+  }
+  zone.r = match.sd ? SD_MIN + (ARENA - SD_MIN) * (match.clock / SD_TIME) : ARENA;
+  zone.walls.forEach((m, k) => {
+    m.visible = match.sd; if (!m.visible) return;
+    const r = zone.r; m.scale.x = r; // plane is 2 wide
+    m.position.set(k === 1 ? r : k === 3 ? -r : 0, 2.5, k === 0 ? r : k === 2 ? -r : 0);
+    m.material.map.offset.x = (performance.now() / 4000) % 1;
+  });
+  if (match.sd) { // outside the closing broadcast zone: the collar shocks you
+    if (player.hp > 0 && outside(player.pos, zone.r)) {
+      player.hp -= 14 * dt; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
+      if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); return; }
+    }
+    if (!bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
+  }
+  if (match.clock <= 0) { // time: the ratings decide (more health left wins)
+    banner('TIME!', 'DECISION BY RATINGS');
+    if (player.hp >= bot.hp) { bot.dead = true; bot.death = startDeath(botMesh, bot.yaw); stats.you.kills++; endRound(true); }
+    else { player.hp = 0; stats.bot.kills++; endRound(false); }
+  }
+}
+const sdMult = () => (match.sd ? 1.25 : 1); // PERKS OVERLOAD: everything hits harder on dead air
+function fmtClock(t) { const s = Math.ceil(t); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
+
+// ---------- Death-row broadcast dressing: stencils, sponsor banners, barcodes, blast walls, camera drones ----------
+{
+  const plane = (w, h, draw, x, y, z, ry, rx = 0) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: canvasTex(Math.round(w * 64), Math.round(h * 64), draw), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+    m.position.set(x, y, z); m.rotation.set(rx, ry, 0, 'YXZ'); scene.add(m); return m;
+  };
+  const stencilTxt = (big, small, color) => (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `900 ${h * 0.5}px "Bangers", Impact, sans-serif`; g.fillText(big, w / 2, h * 0.38, w - 10);
+    g.font = `900 ${h * 0.24}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(small, w / 2, h * 0.8, w - 10);
+  };
+  for (const sgn of [1, -1]) {
+    plane(6, 2, stencilTxt('CONVICT ZONE', '受刑者区域', 'rgba(255,224,58,0.8)'), 4.6 * sgn, 0.014, sgn * -19.5, sgn > 0 ? Math.PI : 0, -Math.PI / 2);
+    plane(9, 1.6, stencilTxt('NO PARDON BEYOND THIS LINE', '恩赦なし', 'rgba(255,255,255,0.7)'), sgn * 11, 0.014, 0, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, -Math.PI / 2);
+  }
+  // the pardon line itself: a hazard stripe across the middle of the arena
+  plane(ARENA * 2, 0.45, (g, w, h) => { for (let x = 0; x < w; x += 32) { g.fillStyle = (x / 32) % 2 ? '#14101e' : '#ffe03a'; g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); } }, 0, 0.013, 0, 0, -Math.PI / 2);
+  // wall signage, facing into the arena
+  const SPONSORS = [['NEO-FIZZ', 'ネオフィズ', '#ff2e93'], ['PON-PON CO.', 'ポンポン', '#ff7a1a'], ['OMNIVISION', '全視テレビ', '#2bf0ff'], ['KROMACOAT', 'クロマ塗料', '#ffe03a']];
+  for (let side = 0; side < 4; side++) {
+    const ang = side * Math.PI / 2, nx = Math.sin(ang), nz = Math.cos(ang), tx = Math.cos(ang), tz = -Math.sin(ang), d = ARENA - 0.25;
+    const at = (off, y) => [-nx * d + tx * off, y, -nz * d + tz * off];
+    const live = side % 2 === 0;
+    plane(5.2, 1.1, (g, w, h) => { // LIVE BROADCAST / DEAD AIR logo banners
+      g.fillStyle = '#14101e'; g.fillRect(0, 0, w, h); g.fillStyle = live ? '#ff2e55' : '#ffe03a'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = live ? '#ff2e55' : '#ffffff';
+      g.font = `900 ${h * 0.5}px "Bangers", Impact, sans-serif`; g.fillText(live ? '● LIVE BROADCAST' : 'DEAD AIR', w / 2, h * 0.42, w - 20);
+      g.fillStyle = '#ffe03a'; g.font = `900 ${h * 0.2}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(live ? '生放送 · 死刑囚チャンネル' : 'デッド・エアー · 恩赦をかけて', w / 2, h * 0.8, w - 20);
+    }, ...at(0, 4.0), ang);
+    const [name, jp, col] = SPONSORS[side];
+    plane(2.6, 1.1, (g, w, h) => { // katakana sponsor sticker
+      g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 18); g.fill(); g.strokeStyle = '#14101e'; g.lineWidth = 8; g.stroke();
+      g.fillStyle = '#14101e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `900 ${h * 0.34}px "Bangers", Impact, sans-serif`; g.fillText(name, w / 2, h * 0.38, w - 24);
+      g.font = `900 ${h * 0.24}px "Dela Gothic One", "Noto Sans JP", sans-serif`; g.fillText(jp, w / 2, h * 0.72, w - 24);
+    }, ...at(-4.6, 4.0), ang).rotation.z = 0.06;
+    plane(2.4, 0.6, (g, w, h) => { // prisoner tracking barcode
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#14101e';
+      for (let x = 8; x < w - 8;) { const bw = 2 + ((x * 7919) % 5); g.fillRect(x, 6, bw, h - 22); x += bw + 2 + ((x * 104729) % 4); }
+      g.font = `700 ${h * 0.22}px monospace`; g.textAlign = 'center'; g.fillText(`INMATE TRACK ${4040 + side * 1111}`, w / 2, h - 6);
+    }, ...at(4.6, 4.1), ang);
+    // hazard-yellow blast wall cladding at the base of each wall corner
+    for (const off of [-17.5, 17.5]) plane(4, 1.5, (g, w, h) => {
+      g.fillStyle = '#ffe03a'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#14101e'; for (let x = -h; x < w; x += 44) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 20, h); g.lineTo(x + 20 + h, 0); g.lineTo(x + h, 0); g.fill(); }
+      g.fillStyle = '#14101e'; g.fillRect(0, h * 0.36, w, h * 0.3); g.fillStyle = '#ffe03a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `900 ${h * 0.22}px "Bangers", Impact, sans-serif`; g.fillText('BLAST WALL · 爆風壁', w / 2, h * 0.52, w - 10);
+    }, ...at(off, 0.78), ang);
+  }
+}
+// Floating camera drones: chunky toy quadcopters with a blinking REC light, always watching the fighters.
+const drones = [];
+{
+  const body = toon(0xf4f2ff), dark = toon(0x14101e), lens = new THREE.MeshBasicMaterial({ color: 0x2bf0ff });
+  for (let i = 0; i < 3; i++) {
+    const d = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), body); shell.scale.set(1.2, 0.75, 1); outline(shell, 0.03); d.add(shell);
+    const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.2, 10).rotateX(Math.PI / 2), dark); cam.position.set(0, -0.08, 0.3); outline(cam, 0.02); d.add(cam);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.08, 10), lens); glass.position.set(0, -0.08, 0.41); d.add(glass);
+    const rec = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff2e55 })); rec.position.set(0.18, 0.18, 0.12); d.add(rec);
+    const rotors = [];
+    for (const [x, z] of [[-0.45, -0.35], [0.45, -0.35], [-0.45, 0.35], [0.45, 0.35]]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.06), dark); arm.position.set(x / 2, 0.05, z / 2); arm.rotation.y = Math.atan2(-z, x); d.add(arm);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: 0xff2e93 })); r.position.set(x, 0.1, z); d.add(r); rotors.push(r);
+    }
+    d.userData = { rec, rotors, phase: i * 2.1, h: 6.5 + i * 1.2, rad: 9 + i * 3 };
+    scene.add(d); drones.push(d);
+  }
+}
+function updateDrones(dt) {
+  const t = performance.now() / 1000;
+  const focus = match.state === 'menu' ? new THREE.Vector3() : player.pos.clone().lerp(bot.pos, 0.5);
+  for (const d of drones) {
+    const u = d.userData, a = t * 0.18 + u.phase;
+    d.position.set(focus.x * 0.5 + Math.cos(a) * u.rad, u.h + Math.sin(t * 1.3 + u.phase) * 0.3, focus.z * 0.5 + Math.sin(a) * u.rad);
+    d.lookAt(focus.x, 1.4, focus.z);
+    u.rotors.forEach((r, k) => { r.rotation.y = t * 40 + k; });
+    u.rec.visible = Math.sin(t * 6) > 0;
+  }
+}
+
+// ---------- Fighters & signature weapons (from the asset & character doc) ----------
 // Four original fighters, each with a paired street-tech weapon. Built in the house toon style; VOLT keeps his blaster.
 const WEAPONS = {
   slinger: { name: '45 SLINGER', mag: 12, reload: 1.8, gap: 0.26, hint: 'Vinyl discs bounce once off walls. Fire on the beat for +25%; 3 on-beat hits = free bonus disc.' },
@@ -1694,7 +1838,7 @@ const WEAPONS = {
 const CAPS = { glue: { name: 'GLUE', color: 0xff3d8b }, smoke: { name: 'SMOKE', color: 0xb8b0d8 }, bomb: { name: 'BOMB', color: 0xff8a1f }, heal: { name: 'HEAL', color: 0x7dffc4 } };
 const FIGHTERS = {
   mochi: {
-    name: 'MOCHI DROP', tag: 'THE NIGHT-SHIFT COURIER', weapon: 'slinger', css: ['#F4E9D0', '#1FA6A0', '#FF3D8B'],
+    name: 'MOCHI DROP', kind: 'Human', inmate: '0451', crime: 'CONTRABAND MUSIC RUNNING', sentence: 'DEATH BY RATINGS', tag: 'INMATE #0451 · CONTRABAND MUSIC RUNNING', weapon: 'slinger', css: ['#F4E9D0', '#1FA6A0', '#FF3D8B'],
     look: { jacket: 0xf4e9d0, pants: 0x1fa6a0, shoe: 0xff3d8b, stripe: 0xff3d8b, hair: 0x2a1a3a, skin: 0xe0a77e, visor: 0x1fa6a0, glove: 0x1fa6a0, iris: '#1FA6A0', rim: 0xffd0e4 },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
@@ -1716,7 +1860,7 @@ const FIGHTERS = {
     },
   },
   gasket: {
-    name: 'GASKET', tag: 'THE VENDING-MACHINE MECHANIC', weapon: 'splatter', css: ['#D9622B', '#22305E', '#FFD21F'],
+    name: 'GASKET', kind: 'Human', inmate: '2210', crime: 'SABOTAGING THE CORP VENDING GRID', sentence: 'SCRAP-FURNACE ON LOSS', tag: 'INMATE #2210 · SABOTAGING THE CORP VENDING GRID', weapon: 'splatter', css: ['#D9622B', '#22305E', '#FFD21F'],
     look: { jacket: 0xd9622b, pants: 0x22305e, shoe: 0x22305e, stripe: 0xffd21f, hair: 0x3a2618, skin: 0x8a5a3c, visor: 0xffd21f, glove: 0xffd21f, iris: '#FFD21F', rim: 0xffe9a0 },
     extras({ part, M, box, ball, g, hideSpikes }) {
       hideSpikes();
@@ -1740,7 +1884,7 @@ const FIGHTERS = {
     },
   },
   shutter: {
-    name: 'SHUTTER', tag: 'THE STREET PHOTOGRAPHER', weapon: 'flash', css: ['#1A1A22', '#B79CFF', '#B6FF3A'],
+    name: 'SHUTTER', kind: 'Human', inmate: '0909', crime: 'PHOTOGRAPHING CLASSIFIED SITES', sentence: 'DEATH ROW · NO APPEAL', tag: 'INMATE #0909 · PHOTOGRAPHING CLASSIFIED SITES', weapon: 'flash', css: ['#1A1A22', '#B79CFF', '#B6FF3A'],
     look: { jacket: 0x2a2a36, pants: 0xb79cff, shoe: 0xb6ff3a, stripe: 0xb6ff3a, hair: 0xb79cff, skin: 0xc98e6a, visor: 0xb6ff3a, glove: 0x2a2a36, iris: '#B6FF3A', rim: 0xe0d4ff },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
@@ -1763,7 +1907,7 @@ const FIGHTERS = {
     },
   },
   pixie: {
-    name: 'PIXIE TAPE', tag: 'THE CRANE-GAME CHAMP', weapon: 'capsule', css: ['#6EC8FF', '#F8F8FF', '#FF8A1F'],
+    name: 'PIXIE TAPE', kind: 'Human', inmate: '7777', crime: 'RIGGING THE STATE LOTTERY', sentence: 'DEATH ROW · THREE STRIKES', tag: 'INMATE #7777 · RIGGING THE STATE LOTTERY', weapon: 'capsule', css: ['#6EC8FF', '#F8F8FF', '#FF8A1F'],
     look: { jacket: 0x6ec8ff, pants: 0x2a2a44, shoe: 0xf8f8ff, stripe: 0xff8a1f, hair: 0xff8a1f, skin: 0xf0c09a, visor: 0xff8a1f, glove: 0xf8f8ff, iris: '#FF8A1F', rim: 0xd8f0ff },
     extras({ part, M, box, ball, g, hideSpikes }) {
       hideSpikes();
@@ -1790,20 +1934,59 @@ const FIGHTERS = {
 let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
 const F = () => FIGHTERS[fighterId];
-const W = () => WEAPONS[F().weapon];
+// The two weapons the design doc pairs with the core roster, beyond the four signature ones.
+WEAPONS.boom = { name: 'BOOMBLOCK', mag: 10, reload: 2.0, gap: 0.34, hint: 'Sound rings that knock VOLT back. On-beat rings travel farther; every 4th hit drops a bass shockwave.' };
+WEAPONS.jump = { name: 'JUMPSTART', mag: 10, reload: 1.8, gap: 0.28, hint: 'Short-range jumper-cable lash. Land both clamps within one beat to stun VOLT for 1 s.' };
+WEAPONS.slinger.model = FIGHTERS.mochi.gun; WEAPONS.splatter.model = FIGHTERS.gasket.gun;
+WEAPONS.flash.model = FIGHTERS.shutter.gun; WEAPONS.capsule.model = FIGHTERS.pixie.gun;
+WEAPONS.boom.model = (mk) => {
+  mk(new THREE.BoxGeometry(0.34, 0.2, 0.16), 0xe3b23c, 0, 0.02, -0.25);                                   // boombox body
+  for (const sx of [-1, 1]) {
+    mk(new THREE.CylinderGeometry(0.065, 0.075, 0.03, 14).rotateX(Math.PI / 2), 0x2bf0ff, sx * 0.09, 0.02, -0.34); // speaker cones
+    mk(new THREE.CylinderGeometry(0.025, 0.025, 0.035, 10).rotateX(Math.PI / 2), 0x5b2a6e, sx * 0.09, 0.02, -0.35);
+  }
+  mk(new THREE.BoxGeometry(0.24, 0.03, 0.03), 0x5b2a6e, 0, 0.16, -0.25);                                   // carry handle
+  mk(new THREE.BoxGeometry(0.03, 0.05, 0.03), 0x5b2a6e, -0.105, 0.13, -0.25); mk(new THREE.BoxGeometry(0.03, 0.05, 0.03), 0x5b2a6e, 0.105, 0.13, -0.25);
+  const mag = mk(new THREE.BoxGeometry(0.11, 0.065, 0.02), 0x5b2a6e, 0, 0.07, -0.165);                    // cassette door
+  return { mag, tip: new THREE.Vector3(0, 0.02, -0.4) };
+};
+WEAPONS.jump.model = (mk) => {
+  const mag = mk(new THREE.BoxGeometry(0.17, 0.12, 0.13), 0x3b4e78, 0, -0.07, 0.0);                       // car battery
+  mk(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 8), 0xffe03a, -0.05, 0.0, 0.0); mk(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 8), 0xff2e55, 0.05, 0.0, 0.0);
+  for (const sx of [-1, 1]) {
+    mk(new THREE.BoxGeometry(0.05, 0.035, 0.2), 0xffe03a, sx * 0.07, 0.02, -0.33);                         // clamp handles
+    mk(new THREE.BoxGeometry(0.06, 0.02, 0.07), 0xf2f2f5, sx * 0.07, 0.045, -0.45).rotation.x = -0.25;     // jaws
+    mk(new THREE.BoxGeometry(0.06, 0.02, 0.07), 0xf2f2f5, sx * 0.07, -0.005, -0.45).rotation.x = 0.25;
+    mk(new THREE.TorusGeometry(0.07, 0.012, 4, 10, Math.PI).rotateY(Math.PI / 2), 0x14101e, sx * 0.07, -0.02, -0.15); // cable loop
+  }
+  return { mag, tip: new THREE.Vector3(0, 0.02, -0.5) };
+};
+let weaponId = null;
+try { if (WEAPONS[localStorage.getItem('dustline.weapon')]) weaponId = localStorage.getItem('dustline.weapon'); } catch (e) { /* storage unavailable */ }
+const W = () => WEAPONS[weaponId || F().weapon];
+const wid = () => (WEAPONS[weaponId] ? weaponId : F().weapon);
+const signature = () => F().weapon === wid();
 let viewTip = new THREE.Vector3(0, 0.02, -0.95), viewCapsule = null;
 function setFighter(id) {
   fighterId = FIGHTERS[id] ? id : 'mochi';
   try { localStorage.setItem('dustline.fighter', fighterId); } catch (e) { /* storage unavailable */ }
-  const f = F();
+  applyLoadout();
+}
+function setWeapon(id) {
+  weaponId = WEAPONS[id] ? id : null;
+  try { localStorage.setItem('dustline.weapon', weaponId || ''); } catch (e) { /* storage unavailable */ }
+  applyLoadout();
+}
+function applyLoadout() {
+  const f = F(), model = W().model;
   // third-person body
   scene.remove(playerMesh);
-  playerMesh = makeRival({ ...f.look, extras: f.extras, weapon: f.gun });
+  playerMesh = makeRival({ ...f.look, extras: f.extras, weapon: model });
   playerMesh.visible = false; scene.add(playerMesh);
   playerGunTip = new THREE.Object3D(); playerGunTip.position.set(0.14, 1.3, 0.85); playerMesh.add(playerGunTip);
   // first-person weapon model
   for (const ch of [...viewGun.children]) if (ch !== flash && ch !== flashMesh) viewGun.remove(ch);
-  const built = f.gun((geo, col, x, y, z, o = {}) => {
+  const built = model((geo, col, x, y, z, o = {}) => {
     const m = new THREE.Mesh(geo, o.glass ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false }) : toon(col));
     m.position.set(x, y, z); if (!o.glass) outline(m, 0.006); viewGun.add(m); return m;
   });
@@ -1811,14 +1994,16 @@ function setFighter(id) {
   viewTip = built.tip; viewCapsule = built.capsule || null;
   flash.position.copy(built.tip); flashMesh.position.copy(built.tip);
   document.querySelectorAll('#fighters button').forEach((b) => b.classList.toggle('on', b.dataset.id === fighterId));
-  $('fighterHint').textContent = `${f.name} · ${W().name} — ${W().hint}`;
+  $('fighterHint').textContent = `${f.name} · ${W().name}${signature() ? ' ★' : ''} — ${W().hint}`;
+  $('gearBtn').textContent = `GEAR: ${W().name}`;
+  player.ammo = W().mag; player.reload = 0;
 }
 // Menu picker
 {
   const box = $('fighters');
   for (const [id, f] of Object.entries(FIGHTERS)) {
     const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id;
-    b.innerHTML = `<span class="sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${f.name}<small>${WEAPONS[f.weapon].name}</small>`;
+    b.innerHTML = `<span class="sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${f.name}<small>#${f.inmate} · ${WEAPONS[f.weapon].name}</small>`;
     b.onclick = () => setFighter(id); box.appendChild(b);
   }
 }
@@ -1826,7 +2011,8 @@ function setFighter(id) {
 // ---- Shared hit logic ----
 function damageBot(dmg, head, point, dir) {
   if (bot.dead || match.state !== 'playing') return;
-  dmg = Math.round(dmg);
+  if (wid() === 'splatter' && player.hp < MAX_HP * 0.3) dmg *= 1.25; // COLLAR OVERLOAD
+  dmg = Math.round(dmg * (signature() ? 1.1 : 1) * sdMult()); // signature weapon bonus, dead-air overload
   stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) stats.you.heads++;
   bot.hp -= dmg;
   showHit(head); sfx(head ? 'head' : 'hit');
@@ -1881,7 +2067,7 @@ function updateProjs(dt) {
       for (let k = 1; k <= 4; k++) {
         const q = p.mesh.position.clone().addScaledVector(step, k / 4);
         if (hit && q.distanceTo(p.mesh.position) > hit.distance) break;
-        if (q.y > 0 && q.y < 2.25 && Math.hypot(q.x - bot.pos.x, q.z - bot.pos.z) < 0.5) { hit = { point: q, object: { userData: { part: q.y > 1.72 ? 'head' : 'body' } } }; break; }
+        if (q.y > 0 && q.y < 2.25 && Math.hypot(q.x - bot.pos.x, q.z - bot.pos.z) < (p.hitR || 0.5)) { hit = { point: q, object: { userData: { part: q.y > 1.72 ? 'head' : 'body' } } }; break; }
       }
     }
     if (!hit && next.y < 0.06) hit = { point: new THREE.Vector3(next.x, 0.06, next.z), n: _UP.clone() };
@@ -1897,6 +2083,7 @@ function updateProjs(dt) {
     }
     p.mesh.position.copy(next);
     if (p.spin) p.mesh.rotation.y += p.spin * dt;
+    if (p.mesh.userData.grow) { p.mesh.scale.multiplyScalar(1 + dt * 2.2); p.hitR = 0.75 * p.mesh.scale.x; p.mesh.material.opacity = Math.max(0.2, p.life * 1.6); }
     if (p.tumble) { p.mesh.rotation.x += p.tumble * dt; p.mesh.rotation.z += p.tumble * 0.7 * dt; }
     if (p.life <= 0) { p.onExpire?.(p.mesh.position.clone(), p); killProj(i); }
   }
@@ -1983,7 +2170,7 @@ function explode(p, dir) {
 
 // ---- Firing ----
 function fireWeapon() {
-  const w = F().weapon;
+  const w = wid();
   player.ammo--; player.cd = W().gap; stats.you.shots++; botHeard(player.pos);
   flashMesh.visible = true; flashMesh.rotation.z = Math.random() * 3; flashMesh.scale.setScalar(0.8 + Math.random() * 0.5); setTimeout(() => { flashMesh.visible = false; }, 50);
   const dir = aimDir(player.ads ? 0.002 : 0.01 + (player.vel.length() > 0.5 ? 0.01 : 0));
@@ -1991,6 +2178,8 @@ function fireWeapon() {
   if (w === 'slinger') fireDisc(muzzle, dir, beatOffset() < 0.12);
   else if (w === 'splatter') fireBlob(muzzle, dir);
   else if (w === 'flash') fireFlash(muzzle, dir);
+  else if (w === 'boom') fireRing(muzzle, dir, beatOffset() < 0.12);
+  else if (w === 'jump') fireLash(muzzle, dir);
   else fireCapsule(muzzle, dir);
   player.pitch += w === 'flash' ? 0.03 : 0.02; player.recoil = Math.min(1, player.recoil + 0.25);
   if (player.ammo <= 0) startReload();
@@ -2011,7 +2200,7 @@ function fireDisc(muzzle, dir, onBeat, bonus = false) {
       damageBot((head ? 72 : 30) * (onBeat ? 1.25 : 1), head, pt, v.clone().normalize());
       if (onBeat && !bonus) {
         player.beatCombo = (player.beatCombo || 0) + 1;
-        if (player.beatCombo >= 3 && !bot.dead) { player.beatCombo = 0; setTimeout(() => { if (match.state === 'playing') fireDisc(muzzleWorld(), aimDir(0.004), true, true); }, 90); }
+        if (player.beatCombo >= 3 && !bot.dead) { player.beatCombo = 0; hype(0.6, 'mint'); /* ENCORE */ setTimeout(() => { if (match.state === 'playing') fireDisc(muzzleWorld(), aimDir(0.004), true, true); }, 90); }
       } else if (!onBeat) player.beatCombo = 0;
     } });
 }
@@ -2042,7 +2231,7 @@ function fireFlash(muzzle, dir) {
   const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   if (d < 15 && look.dot(to.normalize()) > Math.cos(0.4) && !blocked(eye, c)) {
     stats.you.hits++;
-    bot.blind = 1.5; bot.seeTime = 0;
+    bot.blind = 1.5; bot.seeTime = 0; hype(0.45, 'mint'); // PAPARAZZI
     starBurst(c, 0xb6ff3a, 0.8);
     damageBot(52 - 36 * (d / 15), false, c, to);
   }
@@ -2072,17 +2261,275 @@ function fireCapsule(muzzle, dir) {
     onExpire: (pt) => explode(pt, nd) };
   spawnProj(p);
 }
+function fireRing(muzzle, dir, onBeat) { // BOOMBLOCK: expanding sound ring
+  sfx('boom', 1.1); if (onBeat) beatPop('ON BEAT');
+  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(26);
+  const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 4, 20), new THREE.MeshBasicMaterial({ color: onBeat ? 0xffe03a : 0x2bf0ff, transparent: true, opacity: 0.9 }));
+  mesh.lookAt(v); const p = { mesh, pos: muzzle, vel: v, bounces: 0, life: onBeat ? 0.75 : 0.5, hitR: 0.75,
+    onHit: (pt, part) => {
+      boostRing(pt, 0x2bf0ff);
+      if (!part) return;
+      stats.you.hits++; const nd = v.clone().setY(0).normalize();
+      damageBot(18, false, pt, nd); bot.kb = nd.clone().multiplyScalar(5);
+      player.boomHits = (player.boomHits || 0) + 1;
+      if (player.boomHits % 4 === 0 && !bot.dead) { // BASS DROP
+        beatPop('BASS DROP!'); sfx('boom', 1.6); starBurst(botCenter(), 0x2bf0ff, 1.2);
+        const big = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0x2bf0ff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+        big.rotation.x = -Math.PI / 2; big.position.set(bot.pos.x, 0.05, bot.pos.z); scene.add(big); fx.push({ obj: big, life: 0.4, max: 0.4, expand: 7 });
+        damageBot(20, false, botCenter(), nd); bot.kb = nd.clone().multiplyScalar(11);
+        hype(1); hype(1, 'mint'); player.hp = Math.min(MAX_HP, player.hp + 15); boostRing(player.pos, 0x7dffc4); // RATINGS SPIKE
+      }
+    } };
+  p.mesh.userData.grow = true; spawnProj(p);
+}
+function fireLash(muzzle, dir) { // JUMPSTART: short jumper-cable lash, alternating clamps
+  sfx('flash', 0.7); sfx('rack', 0.9);
+  const side = player.clampSide = 1 - (player.clampSide || 0);
+  const end = aimPoint(dir); if (end.distanceTo(muzzle) > 7.5) end.copy(muzzle).addScaledVector(end.clone().sub(muzzle).normalize(), 7.5);
+  const pts = [], n = 9; // zigzag spark line
+  for (let i = 0; i <= n; i++) { const q = muzzle.clone().lerp(end, i / n); if (i && i < n) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.3)); pts.push(q); }
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffe03a, transparent: true }));
+  scene.add(line); fx.push({ obj: line, life: 0.12, max: 0.12 });
+  if (bot.dead) return;
+  const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), c = botCenter().setY(1.3);
+  const to = c.clone().sub(eye), d = to.length();
+  const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (d < 7.5 && look.dot(to.normalize()) > Math.cos(0.3) && !blocked(eye, c)) {
+    stats.you.hits++; impact(c, 0xffe03a);
+    const now = performance.now() / 1000; player.clampT[side] = now;
+    if (bot.stun > 0) { player.ammo = W().mag; beatPop('COMMUTED!'); } // COMMUTED SENTENCE: hitting a stunned convict refills the battery
+    damageBot(20, false, c, to);
+    if (now - player.clampT[1 - side] < 60 / BPM && !bot.dead) { // both clamps inside one beat: circuit closed
+      bot.stun = 1; bot.seeTime = 0; player.clampT = [-9, -9];
+      beatPop('CIRCUIT!'); starBurst(c, 0xffe03a, 0.9); sfx('boom', 1.2);
+    }
+  }
+}
 function rollCapsule() { return oneOf(['glue', 'smoke', 'bomb', 'bomb', 'heal']); }
 function beatPop(text) { const el = $('beatPop'); el.textContent = text; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 function updateWeaponHud() {
   const w = W(); $('ammoMag').textContent = w.mag;
   let label = w.name;
-  if (F().weapon === 'capsule') { const c = CAPS[player.nextCap] || CAPS.glue; label += ` · NEXT <b style="color:#${c.color.toString(16).padStart(6, '0')}">${c.name}</b>`; if (viewCapsule) viewCapsule.material.color.setHex(c.color); }
+  if (wid() === 'capsule') { const c = CAPS[player.nextCap] || CAPS.glue; label += ` · NEXT <b style="color:#${c.color.toString(16).padStart(6, '0')}">${c.name}</b>`; if (viewCapsule) viewCapsule.material.color.setHex(c.color); }
   if ($('wpn').innerHTML !== label) $('wpn').innerHTML = label;
   // beat pulse on the crosshair for the 45 SLINGER
-  $('crosshair').style.transform = F().weapon === 'slinger' && beatOffset() < 0.12 ? 'translate(-50%,-50%) scale(1.35)' : 'translate(-50%,-50%)';
+  $('crosshair').style.transform = (wid() === 'slinger' || wid() === 'boom') && beatOffset() < 0.12 ? 'translate(-50%,-50%) scale(1.35)' : 'translate(-50%,-50%)';
 }
 setFighter(fighterId);
+// ---------- Weapon Select & Loadout screen ----------
+// Street-poster UI: stickers and cassette-case cards slapped on at angles, color-blocked by weapon category.
+const CAT_COLOR = { SONIC: '#ff2e93', CHEMICAL: '#ffe03a', TECH: '#2bf0ff', HEAVY: '#ff7a1a' };
+const KIND_COLOR = { Human: '#ffffff', Humanoid: '#7dffc4', Robot: '#2bf0ff' };
+const ICON = {
+  slinger: '<rect x="6" y="25" width="44" height="8" rx="2"/><circle cx="28" cy="19" r="14"/><circle cx="28" cy="19" r="4" class="a"/><rect x="40" y="6" width="20" height="4" transform="rotate(28 40 6)"/>',
+  splatter: '<rect x="3" y="20" width="22" height="14" rx="7"/><rect x="21" y="15" width="10" height="16"/><polygon points="29,17 61,12 61,22 29,25"/><circle cx="12" cy="27" r="3" class="a"/>',
+  flash: '<rect x="8" y="14" width="44" height="22" rx="3"/><rect x="12" y="5" width="32" height="8"/><circle cx="38" cy="25" r="7" class="a"/><circle cx="17" cy="9" r="2" class="a"/>',
+  capsule: '<rect x="4" y="20" width="52" height="14" rx="7"/><circle cx="26" cy="13" r="10"/><circle cx="26" cy="13" r="5" class="a"/><rect x="40" y="8" width="4" height="12"/>',
+  boom: '<rect x="6" y="11" width="52" height="25" rx="4"/><circle cx="19" cy="23" r="8" class="a"/><circle cx="45" cy="23" r="8" class="a"/><rect x="20" y="3" width="24" height="6"/>',
+  jump: '<rect x="3" y="15" width="20" height="18" rx="2"/><path d="M23 20 Q36 6 46 13" class="w"/><polygon points="44,6 61,11 51,20"/><path d="M23 28 Q36 40 46 31" class="w"/><polygon points="44,25 61,30 50,37"/><rect x="7" y="11" width="4" height="4" class="a"/>',
+};
+const PERK_ICON = {
+  bounce: '<path d="M4 26 L14 8 L24 26 L34 8" class="w"/><circle cx="34" cy="8" r="4" class="a"/>',
+  beat: '<rect x="4" y="16" width="5" height="14"/><rect x="12" y="8" width="5" height="22" class="a"/><rect x="20" y="12" width="5" height="18"/><rect x="28" y="4" width="5" height="26" class="a"/>',
+  combo: '<circle cx="10" cy="18" r="7"/><circle cx="20" cy="18" r="7" class="a"/><circle cx="30" cy="18" r="7"/>',
+  drop: '<path d="M18 3 C26 14 30 19 30 24 A12 12 0 0 1 6 24 C6 19 10 14 18 3Z" class="a"/>',
+  eye: '<path d="M2 18 Q18 2 34 18 Q18 34 2 18Z"/><circle cx="18" cy="18" r="6" class="a"/>',
+  splash: '<polygon points="18,2 22,12 33,10 25,18 33,27 22,24 18,34 14,24 3,27 11,18 3,10 14,12" class="a"/>',
+  flash: '<polygon points="20,2 8,20 17,20 13,34 28,13 19,13 24,2" class="a"/>',
+  close: '<circle cx="18" cy="18" r="14"/><circle cx="18" cy="18" r="8" class="a"/><circle cx="18" cy="18" r="3"/>',
+  bulb: '<circle cx="9" cy="14" r="5" class="a"/><circle cx="27" cy="14" r="5" class="a"/><rect x="4" y="22" width="28" height="8"/>',
+  gacha: '<path d="M4 18 A14 14 0 0 1 32 18Z" class="a"/><path d="M4 18 A14 14 0 0 0 32 18Z"/>',
+  next: '<polygon points="4,6 18,18 4,30"/><polygon points="18,6 32,18 18,30" class="a"/>',
+  bomb: '<circle cx="16" cy="21" r="12"/><rect x="22" y="4" width="4" height="9" class="a"/><circle cx="28" cy="4" r="3" class="a"/>',
+  bass: '<circle cx="18" cy="18" r="15" class="w"/><circle cx="18" cy="18" r="9" class="w"/><circle cx="18" cy="18" r="4" class="a"/>',
+  push: '<polygon points="2,12 20,12 20,4 34,18 20,32 20,24 2,24" class="a"/>',
+  bolt: '<polygon points="22,2 6,20 16,20 12,34 30,14 20,14 26,2" class="a"/>',
+  whip: '<path d="M4 30 Q8 4 20 14 T34 6" class="w"/><circle cx="34" cy="6" r="3" class="a"/>',
+  cell: '<rect x="4" y="9" width="26" height="18" rx="2"/><rect x="30" y="14" width="4" height="8"/><rect x="8" y="13" width="12" height="10" class="a"/>',
+};
+const GEAR = {
+  slinger: { cat: 'SONIC', jp: 'レコード・ランチャー', serial: 'DL-45RPM-01', stats: [3, 5, 4, 1],
+    desc: 'A confiscated DJ deck that inmates rigged into a forearm disc launcher. Bounce vinyl off the walls and keep the rhythm: on-beat throws hit harder.', sponsor: ['NEO-FIZZ', 'ネオフィズ'], hype: 4,
+    perks: [['bounce', 'B-SIDE BOUNCE', 'Discs ricochet once off walls.'], ['beat', 'ON THE ONE', 'Shots on the beat deal +25% damage.'], ['combo', 'ENCORE', '3 on-beat hits fire a free bonus disc and pump the crowd.']],
+    syn: [['MOCHI DROP', 'Human', 'mochi'], ['B-SIDE', 'Robot']],
+    calls: [[[0, 0.02, -0.2], 'PLATTER', 'ターンテーブル'], [[0.1, 0.05, -0.17], 'TONE-ARM SIGHT', '照準'], [[-0.13, -0.05, -0.08], '45 RPM MAG', 'マガジン']] },
+  splatter: { cat: 'CHEMICAL', jp: 'ペンキ・ジェット', serial: 'DL-PNT-08', stats: [3, 3, 2, 4],
+    desc: 'A riot-control foam sprayer refilled with neon paint by the yard crew. Lob blobs that splash, leave sticky puddles, and tag your rival for the cameras.', sponsor: ['KROMACOAT', 'クロマ塗料'], hype: 3,
+    perks: [['drop', 'OVER-SPRAY', 'Leaves a paint puddle that slows enemies.'], ['eye', 'NEON TAG', 'Tagged enemies show through walls for 3 s.'], ['bolt', 'COLLAR OVERLOAD', '+25% damage while you are under 30% HP.']],
+    syn: [['GASKET', 'Human', 'gasket'], ['SHELLBACK', 'Humanoid']],
+    calls: [[[0, 0, -0.5], 'BRASS NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'TRIGGER VALVE', 'バルブ'], [[0, -0.15, 0.08], 'PRESSURE TANK', 'タンク']] },
+  flash: { cat: 'TECH', jp: 'フラッシュ・カメラ', serial: 'DL-ISO-400', stats: [5, 1, 2, 5],
+    desc: 'An evidence camera smuggled out of the property room. Get in close, pop the flash bar, and the whole broadcast watches your rival stumble blind.', sponsor: ['OMNIVISION', '全視テレビ'], hype: 5,
+    perks: [['flash', 'WHITEOUT', 'Blinds the target for 1.5 s.'], ['close', 'CLOSE-UP', 'Up to 52 damage point blank, less with range.'], ['eye', 'PAPARAZZI', 'Every blinding shot spikes crowd hype.']],
+    syn: [['SHUTTER', 'Human', 'shutter'], ['UNIT 404', 'Robot']],
+    calls: [[[0, 0.115, -0.3], 'FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'WIDE LENS', 'レンズ'], [[-0.1, 0.1, -0.2], 'FILM WHEEL', '巻き上げ']] },
+  capsule: { cat: 'HEAVY', jp: 'ガチャ・キャノン', serial: 'DL-GCH-100', stats: [4, 3, 1, 4],
+    desc: 'The commissary capsule machine, hacked into a hand cannon. Every crank is a gamble: glue, smoke, a bouncy bomb, or a sponsor-paid heal. The hopper shows what is next.', sponsor: ['PON-PON CO.', 'ポンポン'], hype: 5,
+    perks: [['gacha', 'GACHA ROLL', 'Each crank loads glue, smoke, a bouncy bomb or a heal.'], ['bomb', 'BOUNCY BOMB', 'Bombs bounce up to 3 times and blow on contact.'], ['next', 'SPONSOR GIFT', 'Heal capsules restore 35 HP, courtesy of PON-PON.']],
+    syn: [['PIXIE TAPE', 'Human', 'pixie'], ['GACHA GRAN', 'Human']],
+    calls: [[[0, 0.13, -0.2], 'CAPSULE HOPPER', 'ホッパー'], [[0.1, 0.05, -0.2], 'CRANK', 'クランク'], [[0, 0, -0.55], 'WIDE MUZZLE', '砲口']] },
+  boom: { cat: 'SONIC', jp: 'ブーム・ブロック', serial: 'DL-BASS-97', stats: [2, 3, 3, 6],
+    desc: 'A hijacked broadcast boombox, cranked past the legal limit. Sound rings shove your rival around the arena; land the beat and they carry farther.', sponsor: ['DECIBEL REC.', 'デシベル'], hype: 6,
+    perks: [['bass', 'BASS DROP', 'Every 4th hit releases a knockback shockwave.'], ['beat', 'DROP ON THE ONE', 'On-beat rings travel 50% farther.'], ['push', 'RATINGS SPIKE', 'Every BASS DROP maxes crowd hype and heals you 15.']],
+    syn: [['STATIC NANA', 'Human'], ['B-SIDE', 'Robot']],
+    calls: [[[0.09, 0.02, -0.34], 'TWIN CONES', 'スピーカー'], [[0, 0.16, -0.25], 'CARRY HANDLE', 'ハンドル'], [[0, 0.07, -0.165], 'TAPE DOOR', 'カセット']] },
+  jump: { cat: 'TECH', jp: 'ジャンプ・スタート', serial: 'DL-12V-404', stats: [3, 2, 5, 5],
+    desc: 'Shock-collar cables torn off the cell-block generator and clamped to a car battery. Lash fast, alternate clamps, and close the circuit to lock your rival up.', sponsor: ['AMPERE AUTO', 'アンペア'], hype: 4,
+    perks: [['bolt', 'CLOSE THE CIRCUIT', 'Hit with both clamps within one beat to stun for 1 s.'], ['whip', 'LIVE WIRE', 'Fast lashes, 7.5 m reach, 10 per battery.'], ['cell', 'COMMUTED SENTENCE', 'Hitting a stunned enemy refills your battery.']],
+    syn: [['UNIT 404', 'Robot'], ['HAULER 9', 'Humanoid']],
+    calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], '12V BATTERY', 'バッテリー'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
+};
+const GEAR_ORDER = ['slinger', 'splatter', 'flash', 'capsule', 'boom', 'jump'];
+const STAT_NAMES = ['POWER', 'RANGE', 'BEAT / FIRE RATE', 'CROWD CONTROL'];
+const lo = { sel: 0, open: false, rdr: null, scene: null, cam: null, holder: null, model: null, spring: 0, t: 0, labels: [] };
+function uiSound(type) {
+  if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } }
+  actx.resume?.(); const t = actx.currentTime;
+  if (type === 'scratch') { // vinyl scratch: band-passed noise with a fast pitch swoop
+    const len = 0.22, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / d.length) * Math.PI);
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
+    f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(3200, t + 0.08); f.frequency.exponentialRampToValueAtTime(400, t + 0.2);
+    const g = actx.createGain(); g.gain.value = 0.5;
+    src.connect(f).connect(g).connect(actx.destination); src.start(t);
+  } else { // cassette click: two short clacks
+    for (const [dt, fr] of [[0, 1800], [0.045, 900]]) {
+      const o = actx.createOscillator(), g = actx.createGain(); o.type = 'square'; o.frequency.value = fr;
+      g.gain.setValueAtTime(0.06, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.03);
+      o.connect(g).connect(actx.destination); o.start(t + dt); o.stop(t + dt + 0.04);
+    }
+  }
+}
+function svg(inner, vb = '0 0 64 40') { return `<svg viewBox="${vb}" aria-hidden="true">${inner}</svg>`; }
+function buildLoadoutList() {
+  $('loList').innerHTML = GEAR_ORDER.map((id, i) => {
+    const g = GEAR[id];
+    return `<button class="lo-card" data-i="${i}" style="--c:${CAT_COLOR[g.cat]};--tilt:${i % 2 ? 2.5 : -2}deg">
+      <span class="lo-icon">${svg(ICON[id])}</span>
+      <span class="lo-cname">${WEAPONS[id].name}<small>${g.jp}</small></span>
+      <span class="lo-cat">${g.cat}</span></button>`;
+  }).join('');
+  $('loList').querySelectorAll('.lo-card').forEach((b) => b.onclick = () => selectGear(+b.dataset.i));
+}
+function selectGear(i, quiet = false) {
+  lo.sel = (i + GEAR_ORDER.length) % GEAR_ORDER.length;
+  const id = GEAR_ORDER[lo.sel], g = GEAR[id], w = WEAPONS[id], acc = CAT_COLOR[g.cat];
+  const root = $('loadout'); root.style.setProperty('--acc', acc);
+  root.querySelectorAll('.lo-card').forEach((c, k) => { c.classList.toggle('on', k === lo.sel); if (k === lo.sel) { c.classList.remove('slam'); void c.offsetWidth; c.classList.add('slam'); c.scrollIntoView({ block: 'nearest' }); } });
+  $('loName').innerHTML = `${w.name}<small>${g.jp}</small>`;
+  $('loTag').textContent = `${g.cat} // ${g.serial}`;
+  $('loSponsor').innerHTML = `SPONSORED BY<b>${g.sponsor[0]}</b><small>${g.sponsor[1]}</small>`;
+  $('loSponsor').classList.remove('pop'); void $('loSponsor').offsetWidth; $('loSponsor').classList.add('pop');
+  $('loStamp').classList.remove('on');
+  $('loSerial').textContent = g.serial;
+  // stats: chunky segmented bars, filled one segment at a time
+  $('loStats').innerHTML = `<h3>SPEC SHEET <small>性能</small></h3>` + STAT_NAMES.map((n, k) =>
+    `<div class="lo-stat"><span>${n}</span><span class="lo-bar">${[0, 1, 2, 3, 4, 5].map((s) => `<i class="${s < g.stats[k] ? 'f' : ''}" style="transition-delay:${s * 35 + k * 40}ms"></i>`).join('')}</span></div>`).join('') +
+    `<div class="lo-stat lo-hype"><span>CROWD HYPE RATING</span><span class="lo-stars">${[0, 1, 2, 3, 4, 5].map((s) => `<i class="${s < g.hype ? 'f' : ''}" style="transition-delay:${200 + s * 45}ms">★</i>`).join('')}</span></div>` +
+    `<p class="lo-desc">${g.desc}</p>`;
+  requestAnimationFrame(() => $('loStats').querySelectorAll('.lo-bar i.f, .lo-stars i.f').forEach((s) => s.classList.add('on')));
+  // perks as sticker badges + synergy by character category
+  const sig = g.syn.find((s) => s[2]);
+  $('loPerks').innerHTML = `<h3>PERKS & SYNERGY <small>特典</small></h3><div class="lo-badges">` + g.perks.map(([ic, name, txt], k) =>
+    `<div class="lo-badge" style="--d:${k * 80}ms;--r:${[-4, 3, -2][k]}deg"><span class="lo-picon">${svg(PERK_ICON[ic], '0 0 36 36')}</span><b>${name}</b><span>${txt}</span></div>`).join('') + `</div>` +
+    `<div class="lo-syn">${['Human', 'Humanoid', 'Robot'].map((kind) => {
+      const who = g.syn.filter((s) => s[1] === kind);
+      return `<div class="lo-kind ${who.length ? 'yes' : ''}" style="--k:${KIND_COLOR[kind]}"><em>${kind.toUpperCase()}</em>${who.length ? who.map((s) => `<span class="${s[2] === fighterId ? 'me' : ''}">${s[0]}${s[2] ? '' : ' <i>SOON</i>'}</span>`).join('') : '<span class="none">—</span>'}</div>`;
+    }).join('')}</div>` +
+    `<p class="lo-sig">${sig ? (sig[2] === fighterId ? `★ SIGNATURE ACTIVE: ${sig[0]} deals +10% with this` : `★ Signature for ${sig[0]} (+10% damage)`) : 'Signature fighter not playable yet'}</p>`;
+  // 3D preview model
+  setPreviewModel(id);
+  // callout labels
+  $('loLabels').innerHTML = g.calls.map(([, en, jp], k) => `<div class="lo-call ${k % 2 ? 'r' : 'l'}" style="top:${18 + k * 27}%">${en}<small>${jp}</small></div>`).join('');
+  if (!quiet) { uiSound('scratch'); setTimeout(() => uiSound('click'), 90); root.classList.remove('shake'); void root.offsetWidth; root.classList.add('shake'); }
+  $('loEquip').textContent = wid() === id ? 'EQUIPPED ✓' : 'EQUIP ▶';
+}
+function setPreviewModel(id) {
+  if (!lo.scene) return;
+  if (lo.model) lo.holder.remove(lo.model);
+  const grp = new THREE.Group();
+  const built = WEAPONS[id].model((geo, col, x, y, z, o = {}) => {
+    const m = new THREE.Mesh(geo, o.glass ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false }) : charMat(col, 0xffffff));
+    m.position.set(x, y, z); if (!o.glass) outline(m, 0.008); grp.add(m); return m;
+  });
+  if (built.capsule) built.capsule.material = charMat(0xff8a1f, 0xffffff);
+  const box = new THREE.Box3().setFromObject(grp), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  grp.position.sub(c); lo.model = new THREE.Group(); lo.model.add(grp); lo.model.userData.inner = grp;
+  lo.model.userData.scale = 0.75 / Math.max(size.x, size.y, size.z);
+  lo.holder.add(lo.model); lo.spring = 0; lo.springV = 0;
+}
+function initPreview() {
+  const canvas = $('loCanvas');
+  lo.rdr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  lo.rdr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  lo.scene = new THREE.Scene();
+  lo.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.5, 2, 2); lo.scene.add(key);
+  lo.cam = new THREE.PerspectiveCamera(32, 1, 0.01, 20); lo.cam.position.set(0, 0.35, 1.6); lo.cam.lookAt(0, 0, 0);
+  lo.holder = new THREE.Group(); lo.scene.add(lo.holder);
+}
+function sizePreview() {
+  const c = $('loCanvas'), w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  lo.rdr.setSize(w, h, false); lo.cam.aspect = w / h; lo.cam.updateProjectionMatrix();
+}
+const _lv = new THREE.Vector3();
+function loTick() {
+  if (!lo.open) return;
+  requestAnimationFrame(loTick);
+  const dt = 1 / 60; lo.t += dt;
+  if (lo.model) {
+    // spring-loaded slam in: overshoots and settles
+    lo.springV += (1 - lo.spring) * 260 * dt; lo.springV *= Math.exp(-14 * dt); lo.spring += lo.springV * dt;
+    lo.model.scale.setScalar(lo.model.userData.scale * Math.max(0.01, lo.spring));
+    lo.holder.rotation.y = lo.t * 0.6 + Math.sin(lo.t * Math.PI * BPM / 60) * 0.03; // turntable, nodding to the beat
+    lo.holder.rotation.x = 0.15;
+  }
+  lo.rdr.render(lo.scene, lo.cam);
+  // callout lines: from each label to its anchor on the spinning model
+  const g = GEAR[GEAR_ORDER[lo.sel]], box = $('loPreview').getBoundingClientRect(), cv = $('loCanvas').getBoundingClientRect();
+  const labels = $('loLabels').children; let lines = '';
+  g.calls.forEach(([a], k) => {
+    if (!lo.model || !labels[k]) return;
+    _lv.set(...a); lo.model.userData.inner.localToWorld(_lv); _lv.project(lo.cam);
+    const ax = cv.left - box.left + (_lv.x + 1) / 2 * cv.width, ay = cv.top - box.top + (1 - _lv.y) / 2 * cv.height;
+    const lr = labels[k].getBoundingClientRect(), right = k % 2;
+    const lx = (right ? lr.left : lr.right) - box.left, ly = lr.top - box.top + lr.height / 2;
+    const ex = lx + (right ? -18 : 18);
+    lines += `<polyline points="${lx},${ly} ${ex},${ly} ${ax},${ay}"/><circle cx="${ax}" cy="${ay}" r="4"/>`;
+  });
+  $('loCallouts').innerHTML = lines;
+}
+function openLoadout() {
+  if (!lo.rdr) { initPreview(); buildLoadoutList(); }
+  hud.menu.classList.add('hidden'); $('loadout').classList.remove('hidden');
+  const f = F();
+  $('loFighter').innerHTML = `<span class="lo-id">INMATE #${f.inmate}</span><b>${f.name}</b><span class="lo-class">${f.kind.toUpperCase()}</span>` +
+    `<span class="lo-crime"><em>CRIME</em>${f.crime}</span><span class="lo-crime"><em>SENTENCE</em>${f.sentence}</span>`;
+  lo.open = true; sizePreview();
+  selectGear(Math.max(0, GEAR_ORDER.indexOf(wid())), true); uiSound('click');
+  loTick();
+}
+function closeLoadout() {
+  lo.open = false; $('loadout').classList.add('hidden'); hud.menu.classList.remove('hidden');
+}
+$('gearBtn').onclick = openLoadout;
+$('loBack').onclick = () => { uiSound('click'); closeLoadout(); };
+$('loEquip').onclick = () => {
+  setWeapon(GEAR_ORDER[lo.sel]); uiSound('click'); sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
+  $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
+  $('loEquip').textContent = 'EQUIPPED ✓'; $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
+  setTimeout(closeLoadout, 1100);
+};
+addEventListener('keydown', (e) => {
+  if (!lo.open) return;
+  if (e.code === 'ArrowDown' || e.code === 'ArrowRight' || e.code === 'KeyS') { e.preventDefault(); selectGear(lo.sel + 1); }
+  if (e.code === 'ArrowUp' || e.code === 'ArrowLeft' || e.code === 'KeyW') { e.preventDefault(); selectGear(lo.sel - 1); }
+  if (e.code === 'Enter') $('loEquip').click();
+  if (e.code === 'Escape') closeLoadout();
+});
+addEventListener('resize', () => { if (lo.open) sizePreview(); });
 
 // ---------- Main loop ----------
 const clock = new THREE.Clock();
@@ -2115,16 +2562,17 @@ function tick() {
     }
     updatePlayer(dt);
     updateBot(dt);
-    if (!paused) updateProjs(dt);
+    if (!paused) { updateProjs(dt); updateBroadcast(dt); }
     updateHud();
   } else {
     // menu: slow orbit camera
+    viewGun.visible = false;
     const t = performance.now() / 9000;
     camera.position.set(Math.cos(t) * 28, 14, Math.sin(t) * 28); camera.lookAt(0, 0, 0);
   }
   hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0;
   updateFx(dt);
-  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); }
+  if (!paused) { updateCrowd(dt); updateMC(dt); updateStadium(dt); updateDrones(dt); }
   updateBotBar();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
@@ -2133,4 +2581,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, projs, fireWeapon, smokes, zones };
