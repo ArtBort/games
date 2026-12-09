@@ -94,3 +94,9 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Weapons: salvaged bits on every gun (glowing HV coil, pressure tank with gauge, rivets) via `salvage()`.
 - Hits: cel-shaded sparks, screen shake and a metallic clang when you land or take a hit.
 - Code lives in the `block` object / `updateBlock`, `hitSparks`, `addShake`.
+
+### Convict Creator expansion
+- Mod panel is tabbed: BUILD, HEAD, TORSO, LIMBS (arms + legs), SCARS, COLORS (skin/finish, grimy palette, grime level), FLAIR (stencils/tags + idle pose).
+- 12 body builds (4 per species) change proportions and add silhouette parts; 22 head/face/optic mods; 13 torsos; 7 arm and 7 leg augments; 6 collar/scar options; 8 grimy base + accent palettes; 3 grime levels (Fresh Intake, Block Survivor, Escaped & Scraped); 12 stencils/tattoos/stickers; 4 idle poses (Neck-Crack, Camera Glare, Weapon Rest, Static Twitch).
+- RANDOMIZE FULL BUILD rolls a whole convict. The dossier shows an intake record; the mugshot card lists the build.
+- Data lives in `MODS`, `BUILDS`, `PALETTES` and `buildMods()`; poses in `crPose()`.
