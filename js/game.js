@@ -1107,7 +1107,7 @@ const oneOf = (a) => a[(Math.random() * a.length) | 0];
 // Voice clips: audio/warden/<id>.mp3 (Piper, LibriTTS voice, CC BY 4.0). Line ids follow the design doc.
 const WARDEN_IDS = ['in_welcome', 'in_human', 'in_humanoid', 'in_robot', 'in_random', 'lo_tether', 'lo_slug', 'lo_orb', 'lo_glob', 'lo_wave', 'lo_flak',
   'ms_start1', 'ms_start2', 'ms_final', 'ht_first_blood', 'ht_tether', 'ht_orb_bank', 'ht_slug', 'ht_wall_slam', 'ht_blind', 'lw_low_hp', 'lw_stall1', 'lw_stall2',
-  'lw_comeback', 'sd_start', 'sd_10', 'sd_3', 'pg_win', 'pg_win_flawless', 'da_lose', 'pg_beat_volt', 'da_timeout'];
+  'lw_comeback', 'sd_start', 'sd_10', 'sd_3', 'pg_win', 'pg_win_flawless', 'da_lose', 'pg_beat_volt', 'da_timeout', 'rs_filed'];
 const WMAP = { intro: 'ms_start1', round2: 'ms_start2', final: 'ms_final', youlow: 'lw_low_hp' }; // old MC cue -> Warden line
 const LO_LINE = { jump: 'lo_tether', capsule: 'lo_slug', slinger: 'lo_orb', splatter: 'lo_glob', boom: 'lo_wave', flash: 'lo_flak' };
 const warden = { on: 0, last: -99, an: null, data: null, cut: 0, sd: false };
@@ -2274,11 +2274,15 @@ let custom = { name: '', kind: 'Human', crime: 'heist', build: 'runner', head: '
 try { Object.assign(custom, JSON.parse(localStorage.getItem('deadair.custom') || '{}')); } catch (e) { /* storage unavailable */ }
 if (custom.v !== 2) { custom.v = 2; Object.assign(custom, { head: custom.kind === 'Robot' ? custom.head : 'none', torso: 'none', arms: 'none', legs: 'none' }); } // wardrobe era: mods layer over clothes
 if (!custom.name) custom.name = randomCallsign();
-function fixCustom() { // keep every slot legal for the chosen species
-  for (const slot of Object.keys(MODS)) if (!modOk(slot, custom[slot], custom.kind)) custom[slot] = MODS[slot].opts.find((o) => o[2].includes(custom.kind))[0];
-  if (!CRIMES[custom.crime]) custom.crime = 'heist';
-  for (const [k, v] of Object.entries(WARD_DEF)) if (custom[k] === undefined) custom[k] = Array.isArray(v) ? [...v] : v;
-  for (const [slot, w] of Object.entries(WARD)) { if (w.multi) custom[slot] = (custom[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === custom[slot])) custom[slot] = w.opts[0][0]; }
+function fixCustom(c = custom) { // keep every slot legal for the chosen species
+  for (const slot of Object.keys(MODS)) if (!modOk(slot, c[slot], c.kind)) c[slot] = MODS[slot].opts.find((o) => o[2].includes(c.kind))[0];
+  if (!KINDS.includes(c.kind)) c.kind = 'Human';
+  if (!CRIMES[c.crime]) c.crime = 'heist';
+  if (!PALETTES[c.pal]) c.pal = 0; if (!SKINS[c.kind][c.skin]) c.skin = 0;
+  for (const [k, L] of [['hairCol', HAIRCOLS], ['hatCol', WASHES], ['shirtCol', WASHES], ['pantsCol', WASHES], ['shoesCol', WASHES], ['led', LEDS]]) if (c[k] !== undefined && !L[c[k]]) c[k] = 0;
+  c.name = String(c.name || '').toUpperCase().replace(/[^A-Z0-9 \-_.!]/g, '').slice(0, 14); c.inmate = String(c.inmate || '').replace(/\D/g, '').slice(0, 4) || String(1000 + Math.floor(Math.random() * 8999));
+  for (const [k, v] of Object.entries(WARD_DEF)) if (c[k] === undefined) c[k] = Array.isArray(v) ? [...v] : v;
+  for (const [slot, w] of Object.entries(WARD)) { if (w.multi) c[slot] = (c[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === c[slot])) c[slot] = w.opts[0][0]; }
 }
 function randomFit() { // RANDOMIZE FIT: a believable outfit, colors and carry-ons (keeps species, crime and mods)
   for (const [slot, w] of Object.entries(WARD)) {
@@ -2843,9 +2847,9 @@ function buildWardrobe({ part, M, box, ball, cap, g, hideSpikes }, c) {
   if ((c.marks || []).includes('tatarm')) flat(barcodeTex(), 0.09, 0.05, 0, -0.42, 0.058, 0, arms[1], 0x6a6a7a);
   each(g, (p) => near(p.y, 1.69) && near(p.z, 0.15), (ch) => { ch.material = basic(hexN(LEDS[c.led ?? 0][0])); }); // collar status LED
 }
-function customFighter() {
-  fixCustom();
-  const c = { ...custom }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
+function customFighter(src = custom) {
+  fixCustom(src);
+  const c = { ...src }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
   const jump = ['jumptied', 'jumpsleeve', 'jumphalf'].includes(c.torso);
   const wash = (k) => hexN(WASHES[c[k] ?? 0][0]);
   const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
@@ -3578,7 +3582,8 @@ function closeLoadout(toMenu = true) {
 $('loBack').onclick = () => { uiSound('click'); channelSwitch(() => closeLoadout()); };
 $('loEquip').onclick = () => { // LOCK IN // GO LIVE
   if (lo.locking) return; lo.locking = true;
-  setWeapon(GEAR_ORDER[lo.sel]); uiSound('click'); sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
+  setWeapon(GEAR_ORDER[lo.sel]); uiSound('click');
+  { const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot); if (e && e.w !== wid()) { e.w = wid(); rosterStore(); } } // remember the preferred weapon sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
   lockPointer(); // while this click still counts as a user gesture
   $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
   $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
@@ -3762,6 +3767,7 @@ function crRender() {
     <span class="mg-crime"><em>CRIME</em>${f.crime}</span><span class="mg-mods">${mods.join(' · ')}</span><span class="mg-sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span></div>`;
   $('crBug').textContent = `● LIVE // MODE: ${MODES[modeId].name}`; $('crBug').style.setProperty('--c', MODES[modeId].color);
   $('creator').style.setProperty('--acc', f.css[2]);
+  crSaveUi();
 }
 function openCreator() {
   wakeAudio(); if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 700); }
@@ -3770,6 +3776,155 @@ function openCreator() {
   crSize(); crModel(); crRender(); crTick();
 }
 function closeCreator() { cr.open = false; $('creator').classList.add('hidden'); }
+
+// ---------- CELLBLOCK ROSTER // SAVE INMATE: up to 10 saved convicts in localStorage ----------
+const ROSTER_MAX = 10, ROSTER_KEY = 'deadair.roster';
+const ROSTER_SEED = [ // starter dossiers (original convicts, brand-free gear)
+  { name: 'STATIC-9', kind: 'Human', crime: 'pirate', build: 'runner', pal: 3, skin: 0, grime: 'survivor', pose: 'glare', scar: 'bomb', flair: 'nosig', inmate: '0044',
+    hair: 'fade', hairCol: 0, hat: 'none', eyes: 'y2k', neck: 'phonesneck', shirt: 'denim', shirtCol: 1, pants: 'carpenter', pantsCol: 0, shoes: 'hitop', shoesCol: 8, props: ['walkman', 'spray'], beard: 'stubble', marks: ['brow'], led: 3, w: 'jump' },
+  { name: 'MOTH QUEEN', kind: 'Humanoid', crime: 'chassis', build: 'overclock', pal: 4, skin: 0, grime: 'scraped', pose: 'twitch', scar: 'bolts', flair: 'kiken', inmate: '0313',
+    head: 'optics', hair: 'braids', hairCol: 8, hat: 'beanielow', hatCol: 0, eyes: 'none', neck: 'gaiter', shirt: 'hoodie', shirtCol: 6, pants: 'trackp', pantsCol: 0, shoes: 'combat', shoesCol: 0, props: ['tape', 'fingerless'], beard: 'clean', marks: ['nose'], led: 4, w: 'splatter' },
+  { name: 'RUST-BYTE', kind: 'Robot', crime: 'vandal', build: 'enforcer', pal: 6, skin: 3, grime: 'scraped', pose: 'rest', scar: 'repair', flair: 'e404', inmate: '0404',
+    head: 'crt', torso: 'plate', arms: 'clamp', legs: 'brace', shirt: 'track', shirtCol: 3, pants: 'coverall', pantsCol: 3, shoes: 'steel', shoesCol: 0, props: ['keys', 'chain'], led: 1, w: 'capsule' },
+];
+let roster = [], rosterSlot = null;
+function rosterNew(c, weapon) { return { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), c: { ...c, props: [...(c.props || [])], marks: [...(c.marks || [])] }, w: WEAPONS[weapon] ? weapon : 'slinger', t: Date.now() }; }
+function rosterLoad() {
+  let raw = null;
+  try { raw = localStorage.getItem(ROSTER_KEY); rosterSlot = localStorage.getItem('deadair.slot'); } catch (e) { /* storage unavailable */ }
+  try { roster = raw ? JSON.parse(raw) : null; } catch (e) { roster = null; }
+  if (!Array.isArray(roster)) roster = ROSTER_SEED.map(({ w, ...c }) => { const x = { v: 2, ...c }; fixCustom(x); return rosterNew(x, w); });
+  roster = roster.filter((e) => e && e.c && e.id).slice(0, ROSTER_MAX); roster.forEach((e) => { e.c.v = 2; fixCustom(e.c); });
+  if (!roster.some((e) => e.id === rosterSlot)) rosterSlot = null;
+  rosterStore();
+}
+function rosterStore() { try { localStorage.setItem(ROSTER_KEY, JSON.stringify(roster)); localStorage.setItem('deadair.slot', rosterSlot || ''); } catch (e) { /* storage unavailable */ } rosterCount(); }
+function rosterCount() { document.querySelectorAll('.rs-open b').forEach((b) => { b.textContent = `[${roster.length}]`; }); }
+const rsCode = (e) => `#${e.c.inmate}-${{ Human: 'BLK', Humanoid: 'LAB', Robot: 'SCR' }[e.c.kind]}`;
+function rsGear(c) {
+  const n = (slot, id) => ((WARD[slot].opts.find((o) => o[0] === id) || [, ''])[1]);
+  const top = c.torso && c.torso !== 'none' ? modName('torso', c.torso) : n('shirt', c.shirt);
+  const prop = (c.props || []).length ? n('props', c.props[0]).split(/[ ,(]+/).slice(0, 2).join(' ') : 'EMPTY POCKETS';
+  return `${c.kind.toUpperCase()} // ${top.replace(/\s*\(.*\)/, '')} + ${prop}`;
+}
+// mini cel-shaded mugshot: one shared offscreen renderer, cached per look
+const rsThumb = { rdr: null, cache: {} };
+function rosterThumb(e) {
+  const key = JSON.stringify(e.c); if (rsThumb.cache[key]) return rsThumb.cache[key];
+  if (!rsThumb.rdr) {
+    const t = rsThumb; t.rdr = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); t.rdr.setSize(150, 180, false);
+    t.scene = new THREE.Scene(); t.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const key2 = new THREE.DirectionalLight(0xffffff, 2.2); key2.position.set(1.2, 2.5, 2.5); t.scene.add(key2);
+    const rim = new THREE.DirectionalLight(0x9a7cff, 1.6); rim.position.set(-2, 1.5, -2); t.scene.add(rim);
+    t.cam = new THREE.PerspectiveCamera(24, 150 / 180, 0.1, 20); t.cam.position.set(0.35, 1.55, 3.4); t.cam.lookAt(0, 1.45, 0);
+  }
+  const t = rsThumb, f = customFighter(e.c);
+  const m = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[e.w]?.model || WEAPONS.slinger.model });
+  m.children[m.children.length - 1].visible = false; m.rotation.y = 0.35; t.scene.add(m);
+  t.rdr.render(t.scene, t.cam); const url = t.rdr.domElement.toDataURL('image/png');
+  t.scene.remove(m); m.traverse((o) => { o.geometry?.dispose?.(); });
+  return (t.cache[key] = url);
+}
+// convict codes: compact, shareable, versioned
+const CODE_KEYS = ['name', 'kind', 'crime', 'build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime', 'pal', 'skin', 'inmate', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'neck', 'shirt', 'shirtCol', 'pants', 'pantsCol', 'shoes', 'shoesCol', 'props', 'beard', 'marks', 'led'];
+function convictCode(e) {
+  const arr = CODE_KEYS.map((k) => (Array.isArray(e.c[k]) ? e.c[k].join('.') : e.c[k] ?? '')); arr.push(e.w);
+  return 'DA1-' + btoa(unescape(encodeURIComponent(arr.join('~')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function parseCode(str) {
+  const m = String(str || '').trim().match(/^DA1-([A-Za-z0-9_-]+)$/); if (!m) return null;
+  let arr; try { arr = decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))).split('~'); } catch (e) { return null; }
+  if (arr.length !== CODE_KEYS.length + 1) return null;
+  const c = { v: 2 }; CODE_KEYS.forEach((k, i) => { const v = arr[i]; c[k] = k === 'props' || k === 'marks' ? (v ? v.split('.') : []) : /Col$|^pal$|^skin$|^led$/.test(k) ? +v || 0 : v; });
+  if (!KINDS.includes(c.kind)) return null;
+  fixCustom(c); return rosterNew(c, arr[arr.length - 1]);
+}
+// save from the creator
+function rosterSave(asNew) {
+  fixCustom(); const w = wid();
+  const cur = !asNew && roster.find((e) => e.id === rosterSlot);
+  if (cur) { cur.c = rosterNew(custom, w).c; cur.w = w; cur.t = Date.now(); }
+  else {
+    if (roster.length >= ROSTER_MAX) { rsFlash('CELLBLOCK FULL // EXPUNGE A FILE FIRST'); openRoster(); return false; }
+    const e = rosterNew(custom, w); roster.push(e); rosterSlot = e.id;
+  }
+  rosterStore(); crSaveUi();
+  const st = $('crStamp'); st.classList.remove('on'); void st.offsetWidth; st.classList.add('on');
+  uiSound('scratch'); sfx('rack', 1.1); setTimeout(() => sfx('boom', 1.3), 140);
+  wardenSay('rs_filed', { urgent: true }); return true;
+}
+function crSaveUi() { // OVERWRITE vs SAVE AS NEW only when editing a filed convict
+  const filed = roster.find((e) => e.id === rosterSlot) && fighterId === 'custom';
+  $('crSaveAs').classList.toggle('hidden', !filed); $('crSaveMain').innerHTML = filed ? 'OVERWRITE DOSSIER' : 'SAVE CONVICT <span>//</span> LOCK DOSSIER';
+  $('crSave').classList.toggle('hidden', !(fighterId === 'custom'));
+}
+function rsFlash(msg) { const el = $('rsMsg'); if (!el) return; el.textContent = msg; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+// roster drawer
+const rs = { open: false, confirm: null, from: null };
+function openRoster() {
+  wakeAudio(); rs.open = true; rs.confirm = null;
+  rs.from = cr.open ? 'creator' : lo.open ? 'loadout' : 'modes';
+  $('roster').classList.remove('hidden'); uiSound('click'); renderRoster();
+}
+function closeRoster() { rs.open = false; $('roster').classList.add('hidden'); }
+function useEntry(e, go) { // LOAD / EDIT or EQUIP FOR 1V1
+  Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(JSON.stringify(e.c)));
+  rosterSlot = e.id; saveCustom(); rosterStore();
+  FIGHTERS.custom = customFighter(); fighterId = 'custom'; try { localStorage.setItem('dustline.fighter', 'custom'); } catch (x) { /* storage unavailable */ }
+  setWeapon(e.w);
+  closeRoster(); uiSound('scratch');
+  if (go === 'edit') {
+    if (cr.open) { crModel(); crRender(); return; }
+    channelSwitch(() => { $('modes').classList.add('hidden'); if (lo.open) closeLoadout(false); openCreator(); });
+  } else {
+    if (lo.open) { renderConvicts(); selectGear(Math.max(0, GEAR_ORDER.indexOf(wid())), true); return; }
+    channelSwitch(() => { $('modes').classList.add('hidden'); if (cr.open) closeCreator(); openLoadout(); });
+  }
+}
+function renderRoster() {
+  $('rsCards').innerHTML = roster.map((e, i) => {
+    const c = e.c, pal = PALETTES[c.pal].c, sel = e.id === rosterSlot && fighterId === 'custom';
+    return `<article class="rs-card ${sel ? 'on' : ''}" data-id="${e.id}" style="--p:${pal[0]};--a:${pal[2]};--k:${KIND_COLOR[c.kind]};--tilt:${[-1.5, 1, -0.5, 1.5, -1][i % 5]}deg">
+      <div class="rs-mug"><span class="rs-cell">CELL ${String(i + 1).padStart(2, '0')}</span><img alt="" src="${rosterThumb(e)}"><i class="rs-h"></i></div>
+      <div class="rs-info"><b>${c.name || 'NO-NAME'} <span>//</span> ${rsCode(e)}</b><span class="rs-kind">${c.kind.toUpperCase()}</span><span class="rs-crime">${CRIMES[c.crime].name}</span>
+      <span class="rs-gear">${rsGear(c)}</span><span class="rs-w">PREFERRED: ${WEAPONS[e.w].name}</span></div>
+      <div class="rs-act"><button data-a="edit">LOAD / EDIT</button><button data-a="equip" class="hot">EQUIP FOR 1V1</button><button data-a="dup" ${roster.length >= ROSTER_MAX ? 'disabled' : ''}>DUPLICATE</button><button data-a="code">COPY CODE</button><button data-a="del" class="del">${rs.confirm === e.id ? 'CONFIRM EXPUNGE?' : 'EXPUNGE FILE'}</button></div>
+    </article>`;
+  }).join('') + (roster.length < ROSTER_MAX ? `<article class="rs-card rs-empty"><div class="rs-mug"><span class="rs-cell">CELL ${String(roster.length + 1).padStart(2, '0')}</span><b>EMPTY<br>CELL</b></div><div class="rs-info"><b>VACANCY</b><span class="rs-gear">Build a convict in the Creator and hit SAVE CONVICT // LOCK DOSSIER.</span></div></article>` : '');
+  $('rsCount').textContent = `${roster.length} / ${ROSTER_MAX} FILED`;
+  $('rsCards').querySelectorAll('.rs-card[data-id] button').forEach((b) => b.onclick = () => {
+    const id = b.closest('.rs-card').dataset.id, e = roster.find((x) => x.id === id); if (!e) return;
+    const a = b.dataset.a;
+    if (a === 'edit' || a === 'equip') return useEntry(e, a);
+    if (a === 'dup') {
+      if (roster.length >= ROSTER_MAX) return; const d = rosterNew(e.c, e.w);
+      d.c.name = (e.c.name || 'NO-NAME').slice(0, 11) + ' II'; d.c.inmate = String(1000 + Math.floor(Math.random() * 8999));
+      roster.splice(roster.indexOf(e) + 1, 0, d); uiSound('click'); rsFlash('DUPLICATE FILED');
+    }
+    if (a === 'code') { const code = convictCode(e); $('rsCode').value = code; $('rsCode').select(); navigator.clipboard?.writeText(code).then(() => rsFlash('CONVICT CODE COPIED'), () => rsFlash('CODE READY // COPY IT BELOW')); if (!navigator.clipboard) rsFlash('CODE READY // COPY IT BELOW'); uiSound('click'); return; }
+    if (a === 'del') {
+      if (rs.confirm !== id) { rs.confirm = id; uiSound('click'); renderRoster(); clearTimeout(rs.ct); rs.ct = setTimeout(() => { rs.confirm = null; if (rs.open) renderRoster(); }, 3000); return; }
+      roster = roster.filter((x) => x !== e); if (rosterSlot === id) rosterSlot = null; rs.confirm = null; sfx('boom', 0.8); uiSound('static'); rsFlash('FILE EXPUNGED');
+    }
+    rosterStore(); renderRoster(); if (cr.open) crSaveUi();
+  });
+}
+{
+  rosterLoad();
+  $('rsClose').onclick = () => { uiSound('click'); closeRoster(); };
+  $('rsImport').onclick = () => {
+    const e = parseCode($('rsCode').value);
+    if (!e) { rsFlash('BAD CODE // FILE REJECTED'); uiSound('static'); return; }
+    if (roster.length >= ROSTER_MAX) { rsFlash('CELLBLOCK FULL // EXPUNGE A FILE FIRST'); return; }
+    roster.push(e); rosterStore(); renderRoster(); $('rsCode').value = ''; rsFlash(`${e.c.name} TRANSFERRED IN`); uiSound('scratch');
+  };
+  $('rsCode').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') $('rsImport').click(); });
+  document.querySelectorAll('.rs-open').forEach((b) => b.onclick = openRoster);
+  $('crSaveMain').onclick = () => rosterSave(false);
+  $('crSaveAs').onclick = () => rosterSave(true);
+  addEventListener('keydown', (ev) => { if (rs.open && ev.code === 'Escape') { ev.stopImmediatePropagation(); closeRoster(); } }, true);
+  rosterCount();
+}
 const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.7, 0);
 function crPose(dt) { // broadcast idle poses: rotate the head parts around the neck, and pose the arms
   const m = cr.model, pose = fighterId === 'custom' ? custom.pose : 'crack';

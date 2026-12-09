@@ -138,3 +138,9 @@ Tabs: BUILD | HAIR | HATS | SHIRTS | PANTS | SHOES | PROPS | FACE | MODS, with i
 - PROPS: 10 carry-ons, pick any. FACE: facial hair, markings (pick any), collar LED color, restraint collar/escape scars.
 - MODS: the older cyber/uniform mods now layer over the clothes and default to NONE. Robots skip hair/hats/eyewear/beards.
 - All generic and brand-free. Code: WARD/WASHES/HAIRCOLS/LEDS, buildWardrobe() (runs before buildMods), randomFit().
+
+## Cellblock roster (saved convicts)
+- Creator footer: **SAVE CONVICT // LOCK DOSSIER** (囚人データ保存). Editing a filed convict offers **OVERWRITE DOSSIER** or **SAVE AS NEW INMATE**. Saving plays a stamp and a Warden voice line (waveform only).
+- **SAVED ROSTER [n]** in Mode Select, Creator and Loadout opens mugshot cards (up to 10): LOAD / EDIT, EQUIP FOR 1V1, DUPLICATE, COPY CODE, EXPUNGE FILE (click twice).
+- Saved per convict: full look, wardrobe, washes and preferred weapon (updated on LOCK IN). Stored in localStorage `deadair.roster`.
+- Convict codes (`DA1-...`) share a convict; paste into IMPORT CODE. Three starter convicts: STATIC-9, MOTH QUEEN, RUST-BYTE.
