@@ -371,6 +371,13 @@
   .md-card:hover .md-name small { color: var(--c); } .md-card:hover .md-icon svg { fill: #fff; stroke: #14101e; } .md-card:hover svg .a { fill: var(--c); }
   .lo-card.on { background: #2e3240; color: #fff; box-shadow: 6px 6px 0 var(--c); border-color: var(--c); } .lo-card.on .lo-icon svg { fill: #fff; stroke: #14101e; } .lo-card.on svg .a { fill: var(--c); }
   .lo-card.on .lo-cat { background: var(--c); color: #14101e; }
+  /* ---------- Escape block grime: ink hatching, scratches, tally marks, caution tape ---------- */
+  .lo-bg::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(45deg, transparent 0 9px, rgba(0,0,0,.16) 9px 11px), repeating-linear-gradient(-12deg, transparent 0 140px, rgba(255,255,255,.035) 140px 141px),
+      radial-gradient(ellipse at 15% 85%, rgba(120,60,30,.18), transparent 40%), radial-gradient(ellipse at 90% 10%, rgba(0,0,0,.35), transparent 45%); }
+  .lo-bg::before { content: '|||| |||| |||| ||'; position: absolute; right: 3%; top: 14%; font: 900 34px/1 monospace; letter-spacing: -6px; color: rgba(230,226,214,.12); transform: rotate(-8deg); }
+  .lo-stats, .cr-dossier, .lo-perks, .cr-mods, .md-card, .lo-preview, .cr-stage { background-image: radial-gradient(circle at 80% 20%, rgba(0,0,0,.12), transparent 30%), radial-gradient(circle at 10% 90%, rgba(110,60,30,.14), transparent 35%); }
+  .lo-head, .cr-head, .md-head { border-image: repeating-linear-gradient(-45deg, #c9a400 0 12px, #14101e 12px 24px) 10; }
 </style>
 </head>
 <body>

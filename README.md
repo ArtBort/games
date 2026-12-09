@@ -86,3 +86,11 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Characters are smooth mid-poly now: boxes become rounded boxes, curved parts get more segments, smooth normals (no facets). See `facet()` in `makeRival`.
 - Outfit colors are muted (`mute()`), while stripes, visors and glows stay at full strength (`MA()`), so accents pop.
 - The arena is darker and desaturated (slate/charcoal) through the environment toon shader; big glowing billboards are dimmed. UI screens use charcoal panels with bright accents.
+
+### Escape block (grimy, brutal tone)
+- Arena: board-formed concrete hall, razor wire on every wall, two BLOCK D blast doors, leaking steam pipes with rust runs, drain grates, scorch marks, grated catwalks with fluorescent tubes, caged wall floodlights, two slow security searchlights.
+- Grime: ink hatching in the shadows (environment shader), torn stencils (EXECUTION SECTOR, ESCAPE ATTEMPT = LETHAL FORCE, LOCKDOWN), tally marks and a smeared spray streak. Flicker stays slow, never strobing.
+- Convicts: painted grime on outfits (`grimeTex`), bolted collars with a severed chain and cut wires, taped knuckles, a scavenged shoulder pad; Humanoids get welds and a glowing coolant line, Robots get welded scrap plates and exposed wiring.
+- Weapons: salvaged bits on every gun (glowing HV coil, pressure tank with gauge, rivets) via `salvage()`.
+- Hits: cel-shaded sparks, screen shake and a metallic clang when you land or take a hit.
+- Code lives in the `block` object / `updateBlock`, `hitSparks`, `addShake`.
