@@ -30,3 +30,9 @@ Controls: WASD move, mouse aim, left click shoot, right click aim down sights,
 Shift sprint, C crouch, Space jump, R reload, Esc pause.
 
 Three.js r170 is vendored in `vendor/` (MIT, see `vendor/THREE-LICENSE`).
+
+### Art pass 2 (Dec 9)
+- Calm stadium lights: slow steady spotlight sweep, no flashing or color cycling.
+- Characters: chunky platform boots (no skates), chest tech strap, glowing wrist gadget, snappy pose-to-pose walk.
+- World: indigo-tinted shadows, flat painted textures, strict purple/indigo/orange palette, toy cars, vending machines, CRT stacks, power lines, SECTOR 4 stencils, chrome monoliths, glass dome skylight, watching-eye monument.
+- Camera: FOV 70, dutch tilt during fighter intros.

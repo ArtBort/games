@@ -31,7 +31,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x140c26); // indoors: the roof and hall walls close everything in
 scene.fog = new THREE.Fog(0x24163f, 38, 92); // twilight-purple haze
 
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 300);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -47,7 +47,12 @@ scene.add(sun);
 // ---------- Cel shading ----------
 const steps = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]), 3, 1);
 steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = true;
-const toon = (color, map) => new THREE.MeshToonMaterial({ color, map: map || null, gradientMap: steps });
+const toon = (color, map) => { // environment: hard bands, shadows tinted indigo/purple
+  const m = new THREE.MeshToonMaterial({ color, map: map || null, gradientMap: steps });
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
+    'float lum_ = dot(outgoingLight, vec3(0.299,0.587,0.114)); vec3 base_ = diffuseColor.rgb; outgoingLight = mix(outgoingLight * vec3(0.62,0.5,1.0), outgoingLight, smoothstep(0.05, 0.4, lum_ / max(0.05, dot(base_, vec3(0.299,0.587,0.114)))));\n#include <opaque_fragment>'); };
+  m.customProgramCacheKey = () => 'envTint'; return m;
+};
 const INK = new THREE.MeshBasicMaterial({ color: 0x14101e, side: THREE.BackSide });
 const noRay = () => {};
 // Inverted-hull outline: a slightly bigger black copy drawn on its back faces.
@@ -75,57 +80,50 @@ function canvasTex(w, h, draw) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
-// Realistic street surfaces, still drawn flat so they sit well with the cel shading.
-function grime(g, w, h, amount = 0.25) { // darker toward the floor, plus stains
-  const gr = g.createLinearGradient(0, h * 0.5, 0, h);
-  gr.addColorStop(0, 'rgba(20,16,30,0)'); gr.addColorStop(1, `rgba(20,16,30,${amount})`);
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 6; i++) {
-    g.fillStyle = `rgba(30,24,20,${0.05 + Math.random() * 0.08})`;
-    g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 10 + Math.random() * 40, 6 + Math.random() * 20, 0, 0, Math.PI * 2); g.fill();
-  }
+// District colour script (this arena): dominant twilight purple, indigo shadows, neon orange accent.
+const DISTRICT = { surface: '#5e4a8a', shadow: '#241a52', accent: '#ff7a1a' };
+// Clean, flat, painted surfaces with hard "baked" light and shadow bands; no photo noise.
+function bakedBands(g, w, h) {
+  g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(0, 0, w, h * 0.12);          // light catching the top
+  g.fillStyle = 'rgba(36,26,82,0.45)'; g.fillRect(0, h * 0.82, w, h * 0.18);      // indigo contact shadow at the base
 }
 function bricks(g, w, h, base) {
-  g.fillStyle = '#8c8478'; g.fillRect(0, 0, w, h); // mortar
-  const bw = 32, bh = 14;
+  g.fillStyle = DISTRICT.shadow; g.fillRect(0, 0, w, h); // mortar = shadow colour
+  const bw = 64, bh = 24, alt = new THREE.Color(base).offsetHSL(0, 0, -0.05).getStyle();
   for (let row = 0; row * bh < h; row++) for (let col = -1; col * bw < w; col++) {
     const x = col * bw + (row % 2 ? bw / 2 : 0), y = row * bh;
-    const c = new THREE.Color(base).offsetHSL((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08);
-    g.fillStyle = '#' + c.getHexString(); g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+    g.fillStyle = (row * 7 + col * 3) % 5 === 0 ? alt : base; g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
   }
-  grime(g, w, h, 0.35);
+  bakedBands(g, w, h);
 }
 const tex = {
-  ground: canvasTex(256, 256, (g, w, h) => { // worn asphalt
-    g.fillStyle = '#4a4258'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.1)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    g.strokeStyle = 'rgba(20,16,30,0.5)'; g.lineWidth = 1.5;
-    for (let i = 0; i < 3; i++) { g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - 0.5) * 40; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); } // cracks
-    for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(10,8,14,0.18)'; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 30, 10 + Math.random() * 20, Math.random(), 0, Math.PI * 2); g.fill(); } // oil stains
+  ground: canvasTex(256, 256, (g, w, h) => { // flat painted asphalt slab with crisp seams
+    g.fillStyle = '#3e3560'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#352d55'; g.fillRect(0, 0, w / 2, h / 2); g.fillRect(w / 2, h / 2, w / 2, h / 2);
+    g.strokeStyle = DISTRICT.shadow; g.lineWidth = 3; g.strokeRect(1.5, 1.5, w - 3, h - 3);
   }),
-  wood: canvasTex(128, 128, (g, w, h) => { // pallet-wood crate
-    g.fillStyle = '#a77a4a'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 21) { g.fillStyle = `rgba(60,36,16,${0.15 + Math.random() * 0.15})`; g.fillRect(0, y, w, 2); }
-    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(60,36,16,0.12)'; g.fillRect(0, Math.random() * h, w, 1); }
-    g.fillStyle = 'rgba(30,20,10,0.6)'; for (const [x, y] of [[8, 8], [w - 12, 8], [8, h - 12], [w - 12, h - 12]]) g.fillRect(x, y, 4, 4); // nails
+  wood: canvasTex(128, 128, (g, w, h) => { // chunky toy crate, accent-orange planks
+    g.fillStyle = '#e0853a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#b8612a'; for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 4);
+    g.strokeStyle = '#7a3a1a'; g.lineWidth = 10; g.beginPath(); g.moveTo(6, 6); g.lineTo(w - 6, h - 6); g.stroke();
+    g.strokeRect(5, 5, w - 10, h - 10);
   }),
   concrete: canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#a9a6a0'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); // form joints
-    g.fillStyle = 'rgba(0,0,0,0.18)'; for (let x = 32; x < w; x += 64) for (let y = 32; y < h; y += 64) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } // tie holes
-    grime(g, w, h, 0.3);
+    g.fillStyle = '#8f86b0'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#6e6494'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
+    g.fillStyle = '#6e6494'; for (let x = 32; x < w; x += 64) for (let y = 32; y < h; y += 64) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+    bakedBands(g, w, h);
   }),
 };
 tex.ground.repeat.set(30, 30);
-const wallTexes = ['#8a3b2c', '#7a4a3a', '#6e5a52'].map((c) => canvasTex(512, 256, (g, w, h) => bricks(g, w, h, c)));
-const contTexes = ['#a8442a', '#2f5d8a', '#3f6b45'].map((base) => canvasTex(512, 256, (g, w, h) => {
+const wallTexes = ['#5e4a8a', '#6b5694', '#55427e'].map((c) => canvasTex(512, 256, (g, w, h) => bricks(g, w, h, c)));
+const contTexes = ['#ff7a1a', '#6b4fb0', '#3b2d6e'].map((base) => canvasTex(512, 256, (g, w, h) => {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
-  for (let x = 0; x < w; x += 24) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x, 0, 7, h); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x + 8, 0, 3, h); } // corrugation
-  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(110,52,20,${0.15 + Math.random() * 0.25})`; const x = Math.random() * w, y = Math.random() * h * 0.6; g.fillRect(x, y, 2 + Math.random() * 3, 20 + Math.random() * 70); } // rust streaks
-  g.font = 'bold 22px monospace'; g.fillStyle = 'rgba(255,255,255,0.85)';
-  g.fillText(`DSTU ${100000 + ((Math.random() * 899999) | 0)} 2`, 22, 40); g.font = 'bold 14px monospace'; g.fillText('22G1   MAX GROSS 30,480 KG', 22, 62);
-  grime(g, w, h, 0.3);
+  const dark = new THREE.Color(base).offsetHSL(0, 0, -0.12).getStyle();
+  for (let x = 0; x < w; x += 32) { g.fillStyle = dark; g.fillRect(x, 0, 10, h); } // corrugation as flat bands
+  g.font = '900 44px "Bangers", Impact, sans-serif'; g.fillStyle = '#ffffff';
+  g.fillText('SECTOR 4', 26, 64); g.font = '900 30px "Noto Sans JP", sans-serif'; g.fillText('第四区画  貨物', 26, 104);
+  bakedBands(g, w, h);
 }));
 
 
@@ -270,9 +268,9 @@ for (const [x, z, w, d, h, k] of half) { addBox(x, z, w, d, h, k); addBox(-x, -z
 addBox(0, 0, 3, 3, 3.2, 'wall'); // centre block
 // Props (point-symmetric, so both spawns stay fair)
 for (const sgn of [1, -1]) {
-  addProp(barrel(0x2f5d8a), sgn * 12, sgn * -14, 0.38, 1.05);
-  addProp(barrel(0xa8442a), sgn * 12.8, sgn * -14.6, 0.38, 1.05);
-  addProp(barrel(0x3f6b45), sgn * -6, sgn * -17.5, 0.38, 1.05);
+  addProp(barrel(0x3b2d6e), sgn * 12, sgn * -14, 0.38, 1.05);
+  addProp(barrel(0xff7a1a), sgn * 12.8, sgn * -14.6, 0.38, 1.05);
+  addProp(barrel(0x6b4fb0), sgn * -6, sgn * -17.5, 0.38, 1.05);
   addProp(tireStack(4), sgn * 20.3, sgn * -20.3, 0.6, 1.3);
   addProp(tireStack(3), sgn * -20.3, sgn * -20.3, 0.6, 1.0);
   for (const [cx, cz] of [[3.6, -14.8], [-3.6, -14.8], [-15.2, 0]]) { const c = cone(); c.position.set(sgn * cx, 0, sgn * cz); c.rotation.y = Math.random(); scene.add(c); }
@@ -294,7 +292,7 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
   const rb = (w, h, d, r = 0.04) => new RoundedBoxGeometry(w, h, d, 2, r);
   const put = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }; // backdrop: no ink lines
   function door(g, x) {
-    const col = toon(pick([0xff2e93, 0x20e3b2, 0x7a5cff, 0xff7a1a]));
+    const col = toon(pick([0xff7a1a, 0x5e4a8a, 0x3b2d6e, 0xf2eee8]));
     put(g, rb(1.45, 2.55, 0.16), ink, x, 1.27, 0.08, 0.02);                  // frame
     put(g, rb(1.15, 2.3, 0.1, 0.03), col, x, 1.2, 0.16);                    // panel
     put(g, new THREE.PlaneGeometry(0.55, 0.45), glassDark, x, 1.85, 0.215); // door window
@@ -326,7 +324,7 @@ const SPAWNS = [{ x: 0, z: -19, yaw: Math.PI }, { x: 0, z: 19, yaw: 0 }];
     }) }), x, y, 0.17);
   }
   const NAMES = ['ラーメン NOODLES', 'レコード RECORDS', 'ゲーム ARCADE', '24時間 DELI', 'カラオケ', 'スニーカー', 'ピザ PIZZA', '理容 BARBER', 'ランドリー', 'タトゥー INK'];
-  const NEON = ['#ff2e93', '#20e3b2', '#ffe600', '#28b4ff', '#ff7a1a'];
+  const NEON = ['#ff7a1a', '#ffa24a', '#b48cff', '#ff7a1a'];
   let ni = 0;
   for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
     const wall = new THREE.Group();
@@ -390,7 +388,10 @@ const stadium = { spots: [], beams: [], screens: null, t: 0 };
       ex.position.set(Math.sin(ang) * (HALL - 0.05) + Math.cos(ang) * off, 11, Math.cos(ang) * (HALL - 0.05) - Math.sin(ang) * off); ex.rotation.y = ang + Math.PI; scene.add(ex);
     }
   }
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALL * 2 + 2, HALL * 2 + 2), toon(0x1c1236));
+  const roofShape = new THREE.Shape(); const R_ = HALL + 1; roofShape.moveTo(-R_, -R_); roofShape.lineTo(R_, -R_); roofShape.lineTo(R_, R_); roofShape.lineTo(-R_, R_); roofShape.lineTo(-R_, -R_);
+  const hole_ = new THREE.Path(); hole_.absarc(0, 0, 9, 0, Math.PI * 2, true); roofShape.holes.push(hole_);
+  const roofMat = toon(0x241a52); roofMat.side = THREE.DoubleSide;
+  const roof = new THREE.Mesh(new THREE.ShapeGeometry(roofShape, 32), roofMat);
   roof.rotation.x = Math.PI / 2; roof.position.y = ROOF_Y; scene.add(roof);
   // Steel roof trusses: top + bottom chords with zig-zag struts
   function truss(len) {
@@ -465,17 +466,17 @@ function updateStadium(dt) {
   const t = stadium.t, hypeLvl = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.6);
   for (const s of stadium.spots) {
     // sweep across the arena floor; sweep faster and brighter when the crowd is hyped
-    const sp = 0.25 + hypeLvl * 0.6;
+    const sp = 0.12; // slow, steady sweep
     _tgt.set(Math.sin(t * sp + s.phase) * 15, 0, Math.cos(t * sp * 0.8 + s.phase * 1.3) * 15);
     s.spot.target.position.copy(_tgt);
-    s.spot.intensity = 3 + hypeLvl * 6;
+    s.spot.intensity = 3.5;
     s.beam.lookAt(_tgt);
     s.beam.scale.z = s.spot.position.distanceTo(_tgt) / s.len;
-    s.beam.material.opacity = 0.045 + hypeLvl * 0.07;
+    s.beam.material.opacity = 0.05;
   }
-  const pulse = 0.5 + 0.5 * Math.sin(t * (1.5 + hypeLvl * 6));
-  for (const l of stadium.leds) l.material.color.setHSL(0.06 + 0.02 * Math.sin(t * 0.7), 1, 0.4 + 0.2 * pulse * (0.4 + hypeLvl)); // neon orange
-  for (const r of stadium.ring) r.material.color.setHSL((0.45 + t * 0.05) % 1, 0.9, 0.45 + 0.15 * pulse);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 0.4); // gentle breathing
+  for (const l of stadium.leds) l.material.color.setHSL(0.06, 1, 0.45 + 0.05 * pulse); // neon orange
+  for (const r of stadium.ring) r.material.color.setHSL(0.06, 0.95, 0.5 + 0.05 * pulse);
   drawJumbotron();
 }
 
@@ -546,6 +547,97 @@ function dumpster() {
     b.rotation.y = ang + Math.PI; scene.add(b);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(11.5, 5.2, 0.2), toon(0x14101e)); frame.position.copy(b.position).addScaledVector(new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)), 0.12); frame.rotation.y = ang; scene.add(frame);
   }
+}
+
+// ---------- Y2K street clutter: toy-like cars, vending machines, CRTs, power lines, stencil type ----------
+{
+  const rb = (w, h, d, r = 0.08) => new RoundedBoxGeometry(w, h, d, 2, r);
+  const accent = toon(0xff7a1a), purple = toon(0x6b4fb0), ink = toon(0x14101e), glass = new THREE.MeshBasicMaterial({ color: 0x2a2060 });
+  function toyCar(color) { // squat, chunky, slightly cartoonish
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(rb(1.35, 0.75, 2.5, 0.22), toon(color)); body.position.y = 0.62; outline(body, 0.03); g.add(body);
+    const cab = new THREE.Mesh(rb(1.15, 0.62, 1.35, 0.2), toon(color)); cab.position.set(0, 1.25, -0.15); outline(cab, 0.03); g.add(cab);
+    for (const [w, h, x, z, ry] of [[1.0, 0.42, 0, 0.53, 0], [1.0, 0.42, 0, -0.83, Math.PI], [1.0, 0.4, 0.58, -0.15, Math.PI / 2], [1.0, 0.4, -0.58, -0.15, -Math.PI / 2]]) {
+      const wnd = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glass); wnd.position.set(x, 1.28, z); wnd.rotation.y = ry; g.add(wnd);
+    }
+    for (const sx of [-0.62, 0.62]) for (const sz of [-0.8, 0.8]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.3, 10).rotateZ(Math.PI / 2), ink); wh.position.set(sx, 0.34, sz); g.add(wh); const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8).rotateZ(Math.PI / 2), toon(0xeeeeee)); hub.position.copy(wh.position); g.add(hub); }
+    for (const sx of [-0.45, 0.45]) { const hl = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), new THREE.MeshBasicMaterial({ color: 0xfff3a0 })); hl.position.set(sx, 0.72, 1.26); g.add(hl); }
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.16), new THREE.MeshBasicMaterial({ color: 0xffffff })); plate.position.set(0, 0.45, 1.26); g.add(plate);
+    return g;
+  }
+  for (const [x, z, col] of [[-21.0, -9, 0xff7a1a], [21.0, 9, 0x6b4fb0]]) { const c = toyCar(col); addProp(c, x, z, 0.0, 1.6); colliders.pop(); colliders.push({ minX: x - 0.7, maxX: x + 0.7, minZ: z - 1.3, maxZ: z + 1.3, h: 1.6 }); }
+  // vending machines with a glowing drinks panel
+  function vending() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(rb(1.05, 1.95, 0.85, 0.08), toon(0xf2f0ff)); body.position.y = 0.975; outline(body, 0.025); g.add(body);
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.15), new THREE.MeshBasicMaterial({ map: canvasTex(128, 176, (c, w, h) => {
+      c.fillStyle = '#1a1240'; c.fillRect(0, 0, w, h);
+      const cols = ['#ff7a1a', '#9a5cff', '#ffffff', '#ff7a1a'];
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) { c.fillStyle = cols[(r + k) % 4]; c.fillRect(10 + k * 28, 14 + r * 46, 20, 32); c.fillStyle = '#ffffff'; c.fillRect(12 + k * 28, 50 + r * 46, 16, 4); }
+      c.fillStyle = '#ff7a1a'; c.font = '900 22px "Noto Sans JP", sans-serif'; c.fillText('つめた〜い', 8, 170);
+    }) }));
+    panel.position.set(0, 1.25, 0.43); g.add(panel);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.05), ink); slot.position.set(0, 0.35, 0.44); g.add(slot);
+    return g;
+  }
+  for (const [x, z, ry] of [[6, -ARENA + 0.45, 0], [-6, ARENA - 0.45, Math.PI]]) { const v = vending(); v.rotation.y = ry; addProp(v, x, z, 0.55, 1.95); }
+  // stacked CRT TVs showing colour bars, next to the vending machines
+  const bars = canvasTex(64, 48, (c, w, h) => { ['#ffffff', '#ffe600', '#20e3b2', '#28b4ff', '#ff2e93', '#ff7a1a', '#6b4fb0'].forEach((col, i) => { c.fillStyle = col; c.fillRect(i * w / 7, 0, w / 7 + 1, h); }); });
+  for (const [x, z, ry] of [[7.4, -ARENA + 0.4, 0], [-7.4, ARENA - 0.4, Math.PI]]) for (let k = 0; k < 2; k++) {
+    const tv = new THREE.Group(); tv.position.set(x + (k ? 0.1 : 0), 0.33 + k * 0.62, z); tv.rotation.y = ry + (k ? 0.15 : -0.05); scene.add(tv);
+    const shell = new THREE.Mesh(rb(0.75, 0.6, 0.6, 0.1), toon(k ? 0x6b4fb0 : 0xd8d0f0)); tv.add(shell);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.38), new THREE.MeshBasicMaterial({ map: bars })); scr.position.z = 0.305; tv.add(scr);
+  }
+  // tangled overhead power lines strung between the street walls
+  const wire = new THREE.MeshBasicMaterial({ color: 0x14101e });
+  for (const x0 of [-12, 2, 15]) for (let k = 0; k < 3; k++) {
+    const y = WALL_H + 0.3 + k * 0.25, sag = 1.2 + k * 0.4, dx = (k - 1) * 0.6;
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x0 + dx, y, -ARENA), new THREE.Vector3(x0 + dx * 3, y - sag * 2, 0), new THREE.Vector3(x0 - dx, y, ARENA));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.025, 4), wire));
+  }
+  // stencilled floor typography: SECTOR 4, CAUTION, arrows
+  const stencil = (text, sub, w, h, color) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, map: canvasTex(512, 256, (c, cw, ch) => {
+    c.clearRect(0, 0, cw, ch); c.fillStyle = color; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '900 120px "Bangers", Impact, sans-serif'; c.fillText(text, cw / 2, ch * 0.42, cw - 20);
+    if (sub) { c.font = '900 56px "Noto Sans JP", sans-serif'; c.fillText(sub, cw / 2, ch * 0.82, cw - 20); }
+  }) });
+  for (const sgn of [1, -1]) {
+    const sec = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), stencil('SECTOR 4', '第四区画', 6, 3, 'rgba(255,122,26,0.75)'));
+    sec.rotation.x = -Math.PI / 2; sec.rotation.z = sgn > 0 ? 0 : Math.PI; sec.position.set(sgn * 9.5, 0.012, sgn * -2); scene.add(sec);
+    const cau = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), stencil('CAUTION', '注意', 4, 2, 'rgba(255,255,255,0.6)'));
+    cau.rotation.x = -Math.PI / 2; cau.rotation.z = sgn > 0 ? Math.PI : 0; cau.position.set(-4.6 * sgn, 0.012, sgn * -19.5); scene.add(cau);
+    const arrow = new THREE.Shape(); arrow.moveTo(-0.35, -1); arrow.lineTo(0.35, -1); arrow.lineTo(0.35, 0.2); arrow.lineTo(0.8, 0.2); arrow.lineTo(0, 1.1); arrow.lineTo(-0.8, 0.2); arrow.lineTo(-0.35, 0.2); arrow.closePath();
+    for (const ax of [-2.2, 2.2]) { const ar = new THREE.Mesh(new THREE.ShapeGeometry(arrow), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); ar.rotation.x = -Math.PI / 2; ar.rotation.z = sgn > 0 ? Math.PI : 0; ar.position.set(ax, 0.012, sgn * -16.4); scene.add(ar); }
+  }
+}
+
+// ---------- Sci-fi megastructures looming over the street ----------
+{
+  const white = toon(0xf4f2ff), chrome = toon(0xb8b4d0), neon = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+  // white-and-chrome corporate monoliths in the hall corners, laced with neon tubes
+  for (const [x, z] of [[-28.5, -28.5], [28.5, -28.5], [-28.5, 28.5], [28.5, 28.5]]) {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(3.2, ROOF_Y, 3.2, 2, 0.4), white); m.position.set(x, ROOF_Y / 2, z); scene.add(m);
+    for (let y = 3; y < ROOF_Y; y += 4) { const band = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.3, 3.3), chrome); band.position.set(x, y, z); scene.add(band); }
+    for (const [ox, oz] of [[1.62, 0], [-1.62, 0], [0, 1.62], [0, -1.62]]) { const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, ROOF_Y - 2, 6), neon); tube.position.set(x + ox, ROOF_Y / 2, z + oz); scene.add(tube); }
+  }
+  // glass dome skylight in the roof, showing the night outside
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(9, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x8fa8ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+  dome.position.y = ROOF_Y; scene.add(dome);
+  for (let i = 0; i < 12; i++) { // dome ribs
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(9, 0.08, 4, 24, Math.PI / 2), chrome); rib.position.y = ROOF_Y; rib.rotation.y = (i / 12) * Math.PI * 2; rib.rotation.z = Math.PI / 2; rib.rotation.order = 'YZX'; scene.add(rib);
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(9, 0.25, 6, 48).rotateX(Math.PI / 2), chrome); ring.position.y = ROOF_Y; scene.add(ring);
+  const stars = new THREE.BufferGeometry(), sp = [];
+  for (let i = 0; i < 160; i++) { const a = Math.random() * Math.PI * 2, r = Math.random() * 60; sp.push(Math.cos(a) * r, ROOF_Y + 25 + Math.random() * 20, Math.sin(a) * r); }
+  stars.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+  scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, fog: false })));
+  // surreal authoritarian monument: a giant white watching eye hung over the west stands
+  const eye = new THREE.Group(); eye.position.set(-HALL + 1.5, 15.5, 0); eye.rotation.y = Math.PI / 2; scene.add(eye);
+  const lid = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.45, 6, 24), white); lid.scale.set(1.4, 0.75, 1); eye.add(lid);
+  const ball = new THREE.Mesh(new THREE.CircleGeometry(3.0, 24), white); ball.scale.set(1.4, 0.72, 1); ball.position.z = -0.05; eye.add(ball);
+  const iris = new THREE.Mesh(new THREE.CircleGeometry(1.25, 24), neon); iris.position.z = 0.05; eye.add(iris);
+  const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), new THREE.MeshBasicMaterial({ color: 0x14101e })); pupil.position.z = 0.08; eye.add(pupil);
+  stadium.eye = { iris, pupil };
 }
 
 // ---------- Collision helpers ----------
@@ -654,7 +746,7 @@ function makeRival(c = {}) {
   const M = (col) => charMat(col, rim);
   const jacket = M(c.jacket ?? 0xff2e93), pants = M(c.pants ?? 0x2f2a44), shoe = M(c.shoe ?? 0xffe600), white = M(0xf4f4f4);
   const skin = M(c.skin ?? 0x9a6a4a), hair = M(c.hair ?? 0x20e3b2), phones = M(0x14101e), visor = M(c.visor ?? 0x28b4ff);
-  const stripe = M(c.stripe ?? 0xffe600), glove = M(c.glove ?? 0x14101e), wheel = M(0xffe600);
+  const stripe = M(c.stripe ?? 0xffe600), glove = M(c.glove ?? 0x14101e), sole = M(0xf2eee8);
   // facet everything: low-to-mid poly with flat normals, like early-2000s models
   const facet = (geo) => { const n = geo.toNonIndexed(); n.computeVertexNormals(); return n; };
   const part = (geo, mat, x, y, z, tag, parent = g, t = 0.022) => {
@@ -666,16 +758,15 @@ function makeRival(c = {}) {
   const ball = (r) => new THREE.SphereGeometry(r, 8, 6);
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
-  // [0],[1] legs: baggy cargo pants into chunky inline skates
+  // [0],[1] legs: baggy cargo pants into chunky platform boots
   for (const sx of [-1, 1]) {
     const hip = joint(sx * 0.13, 1.0, 0);
     part(cap(0.135, 0.3), pants, 0, -0.25, 0, 'body', hip);
     part(box(0.1, 0.16, 0.2), pants, sx * 0.13, -0.3, 0.02, 'body', hip, 0.012);         // cargo pocket
     part(cap(0.12, 0.26), pants, 0, -0.58, 0.01, 'body', hip);
-    part(box(0.27, 0.3, 0.44), shoe, 0, -0.8, 0.06, 'body', hip, 0.026);                   // skate boot (oversized)
-    part(box(0.28, 0.06, 0.2), stripe, 0, -0.7, 0.06, 'body', hip, 0.01);                  // strap
-    part(box(0.07, 0.07, 0.52), M(0x2f2a44), 0, -0.95, 0.06, 'body', hip, 0.01);           // frame
-    for (let k = 0; k < 4; k++) part(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 8).rotateZ(Math.PI / 2), wheel, 0, -0.95, -0.15 + k * 0.14, 'body', hip, 0.008);
+    part(box(0.28, 0.3, 0.44), shoe, 0, -0.8, 0.07, 'body', hip, 0.028);                   // chunky boot (oversized)
+    part(box(0.32, 0.1, 0.5), sole, 0, -0.95, 0.08, 'body', hip, 0.016);                   // thick platform sole
+    part(box(0.29, 0.05, 0.2), stripe, 0, -0.7, 0.1, 'body', hip, 0.01);                   // laces strap
   }
   // [2] cropped jacket: broad shoulders tapering to a thin waist
   const torso = part(new THREE.CylinderGeometry(0.3, 0.2, 0.42, 7), jacket, 0, 1.43, 0, 'body', g, 0.026); torso.scale.set(1, 1, 0.72);
@@ -688,6 +779,10 @@ function makeRival(c = {}) {
     part(cap(0.085, 0.16), jacket, 0, -0.15, 0, 'body', sh);
     part(box(0.18, 0.06, 0.18), stripe, 0, -0.27, 0, 'body', sh, 0.01);                   // cuff
     part(cap(0.055, 0.2), skin, 0, -0.42, 0, 'body', sh);
+    if (sx < 0) { // analog-future wrist gadget with a glowing screen
+      part(box(0.14, 0.1, 0.16), phones, 0, -0.44, 0, 'body', sh, 0.01);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.07), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); scr.position.set(-0.071, -0.44, 0); scr.rotation.y = -Math.PI / 2; sh.add(scr);
+    }
     part(box(0.16, 0.19, 0.12), glove, 0, -0.6, 0.02, 'body', sh, 0.02);                   // big hand
     sh.rotation.x = -0.35; sh.rotation.z = sx * 0.08;
   }
@@ -712,6 +807,10 @@ function makeRival(c = {}) {
     part(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 8).rotateZ(Math.PI / 2), phones, sx * 0.22, 1.88, 0, 'head', g, 0.014);
     part(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 8).rotateZ(Math.PI / 2), stripe, sx * 0.28, 1.88, 0, 'head', g, 0.006);
   }
+  // tech strap across the chest + belt pouch (added before the blaster so it stays the last child)
+  const strap = part(box(0.07, 0.62, 0.05), phones, 0, 1.36, 0.2, 'body', g, 0.008); strap.rotation.z = 0.75;
+  part(box(0.12, 0.08, 0.06), stripe, 0.04, 1.38, 0.23, 'body', g, 0.008);              // buckle
+  part(box(0.18, 0.14, 0.1), phones, -0.2, 1.05, 0.12, 'body', g, 0.012);             // gadget pouch
   // last child: the blaster
   const gun = new THREE.Group(); gun.position.set(0.14, 1.36, 0.42); g.add(gun);
   part(box(0.12, 0.14, 0.55), M(0x7a5cff), 0, 0, 0, 'body', gun, 0.015);
@@ -1324,7 +1423,7 @@ function updatePlayer(dt) {
   player.eye += ((player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * 12);
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
   camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
-  camera.rotation.set(player.pitch, player.yaw, 0);
+  camera.rotation.set(player.pitch, player.yaw, match.state === 'countdown' && match.timer > 2.2 ? 0.08 : 0); // dutch tilt on intros
   viewGun.visible = !thirdPerson && player.hp > 0;
   playerMesh.visible = thirdPerson;
   if (thirdPerson) {
@@ -1342,7 +1441,7 @@ function updatePlayer(dt) {
     const st = 1 + air + squash;
     playerMesh.scale.set(1 / Math.sqrt(st), (player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
     if (player.vel.length() < 0.5 && player.pos.y < 0.01) playerMesh.position.y += beatBob() * 0.035;
-    const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.sin(performance.now() / (sprint ? 80 : 110)) * 0.5 : 0;
+    const sw = player.vel.length() > 0.5 && player.pos.y === 0 ? Math.round(Math.sin(performance.now() / (sprint ? 80 : 110)) * 2) / 2 * 0.5 : 0; // pose-to-pose
     playerMesh.children[0].rotation.x = sw; playerMesh.children[1].rotation.x = -sw;
     if (player.hp > 0) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
@@ -1367,7 +1466,7 @@ function updatePlayer(dt) {
   applyReloadPose();
   const sl = $('speed'); const fast = sprint && player.vel.length() > 5;
   sl.style.opacity = fast ? 0.55 : 0; if (fast) sl.style.transform = `rotate(${(Math.random() * 6) | 0}deg) scale(1.2)`;
-  camera.fov += ((player.ads ? (thirdPerson ? 58 : 50) : 75) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
+  camera.fov += ((player.ads ? (thirdPerson ? 58 : 50) : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
   $('crosshair').style.opacity = player.ads && !thirdPerson ? 0 : 1;
 
   player.cd -= dt;
@@ -1439,7 +1538,7 @@ function updateBot(dt) {
   if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) bot.target = pickWaypoint(false); bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
   const legs = [botMesh.children[0], botMesh.children[1]];
-  const sw = move.lengthSq() > 0.1 ? Math.sin(performance.now() / 110) * 0.5 : 0;
+  const sw = move.lengthSq() > 0.1 ? Math.round(Math.sin(performance.now() / 110) * 2) / 2 * 0.5 : 0; // pose-to-pose
   bot.pos.y = move.lengthSq() > 0.1 ? 0 : beatBob() * 0.035; // idle: nodding to the beat
   legs[0].rotation.x = sw; legs[1].rotation.x = -sw;
 }
