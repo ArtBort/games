@@ -60,3 +60,9 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Fighters are framed as convicts (inmate number, crime, sentence) and wear glowing restraint collars and ankle cuffs.
 - 90 s round clock. At 0:20, DEAD AIR sudden death: the arena closes in (outside it your collar shocks you) and all damage overloads +25%. At 0:00 the fighter with more health wins.
 - The jumbotron shows whichever convict is leading the duel. Camera drones, LIVE BROADCAST / sponsor banners, prisoner barcodes, CONVICT ZONE and NO PARDON BEYOND THIS LINE stencils, hazard blast walls. Graffiti stays off for now.
+
+### Mode select → loadout → go live
+- **PLAY ▶ GO LIVE** opens CHANNEL SELECT: 1V1 PARDON DUEL (150 HP, 90 s, best of 3), DEAD AIR SUDDEN DEATH (one hit kills, 30 s rounds) and BOT TRIALS (practice, no clock, no record). Pick VOLT's threat level there.
+- Screens change with a CRT channel switch and a spray wipe. A `LIVE // MODE` bug shows the mode in the loadout and HUD.
+- The intake screen has a convict bar by class (Human, Humanoid, Robot). Class passives: STREET SMART (Human, faster reload), BIO-MOD (Humanoid, regen), RIOT PLATING (Robot, -15% damage taken).
+- LOCK IN // GO LIVE stamps CLEARED FOR ARENA and starts the match.

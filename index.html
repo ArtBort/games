@@ -84,7 +84,7 @@
   #board tbody tr + tr td { border-top: 2px solid rgba(255,255,255,.15); }
   #board .tip { margin-top: 6px; font-size: 14px; color: #aaa; letter-spacing: 1px; }
   #menu #record { font-size: 20px; letter-spacing: 2px; color: #fff; margin: 4px 0 0; }
-  #menu #gearBtn { background: #14101e; color: #fff; border-color: #fff; font-size: 20px; min-height: 44px; padding: 6px 18px; transform: rotate(-1.5deg); box-shadow: 4px 4px 0 var(--pink); }
+  #menu #gearBtnUnused { background: #14101e; color: #fff; border-color: #fff; font-size: 20px; min-height: 44px; padding: 6px 18px; transform: rotate(-1.5deg); box-shadow: 4px 4px 0 var(--pink); }
   #menu #voice { min-width: 0; font-size: 16px; padding: 6px 14px; min-height: 44px; background: var(--ink); color: var(--sun); border-color: var(--sun); box-shadow: 3px 3px 0 var(--pink); }
   #reloading { position: absolute; top: 56%; left: 50%; transform: translateX(-50%); color: var(--mint); letter-spacing: 2px; font-size: 16px; }
 
@@ -221,40 +221,102 @@
   .lo-stamp.on { animation: stamp .3s cubic-bezier(.5,1.6,.6,1) forwards; }
   @keyframes stamp { to { opacity: 1; transform: translate(-50%,-50%) rotate(-14deg) scale(1); } }
   @media (max-height: 520px), (max-width: 820px) { .lo-crime { display: none; } .lo-sponsor { padding: 2px 6px; font-size: 8px; } .lo-sponsor b { font-size: 14px; } .lo-sponsor small { display: none; } .lo-stars { font-size: 13px; } .lo-hype { margin-top: 3px; padding-top: 3px; } .lo-stamp small { font-size: 11px; } }
+  /* ---------- Mode select, transitions, convict bar ---------- */
+  #modes { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; gap: 14px; padding: 16px 24px; overflow: hidden; color: #fff;
+    background: radial-gradient(circle at 50% 55%, #3b2d6e 0, #1c1236 55%, #0e0820 100%); --acc: #ffe03a; }
+  #modes.hidden { display: none; }
+  .md-head { position: relative; z-index: 1; border-bottom: 10px solid transparent; border-image: repeating-linear-gradient(-45deg, #ffe03a 0 12px, #14101e 12px 24px) 10; padding-bottom: 6px; display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+  .md-head h2 { margin: 0; font-size: clamp(30px, 4.4vw, 56px); transform: rotate(-2deg); text-shadow: 3px 3px 0 #14101e, 6px 6px 0 #ff2e93; -webkit-text-stroke: 1.5px #14101e; }
+  .md-head h2 span { color: #ff2e93; }
+  .md-cards { position: relative; z-index: 1; flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: center; min-height: 0; }
+  .md-card { --c: #ff2e93; font: inherit; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px; height: 100%; max-height: 360px; cursor: pointer;
+    background: #14101e; color: #fff; border: 4px solid #fff; box-shadow: 8px 8px 0 var(--c); transform: rotate(var(--tilt)); transition: transform .12s; overflow: hidden; }
+  .md-card::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, #ffffff08 0 2px, transparent 2px 4px); pointer-events: none; }
+  .md-card:hover, .md-card:focus-visible { transform: rotate(0deg) scale(1.04); background: var(--c); color: #14101e; border-color: #14101e; box-shadow: 10px 10px 0 #fff; }
+  .md-ch { font-family: monospace; font-weight: 900; font-size: 15px; background: var(--c); color: #14101e; padding: 1px 8px; border: 2px solid #14101e; }
+  .md-icon { width: 96px; height: 60px; } .md-icon svg { width: 100%; height: 100%; fill: #fff; stroke: #14101e; stroke-width: 2.5; } .md-card svg .a { fill: var(--c); } .md-card:hover svg .a { fill: #fff; } .md-card:hover .md-icon svg { fill: #14101e; stroke: #fff; }
+  .md-name { font-size: clamp(24px, 2.6vw, 38px); line-height: .95; } .md-name small { display: block; font-family: 'Dela Gothic One', 'Noto Sans JP', sans-serif; font-size: 15px; margin-top: 4px; color: var(--c); } .md-card:hover .md-name small { color: #14101e; }
+  .md-tag { font-size: 15px; letter-spacing: 2px; border: 2px solid currentColor; padding: 0 8px; }
+  .md-desc { font-family: system-ui, sans-serif; font-weight: 700; font-size: 14px; line-height: 1.35; }
+  .md-diff { position: relative; z-index: 1; display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .md-diff em { font-style: normal; font-size: 20px; letter-spacing: 2px; color: #ff2e55; }
+  .md-diff button { font: inherit; font-size: 20px; padding: 4px 18px; border: 3px solid #14101e; background: #fff; color: #14101e; cursor: pointer; transform: rotate(-1.5deg); box-shadow: 4px 4px 0 #0a0616; }
+  .md-diff button.on { background: #ff2e55; color: #fff; box-shadow: 4px 4px 0 #ffe03a; }
+  #modes .lo-foot { position: relative; z-index: 1; }
+  #tvfx { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+  #tvfx.hidden { display: none; }
+  #tvNoise { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; opacity: 0; }
+  .tv-line { position: absolute; left: 0; right: 0; top: 50%; height: 100%; background: #fff; transform: translateY(-50%) scaleY(0); }
+  .tv-spray { position: absolute; inset: -10%; clip-path: inset(0 100% 0 0); background:
+    radial-gradient(circle at 10% 30%, #ff2e93 0 9%, transparent 9.5%), radial-gradient(circle at 30% 70%, #ffe03a 0 12%, transparent 12.5%),
+    radial-gradient(circle at 55% 25%, #2bf0ff 0 10%, transparent 10.5%), radial-gradient(circle at 80% 65%, #ff2e93 0 13%, transparent 13.5%), #14101e; }
+  #tvfx.run #tvNoise { animation: tvNoise .42s steps(3) forwards; }
+  #tvfx.run .tv-line { animation: tvLine .3s cubic-bezier(.6,0,.4,1) forwards; }
+  #tvfx.run .tv-spray { animation: tvSpray .82s steps(8) forwards; }
+  @keyframes tvNoise { 0% { opacity: .9; } 70% { opacity: .9; } 100% { opacity: 0; } }
+  @keyframes tvLine { 0% { transform: translateY(-50%) scaleY(1); } 60% { transform: translateY(-50%) scaleY(.004); } 100% { transform: translateY(-50%) scaleY(0) scaleX(0); } }
+  @keyframes tvSpray { 0% { clip-path: inset(0 100% 0 0); } 45% { clip-path: inset(0 0 0 0); } 60% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 100%); } }
+  #loadout { grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1.2fr) auto; grid-template-areas: "head head head" "conv conv conv" "list prev stats" "list prev perks" "foot foot foot"; }
+  .lo-bug { --c: #ff2e93; background: var(--c); color: #14101e; border: 3px solid #14101e; padding: 3px 12px; font-size: 18px; letter-spacing: 1px; transform: rotate(-2deg); box-shadow: 4px 4px 0 #fff; }
+  .lo-convicts { grid-area: conv; position: relative; z-index: 1; display: flex; gap: 14px; flex-wrap: wrap; }
+  .cv-group { display: flex; gap: 6px; align-items: center; border: 3px solid var(--k); padding: 4px 8px; background: #14101ecc; transform: rotate(-1deg); }
+  .cv-group em { font-style: normal; font-size: 14px; letter-spacing: 2px; color: var(--k); margin-right: 4px; }
+  .cv { font: inherit; font-size: 17px; display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 3px solid #14101e; background: #fff; color: #14101e; cursor: pointer; }
+  .cv small { font-family: monospace; font-weight: 900; font-size: 11px; opacity: .7; }
+  .cv .sw { display: flex; gap: 2px; } .cv .sw i { width: 9px; height: 9px; border: 2px solid #14101e; }
+  .cv.on { background: var(--k); box-shadow: 4px 4px 0 #ff2e93; transform: rotate(-3deg) scale(1.06); }
+  .lo-crime em.ps { background: #14101e; }
+  .lo-badges.syn .lo-badge { box-shadow: 0 0 0 4px #ffe03a, 0 0 18px #ffe03a; }
+  .lo-kind.mine { background: #ffffff18; } .lo-kind.mine em::after { content: ' ← YOU'; color: #ffe03a; }
+  .lo-card { position: relative; } .lo-stamp-mini { position: absolute; right: 6px; top: 4px; font-size: 10px; letter-spacing: 1px; color: #ff2e55; border: 2px solid #ff2e55; padding: 0 4px; transform: rotate(8deg); background: #fff; }
+  .lo-stamp-mini.cb { color: #fff; background: #14101e; border-color: #fff; }
+  #loEquip { min-width: 300px; font-size: 30px; padding: 10px 26px; transform: rotate(-3deg); color: #14101e; border: 4px solid #14101e;
+    background: repeating-linear-gradient(-45deg, #ffe03a 0 18px, #ffd000 18px 36px); box-shadow: 7px 7px 0 #ff2e93, 7px 7px 0 3px #14101e; text-shadow: 2px 2px 0 #fff; }
+  #loEquip span { color: #ff2e93; } #loEquip:hover { transform: rotate(-1deg) scale(1.04); }
+  #bug { position: absolute; top: 12px; left: 14px; font-size: 15px; letter-spacing: 1px; background: #ff2e55; color: #fff; border: 2px solid var(--ink); padding: 1px 8px; transform: rotate(-2deg); opacity: .92; }
+  body.touch #bug { top: auto; bottom: 8px; left: 50%; transform: translateX(-50%) rotate(-1deg); font-size: 12px; }
+  @media (max-height: 520px), (max-width: 820px) {
+    #modes { gap: 6px; padding: 8px 12px; } .md-head h2 { font-size: 26px; } .md-cards { gap: 12px; } .md-card { padding: 8px; gap: 3px; } .md-icon { width: 54px; height: 34px; }
+    .md-name { font-size: 20px; } .md-name small { font-size: 11px; } .md-tag { font-size: 11px; } .md-desc { font-size: 11px; } .md-diff em, .md-diff button { font-size: 15px; }
+    .lo-bug { font-size: 12px; padding: 1px 6px; } .lo-convicts { gap: 6px; } .cv-group { padding: 2px 4px; } .cv-group em { font-size: 10px; } .cv { font-size: 12px; padding: 1px 6px; } .cv small, .cv .sw { display: none; }
+    #loEquip { min-width: 0; font-size: 18px; padding: 4px 14px; } .lo-stamp-mini { display: none; }
+  }
 </style>
 </head>
 <body>
+<div id="modes" class="hidden" role="dialog" aria-label="Choose a game mode">
+  <div class="lo-bg"><span class="lo-kana">チャンネル</span><div class="lo-cd"></div></div>
+  <header class="md-head"><h2>DEAD AIR <span>//</span> CHANNEL SELECT</h2><div class="lo-sub"><span class="lo-rec">● REC</span> デッド・エアー · 生放送 · TUNE IN TO A MODE</div></header>
+  <div class="md-cards" id="modeCards"></div>
+  <div class="md-diff" id="modeDiff"><em>VOLT THREAT LEVEL</em><button data-d="easy">EASY</button><button data-d="normal">NORMAL</button><button data-d="hard">HARD</button></div>
+  <footer class="lo-foot"><button id="mdBack" type="button">◀ BACK</button></footer>
+</div>
+<div id="tvfx" class="hidden"><canvas id="tvNoise"></canvas><div class="tv-line"></div><div class="tv-spray"></div></div>
 <div id="loadout" class="hidden" role="dialog" aria-label="Weapon select and loadout">
   <div class="lo-bg"><span class="lo-kana">死刑囚</span><div class="lo-eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="lo-cd"></div></div>
   <header class="lo-head">
     <h2>DEAD AIR <span>//</span> PRISONER INTAKE</h2>
     <div class="lo-sub"><span class="lo-rec">● REC</span> 受刑者登録 · 生放送 <span id="loSerial">DL-45RPM-01</span> <i class="barcode"></i></div>
+    <div class="lo-bug" id="loBug">● LIVE</div>
     <div class="lo-fighter" id="loFighter"></div>
   </header>
+  <div class="lo-convicts" id="loConvicts" aria-label="Pick your convict"></div>
   <nav class="lo-list" id="loList" aria-label="Weapons"></nav>
   <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
   <section class="lo-stats" id="loStats"></section>
   <section class="lo-perks" id="loPerks"></section>
-  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button id="loEquip" type="button">EQUIP ▶</button></footer>
+  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button id="loEquip" type="button">LOCK IN <span>//</span> GO LIVE</button></footer>
 </div>
 <div id="menu">
   <h1>DEAD AIR<small>デッド・エアー</small></h1>
   <p class="sub ink">DEATH ROW LIVE · ONE LIFE · BEST OF THREE</p>
   <div class="row">
-    <button id="playBot">PLAY VS BOT</button>
-    <select id="difficulty" aria-label="Bot difficulty">
-      <option value="easy">Easy</option>
-      <option value="normal" selected>Normal</option>
-      <option value="hard">Hard</option>
-    </select>
+    <button id="playBot">PLAY ▶ GO LIVE</button>
     <select id="view" aria-label="Camera view">
       <option value="1p">1st person</option>
       <option value="3p">3rd person</option>
     </select>
   </div>
-  <div class="row" id="fighters" aria-label="Pick your fighter"></div>
-  <button id="gearBtn" type="button">GEAR: 45 SLINGER</button>
-  <p id="fighterHint"></p>
   <p id="record" class="ink"></p>
   <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
   <button id="playOnline" disabled title="Coming next">ONLINE 1V1 — SOON</button>
@@ -273,6 +335,7 @@
 <div id="rotate">TURN YOUR PHONE SIDEWAYS<br><small style="font-size:18px;color:#fff">or tap here to go fullscreen</small></div>
 
 <div id="hud" class="hidden">
+  <div id="bug">● LIVE</div>
   <div id="score"><div class="you">YOU <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> VOLT</div></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>

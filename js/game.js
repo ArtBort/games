@@ -1097,7 +1097,7 @@ function updateHud() {
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
-  $('roundLbl').textContent = `ROUND ${match.round} · ${fmtClock(match.clock ?? ROUND_TIME)}`;
+  $('roundLbl').textContent = `ROUND ${match.round} · ${fmtClock(match.clock ?? MODE().clock)}`;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -1158,7 +1158,7 @@ function resetRound() {
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
-  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = ROUND_TIME; match.sd = false; document.body.classList.remove('deadair');
+  match.state = 'countdown'; match.lowYou = match.lowBot = false; match.clock = MODE().clock; match.sd = false; player.hp = bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
   const n = match.round;
   if (n === 1) {
     match.timer = 12;
@@ -1198,7 +1198,9 @@ function renderBoard() {
 }
 function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidden', !on); }
 
-function startMatch(diff) {
+function startMatch(diff, mode = 'duel') {
+  match.mode = MODES[mode] ? mode : 'duel';
+  $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
   lockPointer(); // first, while the tap still counts as a user gesture
   bot.diff = DIFF[diff] || DIFF.normal;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
@@ -1217,7 +1219,7 @@ function endRound(playerWon) {
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
     match.state = 'matchEnd'; match.timer = 8;
     banner(match.you > match.bot ? 'VICTORY' : 'DEFEAT', `${match.you} – ${match.bot}`);
-    saveResult(match.you > match.bot); setBoard(true);
+    if (match.mode !== 'trials') saveResult(match.you > match.bot); setBoard(true);
     hype(1); hype(1, match.you > match.bot ? 'mint' : 'pink');
     say(match.you > match.bot ? 'matchwon' : 'matchlost', { urgent: true });
   } else {
@@ -1249,7 +1251,6 @@ function lockPointer() {
   try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => {}); } catch (e) { /* refused */ }
 }
 function setPaused(on) { paused = on; hud.pause.classList.toggle('hidden', !on); if (on) { player.mouseDown = false; touch.mx = touch.my = 0; } }
-$('playBot').onclick = () => startMatch($('difficulty').value);
 $('view').value = thirdPerson ? '3p' : '1p';
 $('view').onchange = () => setView($('view').value === '3p');
 const voiceBtn = $('voice');
@@ -1290,7 +1291,7 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 // Reload timeline (0..1): tilt the gun in, drop the old mag, bring a new one up, slap it home, rack, tilt back.
 function reloadCurve() {
   if (!(player.reload > 0)) return { tilt: 0, drop: 0, jolt: 0, r: -1 };
-  const r = 1 - player.reload / W().reload, ss = (x) => x * x * (3 - 2 * x);
+  const r = 1 - player.reload / reloadTime(), ss = (x) => x * x * (3 - 2 * x);
   const tilt = ss(r < 0.15 ? r / 0.15 : r > 0.85 ? (1 - r) / 0.15 : 1);
   const drop = r < 0.2 ? 0 : r < 0.42 ? ss((r - 0.2) / 0.22) : r < 0.5 ? 1 : r < 0.72 ? 1 - ss((r - 0.5) / 0.22) : 0;
   const jolt = r > 0.72 && r < 0.8 ? Math.sin((r - 0.72) / 0.08 * Math.PI) : r > 0.86 && r < 0.92 ? -0.6 * Math.sin((r - 0.86) / 0.06 * Math.PI) : 0;
@@ -1308,7 +1309,7 @@ function applyReloadPose() {
 }
 const BPM = 112;
 function beatBob() { return Math.abs(Math.sin(performance.now() / 1000 * Math.PI * BPM / 60)); }
-function startReload() { if (player.reload <= 0 && player.ammo < W().mag && match.state === 'playing') { player.reload = W().reload; player.reloadStep = 0; } }
+function startReload() { if (player.reload <= 0 && player.ammo < W().mag && match.state === 'playing') { player.reload = reloadTime(); player.reloadStep = 0; } }
 
 // ---------- Touch controls (phones / tablets) ----------
 const touch = { mx: 0, my: 0, stickId: null, sx: 0, sy: 0, look: new Map() };
@@ -1688,9 +1689,9 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.5));
   tracer(muzzle, end, 0x20e3b2);
   if (hit) {
-    const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult();
+    const head = Math.random() < D.head, dmg = BOT_DMG * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
-    player.hp -= dmg;
+    player.hp -= dmg; player.hurtT = 0;
     hurtFlash(head); sfx('hurt');
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
@@ -1718,12 +1719,15 @@ const zone = { r: ARENA, walls: [] };
 const outside = (pos, r) => Math.abs(pos.x) > r || Math.abs(pos.z) > r;
 function updateBroadcast(dt) {
   if (match.state !== 'playing') return;
+  player.hurtT = (player.hurtT || 0) + dt;
+  if (F().kind === 'Humanoid' && player.hurtT > 3 && player.hp > 0 && MODE().hp > 1) player.hp = Math.min(MAX_HP, player.hp + 3 * dt); // BIO-MOD
+  if (!isFinite(match.clock)) return; // BOT TRIALS: no clock
   match.clock = Math.max(0, match.clock - dt);
-  if (!match.sd && match.clock <= SD_TIME) {
+  if (!match.sd && match.clock <= MODE().sd) {
     match.sd = true; banner('DEAD AIR', 'SUDDEN DEATH · ARENA CLOSING · PERKS OVERLOAD'); hype(1);
     document.body.classList.add('deadair'); setTimeout(() => { if (match.state === 'playing') banner(''); }, 2200);
   }
-  zone.r = match.sd ? SD_MIN + (ARENA - SD_MIN) * (match.clock / SD_TIME) : ARENA;
+  zone.r = match.sd ? SD_MIN + (ARENA - SD_MIN) * (match.clock / MODE().sd) : ARENA;
   zone.walls.forEach((m, k) => {
     m.visible = match.sd; if (!m.visible) return;
     const r = zone.r; m.scale.x = r; // plane is 2 wide
@@ -1732,7 +1736,7 @@ function updateBroadcast(dt) {
   });
   if (match.sd) { // outside the closing broadcast zone: the collar shocks you
     if (player.hp > 0 && outside(player.pos, zone.r)) {
-      player.hp -= 14 * dt; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
+      player.hp -= 14 * dt * (F().kind === 'Robot' ? 0.85 : 1); player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
       if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); return; }
     }
     if (!bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
@@ -1744,7 +1748,7 @@ function updateBroadcast(dt) {
   }
 }
 const sdMult = () => (match.sd ? 1.25 : 1); // PERKS OVERLOAD: everything hits harder on dead air
-function fmtClock(t) { const s = Math.ceil(t); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
+function fmtClock(t) { if (!isFinite(t)) return 'PRACTICE'; const s = Math.ceil(t); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
 
 // ---------- Death-row broadcast dressing: stencils, sponsor banners, barcodes, blast walls, camera drones ----------
 {
@@ -1930,6 +1934,43 @@ const FIGHTERS = {
       return { mag, tip: new THREE.Vector3(0, 0, -0.6), capsule: mag };
     },
   },
+  shellback: {
+    name: 'SHELLBACK', kind: 'Humanoid', inmate: '3131', crime: 'ILLEGAL BIO-MODIFICATION', sentence: 'DECLARED DEFECTIVE', tag: 'INMATE #3131 · ILLEGAL BIO-MODIFICATION', weapon: 'splatter', css: ['#4FA34A', '#E8D3A0', '#FF2FB0'],
+    look: { jacket: 0xe8d3a0, pants: 0x4fa34a, shoe: 0xff2fb0, stripe: 0xff2fb0, hair: 0x2f6a2c, skin: 0x4fa34a, visor: 0xff2fb0, glove: 0x4fa34a, iris: '#FF2FB0', rim: 0xd8ffd0 },
+    extras({ part, M, ball, box, g, hideSpikes }) {
+      hideSpikes();
+      const shell = part(new THREE.DodecahedronGeometry(0.42, 0), M(0x3b7d38), 0, 1.38, -0.33, 'body', g, 0.03); shell.scale.set(1.15, 1.05, 0.62); // hex-plated shell
+      part(new THREE.TorusGeometry(0.4, 0.04, 4, 6).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.38, -0.33, 'body', g, 0.01).rotation.x = 1.25;
+      part(new THREE.ConeGeometry(0.09, 0.22, 4).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.8, 0.24, 'head', g, 0.01); // beak respirator
+      for (const sx of [-1, 1]) {
+        for (let k = 0; k < 3; k++) part(box(0.02, 0.02, 0.09), M(0xff2fb0), sx * 0.13, 1.68 + k * 0.035, 0.04, 'head', g, 0.004); // glowing gill slits
+        const arm = g.children[sx < 0 ? 4 : 5];
+        part(ball(0.11), M(0x4fa34a), 0, -0.58, 0.02, 'body', arm, 0.014);                        // webbed claw
+        for (let k = -1; k <= 1; k++) part(new THREE.ConeGeometry(0.035, 0.14, 4), M(0xe8d3a0), k * 0.06, -0.7, 0.04, 'body', arm, 0.006).rotation.x = Math.PI;
+      }
+    },
+  },
+  unit404: {
+    name: 'UNIT 404', kind: 'Robot', inmate: '0404', crime: 'ROGUE AI · REFUSED SHUTDOWN', sentence: 'SCRAP-FURNACE ON LOSS', tag: 'INMATE #0404 · REFUSED SHUTDOWN', weapon: 'jump', css: ['#F2F2F5', '#3B4E78', '#FFE03A'],
+    look: { jacket: 0xf2f2f5, pants: 0x3b4e78, shoe: 0x3b4e78, stripe: 0xffe03a, hair: 0xf2f2f5, skin: 0xf2f2f5, visor: 0xffe03a, glove: 0x3b4e78, iris: '#FFE03A', rim: 0xd0e0ff },
+    extras({ part, M, ball, box, g, hideSpikes }) {
+      hideSpikes();
+      const egg = part(ball(0.42), M(0xf2f2f5), 0, 1.32, 0, 'body', g, 0.03); egg.scale.set(1, 1.25, 0.9);    // egg-shaped vinyl-toy body
+      part(box(0.2, 0.12, 0.03), M(0xffe03a), 0.14, 1.12, 0.38, 'body', g, 0.008).rotation.z = 0.25;          // dangling OUT OF ORDER sign
+      part(ball(0.26), M(0xf2f2f5), 0, 1.88, 0.02, 'head', g, 0.02);                                         // dome head
+      part(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 14).rotateX(Math.PI / 2), M(0x14101e), 0, 1.88, 0.26, 'head', g, 0.01); // single eye lens
+      part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 12).rotateX(Math.PI / 2), M(0xffe03a), 0, 1.88, 0.28, 'head', g, 0.006);
+      part(new THREE.ConeGeometry(0.15, 0.34, 8), M(0xff7a1a), 0, 2.27, 0, 'head', g, 0.012);                // traffic cone hat
+      part(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 8), M(0xf2f2f5), 0, 2.24, 0, 'head', g, 0.006);
+      for (const sx of [-1, 1]) {
+        const hip = g.children[sx < 0 ? 0 : 1];
+        part(box(0.28, 0.22, 0.58), M(0x3b4e78), 0, -0.86, 0.06, 'body', hip, 0.02);                         // tank treads
+        for (const z of [-0.18, 0.06, 0.3]) part(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 8).rotateZ(Math.PI / 2), M(0xffe03a), 0, -0.88, z, 'body', hip, 0.006);
+        const arm = g.children[sx < 0 ? 4 : 5];
+        for (const k of [-1, 1]) part(new THREE.ConeGeometry(0.05, 0.2, 4), M(0x3b4e78), k * 0.05, -0.62, 0.03, 'body', arm, 0.008).rotation.set(Math.PI, 0, k * 0.3); // pincers
+      }
+    },
+  },
 };
 let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
@@ -1966,6 +2007,13 @@ try { if (WEAPONS[localStorage.getItem('dustline.weapon')]) weaponId = localStor
 const W = () => WEAPONS[weaponId || F().weapon];
 const wid = () => (WEAPONS[weaponId] ? weaponId : F().weapon);
 const signature = () => F().weapon === wid();
+const PASSIVE = {
+  Human: ['STREET SMART', 'Reload 20% faster.'],
+  Humanoid: ['BIO-MOD', 'Regenerate 3 HP/s after 3 s without getting hit.'],
+  Robot: ['RIOT PLATING', 'Take 15% less damage.'],
+};
+const reloadTime = () => W().reload * (F().kind === 'Human' ? 0.8 : 1);
+const classSyn = () => GEAR[wid()]?.syn.some((x) => x[1] === F().kind);
 let viewTip = new THREE.Vector3(0, 0.02, -0.95), viewCapsule = null;
 function setFighter(id) {
   fighterId = FIGHTERS[id] ? id : 'mochi';
@@ -1994,25 +2042,14 @@ function applyLoadout() {
   viewTip = built.tip; viewCapsule = built.capsule || null;
   flash.position.copy(built.tip); flashMesh.position.copy(built.tip);
   document.querySelectorAll('#fighters button').forEach((b) => b.classList.toggle('on', b.dataset.id === fighterId));
-  $('fighterHint').textContent = `${f.name} · ${W().name}${signature() ? ' ★' : ''} — ${W().hint}`;
-  $('gearBtn').textContent = `GEAR: ${W().name}`;
   player.ammo = W().mag; player.reload = 0;
-}
-// Menu picker
-{
-  const box = $('fighters');
-  for (const [id, f] of Object.entries(FIGHTERS)) {
-    const b = document.createElement('button'); b.type = 'button'; b.dataset.id = id;
-    b.innerHTML = `<span class="sw">${f.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${f.name}<small>#${f.inmate} · ${WEAPONS[f.weapon].name}</small>`;
-    b.onclick = () => setFighter(id); box.appendChild(b);
-  }
 }
 
 // ---- Shared hit logic ----
 function damageBot(dmg, head, point, dir) {
   if (bot.dead || match.state !== 'playing') return;
   if (wid() === 'splatter' && player.hp < MAX_HP * 0.3) dmg *= 1.25; // COLLAR OVERLOAD
-  dmg = Math.round(dmg * (signature() ? 1.1 : 1) * sdMult()); // signature weapon bonus, dead-air overload
+  dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
   stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) stats.you.heads++;
   bot.hp -= dmg;
   showHit(head); sfx(head ? 'head' : 'hit');
@@ -2352,35 +2389,35 @@ const GEAR = {
     desc: 'A confiscated DJ deck that inmates rigged into a forearm disc launcher. Bounce vinyl off the walls and keep the rhythm: on-beat throws hit harder.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 4,
     perks: [['bounce', 'B-SIDE BOUNCE', 'Discs ricochet once off walls.'], ['beat', 'ON THE ONE', 'Shots on the beat deal +25% damage.'], ['combo', 'ENCORE', '3 on-beat hits fire a free bonus disc and pump the crowd.']],
     syn: [['MOCHI DROP', 'Human', 'mochi'], ['B-SIDE', 'Robot']],
-    calls: [[[0, 0.02, -0.2], 'PLATTER', 'ターンテーブル'], [[0.1, 0.05, -0.17], 'TONE-ARM SIGHT', '照準'], [[-0.13, -0.05, -0.08], '45 RPM MAG', 'マガジン']] },
+    calls: [[[0, 0.02, -0.2], 'SCRAP-SAW PLATTER', 'ノコギリ盤'], [[0.1, 0.05, -0.17], 'TONE-ARM SIGHT', '照準'], [[-0.13, -0.05, -0.08], '45 RPM MAG', 'マガジン']] },
   splatter: { cat: 'CHEMICAL', jp: 'ペンキ・ジェット', serial: 'DL-PNT-08', stats: [3, 3, 2, 4],
     desc: 'A riot-control foam sprayer refilled with neon paint by the yard crew. Lob blobs that splash, leave sticky puddles, and tag your rival for the cameras.', sponsor: ['NEKOCOLA', 'ネコーラ'], hype: 3,
     perks: [['drop', 'OVER-SPRAY', 'Leaves a paint puddle that slows enemies.'], ['eye', 'NEON TAG', 'Tagged enemies show through walls for 3 s.'], ['bolt', 'COLLAR OVERLOAD', '+25% damage while you are under 30% HP.']],
-    syn: [['GASKET', 'Human', 'gasket'], ['SHELLBACK', 'Humanoid']],
-    calls: [[[0, 0, -0.5], 'BRASS NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'TRIGGER VALVE', 'バルブ'], [[0, -0.15, 0.08], 'PRESSURE TANK', 'タンク']] },
+    syn: [['GASKET', 'Human', 'gasket'], ['SHELLBACK', 'Humanoid', 'shellback']],
+    calls: [[[0, 0, -0.5], 'BRASS NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'TRIGGER VALVE', 'バルブ'], [[0, -0.15, 0.08], 'RIOT-FOAM TANK', '暴徒鎮圧タンク']] },
   flash: { cat: 'TECH', jp: 'フラッシュ・カメラ', serial: 'DL-ISO-400', stats: [5, 1, 2, 5],
     desc: 'An evidence camera smuggled out of the property room. Get in close, pop the flash bar, and the whole broadcast watches your rival stumble blind.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 5,
     perks: [['flash', 'WHITEOUT', 'Blinds the target for 1.5 s.'], ['close', 'CLOSE-UP', 'Up to 52 damage point blank, less with range.'], ['eye', 'PAPARAZZI', 'Every blinding shot spikes crowd hype.']],
     syn: [['SHUTTER', 'Human', 'shutter'], ['UNIT 404', 'Robot']],
-    calls: [[[0, 0.115, -0.3], 'FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'WIDE LENS', 'レンズ'], [[-0.1, 0.1, -0.2], 'FILM WHEEL', '巻き上げ']] },
+    calls: [[[0, 0.115, -0.3], 'PRESS-PIT FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'WIDE LENS', 'レンズ'], [[-0.1, 0.1, -0.2], 'FILM WHEEL', '巻き上げ']] },
   capsule: { cat: 'HEAVY', jp: 'ガチャ・キャノン', serial: 'DL-GCH-100', stats: [4, 3, 1, 4],
     desc: 'The commissary capsule machine, hacked into a hand cannon. Every crank is a gamble: glue, smoke, a bouncy bomb, or a sponsor-paid heal. The hopper shows what is next.', sponsor: ['KABOOM NOODLE', 'カブーム麺'], hype: 5,
     perks: [['gacha', 'GACHA ROLL', 'Each crank loads glue, smoke, a bouncy bomb or a heal.'], ['bomb', 'BOUNCY BOMB', 'Bombs bounce up to 3 times and blow on contact.'], ['next', 'SPONSOR GIFT', 'Heal capsules restore 35 HP, courtesy of KABOOM NOODLE.']],
     syn: [['PIXIE TAPE', 'Human', 'pixie'], ['GACHA GRAN', 'Human']],
-    calls: [[[0, 0.13, -0.2], 'CAPSULE HOPPER', 'ホッパー'], [[0.1, 0.05, -0.2], 'CRANK', 'クランク'], [[0, 0, -0.55], 'WIDE MUZZLE', '砲口']] },
+    calls: [[[0, 0.13, -0.2], 'PRIZE HOPPER', '景品ホッパー'], [[0.1, 0.05, -0.2], 'CRANK', 'クランク'], [[0, 0, -0.55], 'WIDE MUZZLE', '砲口']] },
   boom: { cat: 'SONIC', jp: 'ブーム・ブロック', serial: 'DL-BASS-97', stats: [2, 3, 3, 6],
     desc: 'A hijacked broadcast boombox, cranked past the legal limit. Sound rings shove your rival around the arena; land the beat and they carry farther.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 6,
     perks: [['bass', 'BASS DROP', 'Every 4th hit releases a knockback shockwave.'], ['beat', 'DROP ON THE ONE', 'On-beat rings travel 50% farther.'], ['push', 'RATINGS SPIKE', 'Every BASS DROP maxes crowd hype and heals you 15.']],
     syn: [['STATIC NANA', 'Human'], ['B-SIDE', 'Robot']],
-    calls: [[[0.09, 0.02, -0.34], 'TWIN CONES', 'スピーカー'], [[0, 0.16, -0.25], 'CARRY HANDLE', 'ハンドル'], [[0, 0.07, -0.165], 'TAPE DOOR', 'カセット']] },
+    calls: [[[0.09, 0.02, -0.34], 'ILLEGAL AMP MOD', '違法アンプ'], [[0, 0.16, -0.25], 'CARRY HANDLE', 'ハンドル'], [[0, 0.07, -0.165], 'TAPE DOOR', 'カセット']] },
   jump: { cat: 'TECH', jp: 'ジャンプ・スタート', serial: 'DL-12V-404', stats: [3, 2, 5, 5],
     desc: 'Shock-collar cables torn off the cell-block generator and clamped to a car battery. Lash fast, alternate clamps, and close the circuit to lock your rival up.', sponsor: ['OMNIPARDON CORP', 'オムニパードン'], hype: 4,
     perks: [['bolt', 'CLOSE THE CIRCUIT', 'Hit with both clamps within one beat to stun for 1 s.'], ['whip', 'LIVE WIRE', 'Fast lashes, 7.5 m reach, 10 per battery.'], ['cell', 'COMMUTED SENTENCE', 'Hitting a stunned enemy refills your battery.']],
-    syn: [['UNIT 404', 'Robot'], ['HAULER 9', 'Humanoid']],
-    calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], '12V BATTERY', 'バッテリー'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
+    syn: [['UNIT 404', 'Robot', 'unit404'], ['HAULER 9', 'Humanoid']],
+    calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], 'OVERCLOCKED CAPACITOR', '過負荷コンデンサ'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
 };
 const GEAR_ORDER = ['slinger', 'splatter', 'flash', 'capsule', 'boom', 'jump'];
-const STAT_NAMES = ['POWER', 'RANGE', 'BEAT / FIRE RATE', 'CROWD CONTROL'];
+const STAT_NAMES = ['DAMAGE', 'RANGE', 'FIRE RATE', 'CROWD CONTROL'];
 const lo = { sel: 0, open: false, rdr: null, scene: null, cam: null, holder: null, model: null, spring: 0, t: 0, labels: [] };
 function uiSound(type) {
   if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } }
@@ -2392,6 +2429,13 @@ function uiSound(type) {
     const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
     f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(3200, t + 0.08); f.frequency.exponentialRampToValueAtTime(400, t + 0.2);
     const g = actx.createGain(); g.gain.value = 0.5;
+    src.connect(f).connect(g).connect(actx.destination); src.start(t);
+  } else if (type === 'static') { // CRT static burst: high-passed white noise
+    const len = 0.35, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1400;
+    const g = actx.createGain(); g.gain.value = 0.18;
     src.connect(f).connect(g).connect(actx.destination); src.start(t);
   } else { // cassette click: two short clacks
     for (const [dt, fr] of [[0, 1800], [0.045, 900]]) {
@@ -2408,7 +2452,7 @@ function buildLoadoutList() {
     return `<button class="lo-card" data-i="${i}" style="--c:${CAT_COLOR[g.cat]};--tilt:${i % 2 ? 2.5 : -2}deg">
       <span class="lo-icon">${svg(ICON[id])}</span>
       <span class="lo-cname">${WEAPONS[id].name}<small>${g.jp}</small></span>
-      <span class="lo-cat">${g.cat}</span></button>`;
+      <span class="lo-cat">${g.cat}</span><span class="lo-stamp-mini ${g.sponsor ? '' : 'cb'}">${g.sponsor ? 'SPONSORED' : 'CONTRABAND'}</span></button>`;
   }).join('');
   $('loList').querySelectorAll('.lo-card').forEach((b) => b.onclick = () => selectGear(+b.dataset.i));
 }
@@ -2431,19 +2475,19 @@ function selectGear(i, quiet = false) {
   requestAnimationFrame(() => $('loStats').querySelectorAll('.lo-bar i.f, .lo-stars i.f').forEach((s) => s.classList.add('on')));
   // perks as sticker badges + synergy by character category
   const sig = g.syn.find((s) => s[2]);
-  $('loPerks').innerHTML = `<h3>PERKS & SYNERGY <small>特典</small></h3><div class="lo-badges">` + g.perks.map(([ic, name, txt], k) =>
+  const synOn = g.syn.some((x) => x[2] === fighterId) || g.syn.some((x) => x[1] === F().kind);
+  $('loPerks').innerHTML = `<h3>PERKS & SYNERGY <small>特典</small></h3><div class="lo-badges ${synOn ? 'syn' : ''}">` + g.perks.map(([ic, name, txt], k) =>
     `<div class="lo-badge" style="--d:${k * 80}ms;--r:${[-4, 3, -2][k]}deg"><span class="lo-picon">${svg(PERK_ICON[ic], '0 0 36 36')}</span><b>${name}</b><span>${txt}</span></div>`).join('') + `</div>` +
     `<div class="lo-syn">${['Human', 'Humanoid', 'Robot'].map((kind) => {
       const who = g.syn.filter((s) => s[1] === kind);
-      return `<div class="lo-kind ${who.length ? 'yes' : ''}" style="--k:${KIND_COLOR[kind]}"><em>${kind.toUpperCase()}</em>${who.length ? who.map((s) => `<span class="${s[2] === fighterId ? 'me' : ''}">${s[0]}${s[2] ? '' : ' <i>SOON</i>'}</span>`).join('') : '<span class="none">—</span>'}</div>`;
+      return `<div class="lo-kind ${who.length ? 'yes' : ''} ${kind === F().kind ? 'mine' : ''}" style="--k:${KIND_COLOR[kind]}"><em>${kind.toUpperCase()}</em>${who.length ? who.map((s) => `<span class="${s[2] === fighterId ? 'me' : ''}">${s[0]}${s[2] ? '' : ' <i>SOON</i>'}</span>`).join('') : '<span class="none">—</span>'}</div>`;
     }).join('')}</div>` +
-    `<p class="lo-sig">${sig ? (sig[2] === fighterId ? `★ SIGNATURE ACTIVE: ${sig[0]} deals +10% with this` : `★ Signature for ${sig[0]} (+10% damage)`) : 'Signature fighter not playable yet'}</p>`;
+    `<p class="lo-sig">${sig && sig[2] === fighterId ? `★ SIGNATURE SYNERGY: ${sig[0]} deals +10% with this` : g.syn.some((x) => x[1] === F().kind) ? `★ ${F().kind.toUpperCase()} SYNERGY: +5% damage for ${F().name}` : sig ? `Signature: ${sig[0]} (+10%) · ${g.syn.map((x) => x[1]).filter((v, i, a) => a.indexOf(v) === i).join(' / ')} convicts get +5%` : 'No synergy for this convict'}</p>`;
   // 3D preview model
   setPreviewModel(id);
   // callout labels
   $('loLabels').innerHTML = g.calls.map(([, en, jp], k) => `<div class="lo-call ${k % 2 ? 'r' : 'l'}" style="top:${18 + k * 27}%">${en}<small>${jp}</small></div>`).join('');
   if (!quiet) { uiSound('scratch'); setTimeout(() => uiSound('click'), 90); root.classList.remove('shake'); void root.offsetWidth; root.classList.add('shake'); }
-  $('loEquip').textContent = wid() === id ? 'EQUIPPED ✓' : 'EQUIP ▶';
 }
 function setPreviewModel(id) {
   if (!lo.scene) return;
@@ -2504,32 +2548,93 @@ function loTick() {
 function openLoadout() {
   if (!lo.rdr) { initPreview(); buildLoadoutList(); }
   hud.menu.classList.add('hidden'); $('loadout').classList.remove('hidden');
-  const f = F();
-  $('loFighter').innerHTML = `<span class="lo-id">INMATE #${f.inmate}</span><b>${f.name}</b><span class="lo-class">${f.kind.toUpperCase()}</span>` +
-    `<span class="lo-crime"><em>CRIME</em>${f.crime}</span><span class="lo-crime"><em>SENTENCE</em>${f.sentence}</span>`;
+  $('loBug').textContent = `● LIVE // MODE: ${MODES[modeId].name}`;
+  $('loBug').style.setProperty('--c', MODES[modeId].color);
+  renderConvicts();
   lo.open = true; sizePreview();
   selectGear(Math.max(0, GEAR_ORDER.indexOf(wid())), true); uiSound('click');
   loTick();
 }
-function closeLoadout() {
-  lo.open = false; $('loadout').classList.add('hidden'); hud.menu.classList.remove('hidden');
+function renderConvicts() {
+  const f = F();
+  $('loConvicts').innerHTML = ['Human', 'Humanoid', 'Robot'].map((kind) => `<div class="cv-group" style="--k:${KIND_COLOR[kind]}"><em>${kind.toUpperCase()}</em>` +
+    Object.entries(FIGHTERS).filter(([, x]) => x.kind === kind).map(([id, x]) => `<button class="cv ${id === fighterId ? 'on' : ''}" data-id="${id}"><span class="sw">${x.css.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${x.name}<small>#${x.inmate}</small></button>`).join('') + `</div>`).join('');
+  $('loConvicts').querySelectorAll('.cv').forEach((b) => b.onclick = () => { setFighter(b.dataset.id); uiSound('click'); renderConvicts(); selectGear(lo.sel, true); });
+  const [pn, pt] = PASSIVE[f.kind];
+  $('loFighter').innerHTML = `<span class="lo-id">INMATE #${f.inmate}</span><b>${f.name}</b><span class="lo-class" style="background:${KIND_COLOR[f.kind]}">${f.kind.toUpperCase()}</span>` +
+    `<span class="lo-crime"><em>CRIME</em>${f.crime}</span><span class="lo-crime"><em class="ps">PASSIVE</em>${pn}: ${pt}</span>`;
 }
-$('gearBtn').onclick = openLoadout;
-$('loBack').onclick = () => { uiSound('click'); closeLoadout(); };
-$('loEquip').onclick = () => {
+function closeLoadout(toMenu = true) {
+  lo.open = false; $('loadout').classList.add('hidden'); if (toMenu) $('modes').classList.remove('hidden');
+}
+$('loBack').onclick = () => { uiSound('click'); channelSwitch(() => closeLoadout()); };
+$('loEquip').onclick = () => { // LOCK IN // GO LIVE
+  if (lo.locking) return; lo.locking = true;
   setWeapon(GEAR_ORDER[lo.sel]); uiSound('click'); sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
+  lockPointer(); // while this click still counts as a user gesture
   $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
-  $('loEquip').textContent = 'EQUIPPED ✓'; $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
-  setTimeout(closeLoadout, 1100);
+  $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
+  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); startMatch(diffId, modeId); }), 900);
 };
 addEventListener('keydown', (e) => {
   if (!lo.open) return;
   if (e.code === 'ArrowDown' || e.code === 'ArrowRight' || e.code === 'KeyS') { e.preventDefault(); selectGear(lo.sel + 1); }
   if (e.code === 'ArrowUp' || e.code === 'ArrowLeft' || e.code === 'KeyW') { e.preventDefault(); selectGear(lo.sel - 1); }
   if (e.code === 'Enter') $('loEquip').click();
-  if (e.code === 'Escape') closeLoadout();
+  if (e.code === 'Escape') $('loBack').click();
 });
 addEventListener('resize', () => { if (lo.open) sizePreview(); });
+
+// ---------- Mode select (channel select) ----------
+const MODES = {
+  duel: { name: '1V1 PARDON DUEL', jp: '恩赦デュエル', ch: '01', tag: 'RANKED / STANDARD', color: '#ff2e93', clock: 90, sd: 20, hp: MAX_HP,
+    desc: '150 HP, 90-second rounds, and DEAD AIR sudden death in the last 20. Best of 3. Wins go on your record.' },
+  sudden: { name: 'DEAD AIR SUDDEN DEATH', jp: '一撃必殺', ch: '02', tag: '1-HIT · FAST ROUNDS', color: '#ffe03a', clock: 30, sd: 15, hp: 1,
+    desc: 'One hit kills. 30-second rounds, and the arena starts closing at 0:15. Best of 3.' },
+  trials: { name: 'BOT TRIALS', jp: '練習試合', ch: '03', tag: 'PRACTICE VS AI CONVICT', color: '#2bf0ff', clock: Infinity, sd: 0, hp: MAX_HP,
+    desc: 'Practice against VOLT with no round clock. Nothing goes on your record.' },
+};
+const MODE_ICON = {
+  duel: '<circle cx="18" cy="20" r="11"/><circle cx="46" cy="20" r="11"/><text x="32" y="26" text-anchor="middle" class="a" font-size="16" font-weight="900">VS</text>',
+  sudden: '<path d="M32 4 C46 4 54 14 54 24 C54 32 48 36 46 40 L18 40 C16 36 10 32 10 24 C10 14 18 4 32 4Z"/><circle cx="23" cy="23" r="6" class="a"/><circle cx="41" cy="23" r="6" class="a"/>',
+  trials: '<rect x="8" y="6" width="48" height="30" rx="4"/><circle cx="24" cy="20" r="5" class="a"/><circle cx="40" cy="20" r="5" class="a"/><rect x="22" y="28" width="20" height="4" class="a"/>',
+};
+let modeId = 'duel', diffId = 'normal';
+try { if (DIFF[localStorage.getItem('dustline.diff')]) diffId = localStorage.getItem('dustline.diff'); } catch (e) { /* storage unavailable */ }
+const MODE = () => MODES[match.mode || modeId];
+{
+  $('modeCards').innerHTML = Object.entries(MODES).map(([id, m], k) => `
+    <button class="md-card" data-id="${id}" style="--c:${m.color};--tilt:${[-3, 2, -1.5][k]}deg">
+      <span class="md-ch">CH ${m.ch}</span><span class="md-icon">${svg(MODE_ICON[id])}</span>
+      <span class="md-name">${m.name}<small>${m.jp}</small></span><span class="md-tag">${m.tag}</span><span class="md-desc">${m.desc}</span>
+    </button>`).join('');
+  $('modeCards').querySelectorAll('.md-card').forEach((b) => b.onclick = () => pickMode(b.dataset.id));
+  const showDiff = () => document.querySelectorAll('#modeDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
+  document.querySelectorAll('#modeDiff button').forEach((b) => b.onclick = () => { diffId = b.dataset.d; try { localStorage.setItem('dustline.diff', diffId); } catch (e) { /* storage unavailable */ } uiSound('click'); showDiff(); });
+  showDiff();
+}
+function openModes() { uiSound('click'); channelSwitch(() => { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }); }
+function pickMode(id) {
+  modeId = id; uiSound('scratch');
+  channelSwitch(() => { $('modes').classList.add('hidden'); openLoadout(); });
+}
+$('playBot').onclick = openModes;
+$('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); hud.menu.classList.remove('hidden'); }); };
+// CRT channel switch + spray-paint wipe between screens
+function channelSwitch(swap) {
+  const el = $('tvfx'), cv = $('tvNoise'), g = cv.getContext('2d');
+  cv.width = 160; cv.height = 90; el.classList.remove('hidden', 'run'); void el.offsetWidth; el.classList.add('run');
+  uiSound('static');
+  const t0 = performance.now();
+  (function noise() {
+    const t = performance.now() - t0; if (t > 420) return;
+    const img = g.createImageData(160, 90);
+    for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    g.putImageData(img, 0, 0); requestAnimationFrame(noise);
+  })();
+  setTimeout(swap, 300);
+  setTimeout(() => el.classList.add('hidden'), 820);
+}
 
 // ---------- Main loop ----------
 const clock = new THREE.Clock();
@@ -2581,4 +2686,4 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, projs, fireWeapon, smokes, zones };
+window.__dustline = { player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, projs, fireWeapon, smokes, zones };
