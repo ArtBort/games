@@ -166,4 +166,4 @@ Six weapons on one 12-point budget (Damage / Fire rate / Range / Handling), each
 
 ## Smarter rivals + continuous waves
 - Bots read your weapon (stay out of reach of FLASHBULB/SMG/tether, crowd long guns), punish reloads, rail charges and slug cooldowns, re-peek from new angles after 1.5–3.5 s exposed, sidestep incoming projectiles, step out of acid, and flank when you camp. Knobs: `expose`, `read` in DIFF.
-- ENDLESS WAVES has no round breaks: each kill heals 50 and the next rival spawns out of sight ~1.6 s later.
+- ENDLESS WAVES has no round breaks: each downed rival drops a med kit (+50 HP, lasts 25 s, walk over it) and the next rival spawns out of sight ~1.6 s later.

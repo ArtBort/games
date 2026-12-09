@@ -1553,8 +1553,8 @@ function endRound(playerWon) {
   updateHud();
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
     if (playerWon) { // no break: the next convict drops in while you keep playing
-      player.hp = Math.min(pMax(), player.hp + 50); match.respawnT = 1.6; match.round++;
-      banner(`WAVE ${match.you} CLEARED`, `+50 HP · NEXT CONVICT INCOMING`); hype(0.8); boostRing(player.pos, 0x7dffc4);
+      dropHeal(bot.pos); match.respawnT = 1.6; match.round++;
+      banner(`WAVE ${match.you} CLEARED`, `MED KIT DROPPED · NEXT CONVICT INCOMING`); hype(0.8);
       setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1400);
     } else {
       const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false);
@@ -3293,13 +3293,39 @@ function updateProjs(dt) {
     s.group.rotation.y += dt * 0.2;
     if (s.t <= 0) { scene.remove(s.group); smokes.splice(i, 1); }
   }
+  // heal pickups
+  updatePickups(dt);
   // status markers on VOLT
   tagMark.visible = bot.tag > 0 && !bot.dead;
   if (tagMark.visible) { tagMark.position.set(bot.pos.x, 2.95 + Math.sin(performance.now() / 150) * 0.06, bot.pos.z); tagMark.rotation.y += dt * 3; }
   blindMark.visible = bot.blind > 0 && !bot.dead;
   if (blindMark.visible) { blindMark.position.set(bot.pos.x, 2.45, bot.pos.z); blindMark.rotation.z += dt * 4; blindMark.quaternion.copy(camera.quaternion); }
 }
+// ---- Heal pickups (ENDLESS WAVES): every downed rival drops a med kit (+50 HP, 25 s) ----
+const pickups = [];
+function dropHeal(at) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.3), toon(0xe8e2d0)); outline(box, 0.02); g.add(box);
+  for (const [w, h] of [[0.26, 0.08], [0.08, 0.26]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.32), new THREE.MeshBasicMaterial({ color: 0x3aff7a })); g.add(c); }
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 28), new THREE.MeshBasicMaterial({ color: 0x3aff7a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = -0.5; g.add(ring);
+  g.position.set(at.x, 0.6, at.z); scene.add(g); pickups.push({ g, ring, t: 25, hp: 50 });
+}
+function updatePickups(dt) {
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const k = pickups[i]; k.t -= dt;
+    k.g.rotation.y += dt * 2; k.g.children[0].position.y = k.g.children[1].position.y = k.g.children[2].position.y = Math.sin(performance.now() / 300) * 0.08;
+    k.ring.scale.setScalar(1 + Math.sin(performance.now() / 200) * 0.1); k.g.visible = k.t > 4 || Math.sin(k.t * 12) > 0; // blinks before it expires
+    const near = Math.hypot(player.pos.x - k.g.position.x, player.pos.z - k.g.position.z) < 1.3 && player.pos.y < 1.2;
+    if (near && player.hp > 0 && player.hp < pMax()) {
+      const got = Math.min(k.hp, pMax() - player.hp); player.hp += got; boostRing(player.pos, 0x3aff7a); sfx('pon', 1.4); beatPop(`+${Math.round(got)} HP`); updateHud();
+      scene.remove(k.g); pickups.splice(i, 1); continue;
+    }
+    if (k.t <= 0) { scene.remove(k.g); pickups.splice(i, 1); }
+  }
+}
 function clearProjs() {
+  while (pickups.length) scene.remove(pickups.pop().g);
   while (projs.length) killProj(projs.length - 1);
   for (const r of arcs) for (const l of r.lines) scene.remove(l); arcs.length = 0;
   for (const z of zones) scene.remove(z.mesh); zones.length = 0;
@@ -3987,7 +4013,7 @@ const MODES = {
   duel: { name: '1V1 PARDON DUEL', jp: '恩赦デュエル', ch: '01', tag: 'BEST OF 3 ROUNDS', color: '#ff2e93', clock: 90, sd: 20, hp: MAX_HP,
     desc: 'The classic. 150 HP, 90-second rounds, DEAD AIR sudden death in the last 20. First to two rounds wins. Goes on your record.' },
   waves: { name: 'ENDLESS WAVES', jp: '無限ウェーブ', ch: '02', tag: 'ONE LIFE · NO BREAKS', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, waves: true,
-    desc: 'One life, no breaks. Drop a convict and the next one is already coming. Each kill heals 50 and the rivals get sharper every 3 waves. How long can you stay on air?' },
+    desc: 'One life, no breaks. Drop a convict and the next one is already coming. Every downed convict drops a med kit (+50 HP), and the rivals get sharper every 3 waves. How long can you stay on air?' },
   tourney: { name: 'PARDON TOURNAMENT', jp: '恩赦トーナメント', ch: '03', tag: 'QUARTER → SEMI → GRAND FINAL', color: '#2bf0ff', clock: 90, sd: 20, hp: MAX_HP, tourney: true,
     desc: 'Three best-of-3 bouts in a row, each rival tougher than the last. Lose once and you are out. Win the Grand Final for the pardon.' },
 };
