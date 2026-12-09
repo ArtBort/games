@@ -52,7 +52,7 @@ steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = tru
 const toon = (color, map) => { // environment: hard bands, shadows tinted indigo/purple
   const m = new THREE.MeshToonMaterial({ color, map: map || null, gradientMap: steps });
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
-    'float lum_ = dot(outgoingLight, vec3(0.299,0.587,0.114)); vec3 base_ = diffuseColor.rgb; outgoingLight = mix(outgoingLight * vec3(0.62,0.5,1.0), outgoingLight, smoothstep(0.05, 0.4, lum_ / max(0.05, dot(base_, vec3(0.299,0.587,0.114)))));\n#include <opaque_fragment>'); };
+    'float lum_ = dot(outgoingLight, vec3(0.299,0.587,0.114)); vec3 base_ = diffuseColor.rgb; outgoingLight = mix(outgoingLight * vec3(0.62,0.5,1.0), outgoingLight, smoothstep(0.05, 0.4, lum_ / max(0.05, dot(base_, vec3(0.299,0.587,0.114)))));\n outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.299,0.587,0.114))) * vec3(0.92,0.95,1.08), outgoingLight, 0.55) * 0.8; // muted, slate-leaning\n#include <opaque_fragment>'); };
   m.customProgramCacheKey = () => 'envTint'; return m;
 };
 const INK = new THREE.MeshBasicMaterial({ color: 0x14101e, side: THREE.BackSide });
@@ -727,7 +727,7 @@ function sfx(type, vol = 1) {
 // Character shading: hard 3-band toon ramp + high self-illumination + a crisp rim light so fighters pop off dark backdrops.
 function charMat(color, rim = 0xffffff, map = null) {
   const m = new THREE.MeshToonMaterial({ color, map, gradientMap: steps });
-  m.emissive = new THREE.Color(color).multiplyScalar(0.32);
+  m.emissive = new THREE.Color(color).multiplyScalar(0.2);
   m.userData.rim = new THREE.Color(rim);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.rimColor = { value: m.userData.rim };
@@ -763,19 +763,25 @@ const faceCache = {};
 function makeRival(c = {}) {
   const g = new THREE.Group();
   const rim = c.rim ?? 0xffffff;
-  const M = (col) => charMat(col, rim);
+  // Muted, grounded base colors; MA keeps a color at full strength for accents (trims, visors, glows)
+  const mute = (col) => { const k = new THREE.Color(col), h = {}; k.getHSL(h); return k.setHSL(h.h, h.s * 0.62, h.l * 0.78); };
+  const M = (col) => charMat(mute(col), rim), MA = (col) => charMat(col, rim);
   const jacket = M(c.jacket ?? 0xff2e93), pants = M(c.pants ?? 0x2f2a44), shoe = M(c.shoe ?? 0xffe600), white = M(0xf4f4f4);
-  const skin = M(c.skin ?? 0x9a6a4a), hair = M(c.hair ?? 0x20e3b2), phones = M(0x14101e), visor = M(c.visor ?? 0x28b4ff);
-  const stripe = M(c.stripe ?? 0xffe600), glove = M(c.glove ?? 0x14101e), sole = M(0xf2eee8);
-  // facet everything: low-to-mid poly with flat normals, like early-2000s models
-  const facet = (geo) => { const n = geo.toNonIndexed(); n.computeVertexNormals(); return n; };
+  const skin = charMat(c.skin ?? 0x9a6a4a, rim), hair = M(c.hair ?? 0x20e3b2), phones = M(0x14101e), visor = MA(c.visor ?? 0x28b4ff);
+  const stripe = MA(c.stripe ?? 0xffe600), glove = M(c.glove ?? 0x14101e), sole = M(0xf2eee8);
+  // smooth mid-poly: boxes become rounded, curved parts get enough segments, smooth normals (no facets)
+  const facet = (geo) => {
+    if (geo.type !== 'BoxGeometry') return geo;
+    geo.computeBoundingBox(); const bb = geo.boundingBox, sz = new THREE.Vector3(), ctr = new THREE.Vector3(); bb.getSize(sz); bb.getCenter(ctr);
+    return new RoundedBoxGeometry(sz.x, sz.y, sz.z, 3, Math.min(sz.x, sz.y, sz.z) * 0.32).translate(ctr.x, ctr.y, ctr.z);
+  };
   const part = (geo, mat, x, y, z, tag, parent = g, t = 0.022) => {
     const m = new THREE.Mesh(facet(geo), mat); m.position.set(x, y, z); m.castShadow = true; m.userData.part = tag;
     outline(m, t * (0.75 + Math.random() * 0.6)); parent.add(m); return m; // hand-inked: slightly uneven line weight
   };
   const joint = (x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); g.add(j); return j; };
-  const cap = (r, len, seg = 6) => new THREE.CapsuleGeometry(r, len, 2, seg);
-  const ball = (r) => new THREE.SphereGeometry(r, 8, 6);
+  const cap = (r, len, seg = 6) => new THREE.CapsuleGeometry(r, len, 4, seg);
+  const ball = (r) => new THREE.SphereGeometry(r, 18, 14);
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
   // [0],[1] legs: baggy cargo pants into chunky platform boots
@@ -789,9 +795,9 @@ function makeRival(c = {}) {
     part(box(0.29, 0.05, 0.2), stripe, 0, -0.7, 0.1, 'body', hip, 0.01);                   // laces strap
   }
   // [2] cropped jacket: broad shoulders tapering to a thin waist
-  const torso = part(new THREE.CylinderGeometry(0.3, 0.2, 0.42, 7), jacket, 0, 1.43, 0, 'body', g, 0.026); torso.scale.set(1, 1, 0.72);
+  const torso = part(new THREE.CylinderGeometry(0.3, 0.2, 0.42, 18), jacket, 0, 1.43, 0, 'body', g, 0.026); torso.scale.set(1, 1, 0.72);
   // [3] bare waist / tee under the cropped jacket
-  part(new THREE.CylinderGeometry(0.16, 0.17, 0.2, 7), white, 0, 1.12, 0, 'body');
+  part(new THREE.CylinderGeometry(0.16, 0.17, 0.2, 18), white, 0, 1.12, 0, 'body');
   // [4],[5] arms: skinny sleeves, oversized gloved hands
   for (const sx of [-1, 1]) {
     const sh = joint(sx * 0.33, 1.58, 0);
@@ -806,11 +812,11 @@ function makeRival(c = {}) {
     part(box(0.16, 0.19, 0.12), glove, 0, -0.6, 0.02, 'body', sh, 0.02);                   // big hand
     sh.rotation.x = -0.35; sh.rotation.z = sx * 0.08;
   }
-  part(new THREE.CylinderGeometry(0.17, 0.18, 0.08, 7), stripe, 0, 1.01, 0, 'body', g, 0.012); // belt
-  part(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 8), M(0xc0c0d0), 0.2, 0.95, -0.06, 'body', g, 0.01); // spray can on the belt
+  part(new THREE.CylinderGeometry(0.17, 0.18, 0.08, 18), stripe, 0, 1.01, 0, 'body', g, 0.012); // belt
+  part(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 18), M(0xc0c0d0), 0.2, 0.95, -0.06, 'body', g, 0.01); // spray can on the belt
   // head: angular jaw, painted face, visor pushed up, chunky spikes, oversized headphones
-  part(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 6), skin, 0, 1.68, 0, 'head');
-  part(new THREE.CylinderGeometry(0.15, 0.06, 0.28, 6), skin, 0, 1.84, 0.01, 'head');  // jaw wedge
+  part(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 18), skin, 0, 1.68, 0, 'head');
+  part(new THREE.CylinderGeometry(0.15, 0.06, 0.28, 18), skin, 0, 1.84, 0.01, 'head');  // jaw wedge
   const head = part(ball(0.19), skin, 0, 1.9, 0, 'head'); head.scale.set(0.95, 0.95, 1);
   const fk = `${c.iris ?? '#20e3b2'}`;
   faceCache[fk] = faceCache[fk] || faceTex(c.iris ?? '#20e3b2');
@@ -819,13 +825,13 @@ function makeRival(c = {}) {
   part(box(0.36, 0.08, 0.1), visor, 0, 2.03, 0.13, 'head', g, 0.012).rotation.x = -0.6;  // visor shades pushed up
   const crown = part(ball(0.2), hair, 0, 1.99, -0.03, 'head'); crown.scale.set(1, 0.6, 1.05);
   for (let i = 0; i < 6; i++) {                                                             // chunky swept-back spikes
-    const sp = part(new THREE.ConeGeometry(0.085, 0.4, 4), hair, -0.15 + i * 0.06, 2.12, -0.1, 'head', g, 0.012);
+    const sp = part(new THREE.ConeGeometry(0.085, 0.4, 16), hair, -0.15 + i * 0.06, 2.12, -0.1, 'head', g, 0.012);
     sp.rotation.x = -0.9; sp.rotation.z = (2.5 - i) * 0.2; sp.userData.spike = true;
   }
-  part(new THREE.TorusGeometry(0.22, 0.03, 4, 10, Math.PI), phones, 0, 1.92, -0.01, 'head', g, 0.01);
+  part(new THREE.TorusGeometry(0.22, 0.03, 10, 24, Math.PI), phones, 0, 1.92, -0.01, 'head', g, 0.01);
   for (const sx of [-1, 1]) {
-    part(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 8).rotateZ(Math.PI / 2), phones, sx * 0.22, 1.88, 0, 'head', g, 0.014);
-    part(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 8).rotateZ(Math.PI / 2), stripe, sx * 0.28, 1.88, 0, 'head', g, 0.006);
+    part(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 18).rotateZ(Math.PI / 2), phones, sx * 0.22, 1.88, 0, 'head', g, 0.014);
+    part(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 18).rotateZ(Math.PI / 2), stripe, sx * 0.28, 1.88, 0, 'head', g, 0.006);
   }
   // tech strap across the chest + belt pouch (added before the blaster so it stays the last child)
   const strap = part(box(0.07, 0.62, 0.05), phones, 0, 1.36, 0.2, 'body', g, 0.008); strap.rotation.z = 0.75;
@@ -833,11 +839,11 @@ function makeRival(c = {}) {
   part(box(0.18, 0.14, 0.1), phones, -0.2, 1.05, 0.12, 'body', g, 0.012);             // gadget pouch
   if (c.convict !== false) {
     const glow = new THREE.MeshBasicMaterial({ color: c.stripe ?? 0xffe600 });
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 5, 12).rotateX(Math.PI / 2), glow); collar.position.set(0, 1.71, 0); outline(collar, 0.012); g.add(collar);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 10, 24).rotateX(Math.PI / 2), glow); collar.position.set(0, 1.71, 0); outline(collar, 0.012); g.add(collar);
     const tag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xff2e55 })); tag.position.set(0, 1.69, 0.15); g.add(tag); // blinking tracker light
-    for (const hipJ of [g.children[0], g.children[1]]) { const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 5, 12).rotateX(Math.PI / 2), glow); cuff.position.set(0, -0.66, 0.02); outline(cuff, 0.01); hipJ.add(cuff); }
+    for (const hipJ of [g.children[0], g.children[1]]) { const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 10, 24).rotateX(Math.PI / 2), glow); cuff.position.set(0, -0.66, 0.02); outline(cuff, 0.01); hipJ.add(cuff); }
   }
-  if (c.extras) c.extras({ part, M, box, ball, cap, g, hideSpikes: () => g.children.forEach((ch) => { if (ch.userData.spike) ch.visible = false; }) });
+  if (c.extras) c.extras({ part, M, MA, box, ball, cap, g, hideSpikes: () => g.children.forEach((ch) => { if (ch.userData.spike) ch.visible = false; }) });
   // last child: the weapon
   const gun = new THREE.Group(); gun.position.set(0.14, 1.36, 0.42); g.add(gun);
   if (c.weapon) {
@@ -848,7 +854,7 @@ function makeRival(c = {}) {
     return g;
   }
   part(box(0.12, 0.14, 0.55), M(0x7a5cff), 0, 0, 0, 'body', gun, 0.015);
-  part(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6).rotateX(Math.PI / 2), M(0x2f2a44), 0, 0.01, 0.4, 'body', gun, 0.01);
+  part(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 18).rotateX(Math.PI / 2), M(0x2f2a44), 0, 0.01, 0.4, 'body', gun, 0.01);
   part(box(0.06, 0.18, 0.08), M(0x20e3b2), 0, -0.13, 0.05, 'body', gun, 0.01);
   return g;
 }
@@ -1847,20 +1853,20 @@ const FIGHTERS = {
     look: { jacket: 0xf4e9d0, pants: 0x1fa6a0, shoe: 0xff3d8b, stripe: 0xff3d8b, hair: 0x2a1a3a, skin: 0xe0a77e, visor: 0x1fa6a0, glove: 0x1fa6a0, iris: '#1FA6A0', rim: 0xffd0e4 },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
-      part(new THREE.CylinderGeometry(0.2, 0.23, 0.1, 8), M(0x1fa6a0), 0, 2.1, -0.02, 'head', g, 0.012);           // visor cap
+      part(new THREE.CylinderGeometry(0.2, 0.23, 0.1, 18), M(0x1fa6a0), 0, 2.1, -0.02, 'head', g, 0.012);           // visor cap
       part(box(0.3, 0.03, 0.16), M(0xff3d8b), 0, 2.2, 0.17, 'head', g, 0.008).rotation.x = -1.0;                  // brim flipped up
       part(box(0.5, 0.5, 0.4), M(0xf4e9d0), 0, 1.45, -0.42, 'body', g, 0.03);                                       // delivery box
       part(box(0.52, 0.08, 0.42), M(0xff3d8b), 0, 1.6, -0.42, 'body', g, 0.01);                                      // box stripe
-      part(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 4), M(0x14101e), 0.2, 2.0, -0.55, 'body', g, 0.006);       // whip antenna
+      part(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 18), M(0x14101e), 0.2, 2.0, -0.55, 'body', g, 0.006);       // whip antenna
       part(box(0.16, 0.1, 0.02), M(0xff3d8b), 0.28, 2.3, -0.55, 'body', g, 0.006);                                   // flag
     },
     gun(mk) {
       mk(new THREE.BoxGeometry(0.17, 0.05, 0.34), 0x1fa6a0, 0, -0.03, -0.17);                        // deck base
       mk(new THREE.CylinderGeometry(0.15, 0.15, 0.025, 18), 0x14101e, 0, 0.01, -0.2);                // platter + record
-      mk(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12), 0xff3d8b, 0, 0.02, -0.2);                 // label
+      mk(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 18), 0xff3d8b, 0, 0.02, -0.2);                 // label
       mk(new THREE.BoxGeometry(0.016, 0.016, 0.2), 0xe8e8f0, 0.1, 0.05, -0.17).rotation.y = 0.35;    // tone arm (sight)
       mk(new THREE.BoxGeometry(0.19, 0.035, 0.07), 0xf4e9d0, 0, -0.06, 0.03);                         // forearm strap
-      const mag = mk(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14).rotateZ(Math.PI / 2), 0x14101e, -0.13, -0.05, -0.08); // record stack
+      const mag = mk(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 18).rotateZ(Math.PI / 2), 0x14101e, -0.13, -0.05, -0.08); // record stack
       return { mag, tip: new THREE.Vector3(0, 0.02, -0.42) };
     },
   },
@@ -1871,20 +1877,20 @@ const FIGHTERS = {
       hideSpikes();
       for (const sx of [-1, 1]) {
         part(ball(0.17), M(0xd9622b), sx * 0.38, 1.62, 0, 'body', g, 0.02);                                       // wide shoulders
-        part(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10).rotateX(Math.PI / 2), M(0xffd21f), sx * 0.08, 2.04, 0.16, 'head', g, 0.008); // goggles up
+        part(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 18).rotateX(Math.PI / 2), M(0xffd21f), sx * 0.08, 2.04, 0.16, 'head', g, 0.008); // goggles up
         part(box(0.16, 0.14, 0.08), M(0xffd21f), 0, -0.5, 0.12, 'body', g.children[sx < 0 ? 0 : 1], 0.01);        // knee pads
       }
-      part(new THREE.TorusGeometry(0.2, 0.06, 5, 10).rotateX(Math.PI / 2), M(0xd9622b), 0, 1.06, 0, 'body', g, 0.012); // coverall sleeves tied at the waist
+      part(new THREE.TorusGeometry(0.2, 0.06, 10, 24).rotateX(Math.PI / 2), M(0xd9622b), 0, 1.06, 0, 'body', g, 0.012); // coverall sleeves tied at the waist
       part(box(0.46, 0.08, 0.34), M(0x22305e), 0, 0.96, 0, 'body', g, 0.012);                                       // tool belt
       const wr = part(box(0.08, 0.75, 0.06), M(0x9aa0b4), 0.05, 1.45, -0.28, 'body', g, 0.01); wr.rotation.z = 0.6; // pipe wrench on the back
       part(box(0.22, 0.12, 0.08), M(0x9aa0b4), 0.27, 1.75, -0.28, 'body', g, 0.01).rotation.z = 0.6;
     },
     gun(mk) {
-      mk(new THREE.CylinderGeometry(0.032, 0.05, 0.42, 10).rotateX(Math.PI / 2), 0xd9a23b, 0, 0, -0.35); // brass nozzle
-      mk(new THREE.TorusGeometry(0.045, 0.014, 5, 12), 0xffd21f, 0, 0, -0.56);                             // nozzle ring
+      mk(new THREE.CylinderGeometry(0.032, 0.05, 0.42, 18).rotateX(Math.PI / 2), 0xd9a23b, 0, 0, -0.35); // brass nozzle
+      mk(new THREE.TorusGeometry(0.045, 0.014, 10, 24), 0xffd21f, 0, 0, -0.56);                             // nozzle ring
       mk(new THREE.BoxGeometry(0.07, 0.11, 0.09), 0x22305e, 0, -0.06, -0.14);                              // valve grip
-      mk(new THREE.TorusGeometry(0.08, 0.02, 5, 12).rotateY(Math.PI / 2), 0x14101e, 0, -0.08, 0.02);       // hose coil
-      const mag = mk(new THREE.CapsuleGeometry(0.065, 0.16, 3, 8).rotateX(Math.PI / 2), 0xd9622b, 0, -0.15, 0.08); // pressure tank
+      mk(new THREE.TorusGeometry(0.08, 0.02, 10, 24).rotateY(Math.PI / 2), 0x14101e, 0, -0.08, 0.02);       // hose coil
+      const mag = mk(new THREE.CapsuleGeometry(0.065, 0.16, 4, 14).rotateX(Math.PI / 2), 0xd9622b, 0, -0.15, 0.08); // pressure tank
       return { mag, tip: new THREE.Vector3(0, 0, -0.6) };
     },
   },
@@ -1893,21 +1899,21 @@ const FIGHTERS = {
     look: { jacket: 0x2a2a36, pants: 0xb79cff, shoe: 0xb6ff3a, stripe: 0xb6ff3a, hair: 0xb79cff, skin: 0xc98e6a, visor: 0xb6ff3a, glove: 0x2a2a36, iris: '#B6FF3A', rim: 0xe0d4ff },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
-      part(new THREE.CylinderGeometry(0.19, 0.25, 0.17, 9), M(0x2a2a36), 0, 2.1, -0.02, 'head', g, 0.012);       // bucket hat
-      part(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 12), M(0xb6ff3a), 0, 2.0, -0.02, 'head', g, 0.008);      // floppy brim
+      part(new THREE.CylinderGeometry(0.19, 0.25, 0.17, 18), M(0x2a2a36), 0, 2.1, -0.02, 'head', g, 0.012);       // bucket hat
+      part(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 18), M(0xb6ff3a), 0, 2.0, -0.02, 'head', g, 0.008);      // floppy brim
       for (const sx of [-1, 1]) {
         part(box(0.07, 0.24, 0.08), M(0xb79cff), sx * 0.18, 1.84, 0.1, 'head', g, 0.008);                         // long side bangs
-        part(new THREE.CylinderGeometry(0.12, 0.21, 0.36, 7), M(0xb79cff), 0, -0.62, 0.01, 'body', g.children[sx < 0 ? 0 : 1], 0.014); // flares
+        part(new THREE.CylinderGeometry(0.12, 0.21, 0.36, 18), M(0xb79cff), 0, -0.62, 0.01, 'body', g.children[sx < 0 ? 0 : 1], 0.014); // flares
       }
-      part(new THREE.TorusGeometry(0.035, 0.008, 4, 10), M(0xb6ff3a), 0.27, 1.78, 0, 'head', g, 0.004);          // hoop earring
+      part(new THREE.TorusGeometry(0.035, 0.008, 10, 24), M(0xb6ff3a), 0.27, 1.78, 0, 'head', g, 0.004);          // hoop earring
     },
     gun(mk) {
       mk(new THREE.BoxGeometry(0.3, 0.17, 0.12), 0x2a2a36, 0, 0, -0.26);                                  // camera body
       mk(new THREE.BoxGeometry(0.31, 0.05, 0.125), 0xb79cff, 0, -0.04, -0.26);                            // grip band
-      mk(new THREE.CylinderGeometry(0.055, 0.065, 0.07, 12).rotateX(Math.PI / 2), 0xb6ff3a, 0.05, 0, -0.35); // lens
+      mk(new THREE.CylinderGeometry(0.055, 0.065, 0.07, 18).rotateX(Math.PI / 2), 0xb6ff3a, 0.05, 0, -0.35); // lens
       mk(new THREE.BoxGeometry(0.24, 0.06, 0.05), 0xf4f4f4, 0, 0.115, -0.3);                              // flash bar
-      for (let i = 0; i < 4; i++) mk(new THREE.SphereGeometry(0.022, 6, 4), 0xfff7b0, -0.084 + i * 0.056, 0.12, -0.33);
-      const mag = mk(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 10), 0xb79cff, -0.1, 0.1, -0.2);      // wind wheel
+      for (let i = 0; i < 4; i++) mk(new THREE.SphereGeometry(0.022, 18, 14), 0xfff7b0, -0.084 + i * 0.056, 0.12, -0.33);
+      const mag = mk(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 18), 0xb79cff, -0.1, 0.1, -0.2);      // wind wheel
       return { mag, tip: new THREE.Vector3(0.05, 0, -0.4) };
     },
   },
@@ -1918,20 +1924,20 @@ const FIGHTERS = {
       hideSpikes();
       for (const sx of [-1, 1]) {
         part(ball(0.13), M(0xff8a1f), sx * 0.17, 2.13, -0.05, 'head', g, 0.012);                                  // hair buns
-        part(new THREE.ConeGeometry(0.06, 0.12, 4), M(0xf8f8ff), sx * 0.1, 2.18, 0.05, 'head', g, 0.006);       // clip-on cat ears
+        part(new THREE.ConeGeometry(0.06, 0.12, 16), M(0xf8f8ff), sx * 0.1, 2.18, 0.05, 'head', g, 0.006);       // clip-on cat ears
         const boot = part(ball(0.2), M(0xf8f8ff), 0, -0.82, 0.08, 'body', g.children[sx < 0 ? 0 : 1], 0.02);      // puffy moon boots
         boot.scale.set(1.05, 0.8, 1.35);
       }
       part(box(0.42, 0.08, 0.05), M(0xff8a1f), 0, 1.9, 0.19, 'head', g, 0.008);                                  // shield shades
-      part(new THREE.CylinderGeometry(0.24, 0.3, 0.46, 8), M(0x6ec8ff), 0, 1.02, 0, 'body', g, 0.02);           // long hoodie
+      part(new THREE.CylinderGeometry(0.24, 0.3, 0.46, 18), M(0x6ec8ff), 0, 1.02, 0, 'body', g, 0.02);           // long hoodie
     },
     gun(mk) {
-      mk(new THREE.CylinderGeometry(0.075, 0.09, 0.48, 12).rotateX(Math.PI / 2), 0x6ec8ff, 0, 0, -0.3); // cannon barrel
-      mk(new THREE.TorusGeometry(0.085, 0.02, 5, 14), 0xff8a1f, 0, 0, -0.55);                             // muzzle ring
-      mk(new THREE.SphereGeometry(0.1, 12, 8), 0xffffff, 0, 0.13, -0.2, { glass: true });                // clear dome hopper
-      const mag = mk(new THREE.SphereGeometry(0.05, 8, 6), 0xff8a1f, 0, 0.12, -0.2);                     // next capsule
+      mk(new THREE.CylinderGeometry(0.075, 0.09, 0.48, 18).rotateX(Math.PI / 2), 0x6ec8ff, 0, 0, -0.3); // cannon barrel
+      mk(new THREE.TorusGeometry(0.085, 0.02, 10, 24), 0xff8a1f, 0, 0, -0.55);                             // muzzle ring
+      mk(new THREE.SphereGeometry(0.1, 18, 14), 0xffffff, 0, 0.13, -0.2, { glass: true });                // clear dome hopper
+      const mag = mk(new THREE.SphereGeometry(0.05, 18, 14), 0xff8a1f, 0, 0.12, -0.2);                     // next capsule
       mk(new THREE.BoxGeometry(0.03, 0.12, 0.03), 0xf8f8ff, 0.1, 0.02, -0.2);                             // crank
-      mk(new THREE.SphereGeometry(0.025, 6, 4), 0xff8a1f, 0.1, 0.09, -0.2);
+      mk(new THREE.SphereGeometry(0.025, 18, 14), 0xff8a1f, 0.1, 0.09, -0.2);
       return { mag, tip: new THREE.Vector3(0, 0, -0.6), capsule: mag };
     },
   },
@@ -1941,13 +1947,13 @@ const FIGHTERS = {
     extras({ part, M, ball, box, g, hideSpikes }) {
       hideSpikes();
       const shell = part(new THREE.DodecahedronGeometry(0.42, 0), M(0x3b7d38), 0, 1.38, -0.33, 'body', g, 0.03); shell.scale.set(1.15, 1.05, 0.62); // hex-plated shell
-      part(new THREE.TorusGeometry(0.4, 0.04, 4, 6).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.38, -0.33, 'body', g, 0.01).rotation.x = 1.25;
-      part(new THREE.ConeGeometry(0.09, 0.22, 4).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.8, 0.24, 'head', g, 0.01); // beak respirator
+      part(new THREE.TorusGeometry(0.4, 0.04, 10, 24).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.38, -0.33, 'body', g, 0.01).rotation.x = 1.25;
+      part(new THREE.ConeGeometry(0.09, 0.22, 16).rotateX(Math.PI / 2), M(0xe8d3a0), 0, 1.8, 0.24, 'head', g, 0.01); // beak respirator
       for (const sx of [-1, 1]) {
         for (let k = 0; k < 3; k++) part(box(0.02, 0.02, 0.09), M(0xff2fb0), sx * 0.13, 1.68 + k * 0.035, 0.04, 'head', g, 0.004); // glowing gill slits
         const arm = g.children[sx < 0 ? 4 : 5];
         part(ball(0.11), M(0x4fa34a), 0, -0.58, 0.02, 'body', arm, 0.014);                        // webbed claw
-        for (let k = -1; k <= 1; k++) part(new THREE.ConeGeometry(0.035, 0.14, 4), M(0xe8d3a0), k * 0.06, -0.7, 0.04, 'body', arm, 0.006).rotation.x = Math.PI;
+        for (let k = -1; k <= 1; k++) part(new THREE.ConeGeometry(0.035, 0.14, 16), M(0xe8d3a0), k * 0.06, -0.7, 0.04, 'body', arm, 0.006).rotation.x = Math.PI;
       }
     },
   },
@@ -1959,16 +1965,16 @@ const FIGHTERS = {
       const egg = part(ball(0.42), M(0xf2f2f5), 0, 1.32, 0, 'body', g, 0.03); egg.scale.set(1, 1.25, 0.9);    // egg-shaped vinyl-toy body
       part(box(0.2, 0.12, 0.03), M(0xffe03a), 0.14, 1.12, 0.38, 'body', g, 0.008).rotation.z = 0.25;          // dangling OUT OF ORDER sign
       part(ball(0.26), M(0xf2f2f5), 0, 1.88, 0.02, 'head', g, 0.02);                                         // dome head
-      part(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 14).rotateX(Math.PI / 2), M(0x14101e), 0, 1.88, 0.26, 'head', g, 0.01); // single eye lens
-      part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 12).rotateX(Math.PI / 2), M(0xffe03a), 0, 1.88, 0.28, 'head', g, 0.006);
-      part(new THREE.ConeGeometry(0.15, 0.34, 8), M(0xff7a1a), 0, 2.27, 0, 'head', g, 0.012);                // traffic cone hat
-      part(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 8), M(0xf2f2f5), 0, 2.24, 0, 'head', g, 0.006);
+      part(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 18).rotateX(Math.PI / 2), M(0x14101e), 0, 1.88, 0.26, 'head', g, 0.01); // single eye lens
+      part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 18).rotateX(Math.PI / 2), M(0xffe03a), 0, 1.88, 0.28, 'head', g, 0.006);
+      part(new THREE.ConeGeometry(0.15, 0.34, 16), M(0xff7a1a), 0, 2.27, 0, 'head', g, 0.012);                // traffic cone hat
+      part(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 18), M(0xf2f2f5), 0, 2.24, 0, 'head', g, 0.006);
       for (const sx of [-1, 1]) {
         const hip = g.children[sx < 0 ? 0 : 1];
         part(box(0.28, 0.22, 0.58), M(0x3b4e78), 0, -0.86, 0.06, 'body', hip, 0.02);                         // tank treads
-        for (const z of [-0.18, 0.06, 0.3]) part(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 8).rotateZ(Math.PI / 2), M(0xffe03a), 0, -0.88, z, 'body', hip, 0.006);
+        for (const z of [-0.18, 0.06, 0.3]) part(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 18).rotateZ(Math.PI / 2), M(0xffe03a), 0, -0.88, z, 'body', hip, 0.006);
         const arm = g.children[sx < 0 ? 4 : 5];
-        for (const k of [-1, 1]) part(new THREE.ConeGeometry(0.05, 0.2, 4), M(0x3b4e78), k * 0.05, -0.62, 0.03, 'body', arm, 0.008).rotation.set(Math.PI, 0, k * 0.3); // pincers
+        for (const k of [-1, 1]) part(new THREE.ConeGeometry(0.05, 0.2, 16), M(0x3b4e78), k * 0.05, -0.62, 0.03, 'body', arm, 0.008).rotation.set(Math.PI, 0, k * 0.3); // pincers
       }
     },
   },
@@ -2071,9 +2077,9 @@ function numberTex(text) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; decalCache[key] = t; return t;
 }
 const DECAL_AT = { crop: [0.1, 1.48, 0.2], hoodie: [0.1, 1.46, 0.215], jump: [0.1, 1.48, 0.2], rig: [0.12, 1.46, 0.178], plate: [0.12, 1.48, 0.25], boombox: [0, 1.56, 0.206] };
-function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
+function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
   const [P, S, A] = PALETTES[c.pal].c.map(hexN);
-  const metal = M(c.kind === 'Robot' ? hexN(SKINS.Robot[c.skin][0]) : 0xb9bfd0), dark = M(0x241c3a), acc = M(A), pri = M(P), sec = M(S);
+  const metal = M(c.kind === 'Robot' ? hexN(SKINS.Robot[c.skin][0]) : 0xb9bfd0), dark = M(0x241c3a), acc = MA(A), pri = M(P), sec = M(S);
   const glow = (col) => new THREE.MeshBasicMaterial({ color: col });
   const near = (a, b) => Math.abs(a - b) < 0.003;
   const hideIf = (parent, pred) => parent.children.forEach((ch) => { if (ch.isMesh && pred(ch.position, ch)) ch.visible = false; });
@@ -2107,7 +2113,7 @@ function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
       if (!robot) headParts((p) => !(near(p.y, 1.68) || near(p.y, 1.84)));
       const y = robot ? 1.9 : 1.93;
       const dome = part(ball(robot ? 0.28 : 0.25), pri, 0, y, 0, 'head', g, 0.026); dome.scale.set(1, 0.95, 1.05);
-      part(new THREE.TorusGeometry(0.255, 0.022, 4, 14).rotateY(Math.PI / 2), sec, 0, y, 0, 'head', g, 0.008);   // weld seam
+      part(new THREE.TorusGeometry(0.255, 0.022, 10, 24).rotateY(Math.PI / 2), sec, 0, y, 0, 'head', g, 0.008);   // weld seam
       part(box(0.34, 0.07, 0.07), glow(A), 0, y - 0.01, 0.22, 'head', g, 0.012);                                // slit visor
       part(box(0.26, 0.11, 0.07), dark, 0, y - 0.13, 0.19, 'head', g, 0.01);                                     // grille
       for (const sx of [-1, 1]) part(ball(0.035), acc, sx * 0.25, y, 0.02, 'head', g, 0.006);                  // bolts
@@ -2122,8 +2128,8 @@ function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
     case 'horns':
       hideSpikes();
       for (const sx of [-1, 1]) {
-        const h = part(new THREE.ConeGeometry(0.075, 0.42, 6), M(0xf2e6cc), sx * 0.16, 2.17, 0.02, 'head', g, 0.014); h.rotation.z = -sx * 0.45; h.rotation.x = -0.25;
-        part(new THREE.ConeGeometry(0.04, 0.12, 6), acc, sx * 0.25, 2.36, -0.03, 'head', g, 0.008).rotation.z = -sx * 0.45;
+        const h = part(new THREE.ConeGeometry(0.075, 0.42, 16), M(0xf2e6cc), sx * 0.16, 2.17, 0.02, 'head', g, 0.014); h.rotation.z = -sx * 0.45; h.rotation.x = -0.25;
+        part(new THREE.ConeGeometry(0.04, 0.12, 16), acc, sx * 0.25, 2.36, -0.03, 'head', g, 0.008).rotation.z = -sx * 0.45;
       }
       break;
     case 'crt': {
@@ -2140,7 +2146,7 @@ function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
     case 'dish':
       part(ball(0.22), metal, 0, 1.92, 0, 'head', g, 0.022);
       for (const sx of [-1, 1]) part(cyl(0.055, 0.055, 0.05, 12).rotateX(Math.PI / 2), glow(A), sx * 0.08, 1.93, 0.2, 'head', g, 0.008);
-      { const d = part(new THREE.ConeGeometry(0.24, 0.09, 14, 1, true), pri, 0.04, 2.2, -0.04, 'head', g, 0.012); d.rotation.set(Math.PI + 0.35, 0, 0.3);
+      { const d = part(new THREE.ConeGeometry(0.24, 0.09, 16, 1, true), pri, 0.04, 2.2, -0.04, 'head', g, 0.012); d.rotation.set(Math.PI + 0.35, 0, 0.3);
         part(cyl(0.012, 0.012, 0.2, 5), dark, 0.04, 2.18, -0.04, 'head', g, 0.004); part(ball(0.03), acc, 0.07, 2.28, 0.0, 'head', g, 0.004); }
       break;
     case 'lens':
@@ -2212,7 +2218,7 @@ function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
       hideHands();
       arms.forEach((a) => {
         part(cyl(0.09, 0.07, 0.1, 10), metal, 0, -0.56, 0, 'body', a, 0.008);
-        for (let k = 0; k < 3; k++) { const ang = k * Math.PI * 2 / 3; const f = part(new THREE.ConeGeometry(0.035, 0.22, 4), k ? metal : acc, Math.cos(ang) * 0.06, -0.7, Math.sin(ang) * 0.06, 'body', a, 0.006); f.rotation.set(Math.PI - Math.sin(ang) * 0.4, 0, Math.cos(ang) * 0.4); }
+        for (let k = 0; k < 3; k++) { const ang = k * Math.PI * 2 / 3; const f = part(new THREE.ConeGeometry(0.035, 0.22, 16), k ? metal : acc, Math.cos(ang) * 0.06, -0.7, Math.sin(ang) * 0.06, 'body', a, 0.006); f.rotation.set(Math.PI - Math.sin(ang) * 0.4, 0, Math.cos(ang) * 0.4); }
       });
       break;
     case 'treads':
@@ -2221,7 +2227,7 @@ function buildMods({ part, M, box, ball, cap, g, hideSpikes }, c) {
       break;
     case 'springs':
       hideBoots();
-      hips.forEach((h) => { for (let k = 0; k < 4; k++) part(new THREE.TorusGeometry(0.09, 0.024, 5, 12).rotateX(Math.PI / 2), acc, 0, -0.7 - k * 0.06, 0.02, 'body', h, 0.004); part(box(0.3, 0.07, 0.42), dark, 0, -0.96, 0.06, 'body', h, 0.012); });
+      hips.forEach((h) => { for (let k = 0; k < 4; k++) part(new THREE.TorusGeometry(0.09, 0.024, 10, 24).rotateX(Math.PI / 2), acc, 0, -0.7 - k * 0.06, 0.02, 'body', h, 0.004); part(box(0.3, 0.07, 0.42), dark, 0, -0.96, 0.06, 'body', h, 0.012); });
       break;
     default: break;
   }
@@ -3035,10 +3041,10 @@ function crTick() {
 // dead monitors and slow, gentle flicker. DEAD AIR blackouts fade the lights down and surge them back.
 const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beacons: [], monitors: [], lamps: [] };
 {
-  scene.background.set(0x0a0620); scene.fog.color.set(0x150c34); scene.fog.near = 24; scene.fog.far = 82;
+  scene.background.set(0x07080f); scene.fog.color.set(0x0f1222); scene.fog.near = 22; scene.fog.far = 78;
   dark.hemi = scene.children.find((o) => o.isHemisphereLight);
-  dark.hemi.color.set(0x6a5cff); dark.hemi.groundColor.set(0x1c0f40); dark.hemi.intensity = 0.52;
-  sun.color.set(0x8f9cff); sun.intensity = 0.6; // cold moonlight through the roof opening
+  dark.hemi.color.set(0x5c6aa8); dark.hemi.groundColor.set(0x16131f); dark.hemi.intensity = 0.5;
+  sun.color.set(0x9aa8d8); sun.intensity = 0.5; // cold moonlight through the roof opening
   dark.base = { hemi: dark.hemi.intensity, sun: sun.intensity };
   // Night color scripts for the light pools: lockdown yard, static arcade, furnace depot
   const pools = [[0xb6ff2e, -10, -8], [0x2bf0ff, 9, 9], [0xff2e93, -11, 10], [0xffa21a, 11, -9], [0xffd400, 0, 1], [0xff2e55, 0, -15]];
@@ -3070,6 +3076,12 @@ const dark = { t: 0, level: 1, target: 1, phase: 'on', timer: 38, hold: 0, beaco
       if (o.geometry.type === 'SphereGeometry' && o.position.y > 5 && dark.lamps.length < 2) { o.material = new THREE.MeshBasicMaterial({ color: 0xffb03a }); dark.lamps.push({ m: o.material, v: 1, to: 1, hold: 1 + Math.random() * 3 }); }
       else o.material = deadBulb;
     }
+  });
+  // Big glowing billboards and screens would flood the dark: dim them, so only small accents blaze
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material?.isMeshBasicMaterial || !o.material.map || o.geometry.type !== 'PlaneGeometry') return;
+    const { width = 0, height = 0 } = o.geometry.parameters; if (width * height < 3 || o.material.userData.dimmed) return;
+    o.material.color.multiplyScalar(0.5); o.material.userData.dimmed = true;
   });
   for (const l of stadium.leds) l.scale.x = 0.62; // half the LED ribbon is dead
   // Faded wall stencils, lit by a neon edge strip

@@ -81,3 +81,8 @@ From the asset & character doc. Pick a fighter on the menu; VOLT keeps his blast
 - Set dressing: dead wall monitors (NO SIGNAL, color bars, static, OFF AIR) that change slowly, faded wall stencils (NO SIGNAL, SECTOR LOCKDOWN, DEAD AIR, CONVICT ZONE) with neon edge strips, dead windows and street lamps (one or two still buzz), slow-pulsing hazard beacons, rusted scaffolding, and five small original spray tags.
 - DEAD AIR blackouts: every 35–55 s of play the lights fade out for ~3 s (SIGNAL LOST), then surge back (BACK ON AIR). VOLT's aim drops 40% while it's dark.
 - Tuning lives in `updateDark` and the `dark` object.
+
+### Sleek + dark refinement
+- Characters are smooth mid-poly now: boxes become rounded boxes, curved parts get more segments, smooth normals (no facets). See `facet()` in `makeRival`.
+- Outfit colors are muted (`mute()`), while stripes, visors and glows stay at full strength (`MA()`), so accents pop.
+- The arena is darker and desaturated (slate/charcoal) through the environment toon shader; big glowing billboards are dimmed. UI screens use charcoal panels with bright accents.
