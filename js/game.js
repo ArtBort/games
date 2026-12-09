@@ -73,7 +73,7 @@ const PAL = ['#ff2e93', '#20e3b2', '#ffe600', '#7a5cff', '#ff7a1a', '#28b4ff', '
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const redrawables = [];
 // Repaint canvas text once the Bangers font has loaded (canvas text uses a fallback until then).
-Promise.all([document.fonts?.load('40px "Russo One"'), document.fonts?.load('italic 700 40px "Chakra Petch"'), document.fonts?.load('40px "Share Tech Mono"'), document.fonts?.load('900 40px "Noto Sans JP"', 'ラーメン')]).then(() => redrawables.forEach((f) => f())).catch(() => {});
+Promise.all([document.fonts?.load('40px "Russo One"'), document.fonts?.load('italic 700 40px "Chakra Petch"'), document.fonts?.load('40px "Share Tech Mono"'), document.fonts?.load('900 40px "Noto Sans JP"', 'ラーメン脱獄恩赦看守電波夜行自由禁止監視中電池麺鍵屋放送中第四区無料危険修理ラジオ質屋弁当薬局囚局')]).then(() => redrawables.forEach((f) => f())).catch(() => {});
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -842,10 +842,22 @@ function makeRival(c = {}) {
       part(box(0.14, 0.1, 0.16), phones, 0, -0.44, 0, 'body', sh, 0.01);
       const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.07), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); scr.position.set(-0.071, -0.44, 0); scr.rotation.y = -Math.PI / 2; sh.add(scr);
     }
-    part(box(0.16, 0.19, 0.12), glove, 0, -0.6, 0.02, 'body', sh, 0.02);                   // big hand
+    part(box(0.19, 0.22, 0.14), glove, 0, -0.62, 0.02, 'body', sh, 0.022);                  // oversized gloved hand
+    [-0.34, -0.4, -0.46].forEach((y, k) => part(new THREE.CylinderGeometry(0.066, 0.066, 0.045, 14), k % 2 ? phones : stripe, 0, y, 0, 'body', sh, 0.004)); // striped arm warmer
     sh.rotation.x = -0.35; sh.rotation.z = sx * 0.08;
   }
   part(new THREE.CylinderGeometry(0.17, 0.18, 0.08, 18), stripe, 0, 1.01, 0, 'body', g, 0.012); // belt
+  { // printed back graphic: block glyph + inmate number, like a hand-painted team jacket
+    const key = `print${c.print ?? '囚'}${c.stripe ?? 0}`;
+    const PC = makeRival.pc = makeRival.pc || {};
+    const pt = PC[key] || (PC[key] = pixelTex(32, 32, (pg, w, h) => {
+      pg.fillStyle = '#' + new THREE.Color(c.stripe ?? 0xffe600).getHexString(); pg.fillRect(2, 2, 28, 22);
+      pg.fillStyle = '#14101e'; pg.font = '900 20px "Noto Sans JP", sans-serif'; pg.textAlign = 'center'; pg.textBaseline = 'middle'; pg.fillText(c.print ?? '囚', 16, 14);
+      pg.fillStyle = '#e8e2d0'; pg.font = '700 7px "Share Tech Mono", monospace'; pg.fillText(c.inmate ?? '0000', 16, 29);
+    }));
+    const bp = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: pt, transparent: true, alphaTest: 0.1, color: 0xb8b8b8 }));
+    bp.position.set(0, 1.45, -0.19); bp.rotation.y = Math.PI; bp.rotation.x = 0.12; bp.userData.part = 'body'; g.add(bp);
+  }
   part(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 18), M(0xc0c0d0), 0.2, 0.95, -0.06, 'body', g, 0.01); // spray can on the belt
   // head: angular jaw, painted face, visor pushed up, chunky spikes, oversized headphones
   part(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 18), skin, 0, 1.68, 0, 'head');
@@ -3831,6 +3843,146 @@ function updateBlock(dt) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8ccd8, transparent: true, opacity: 0.35, depthWrite: false }));
     m.position.copy(v.p); scene.add(m); fx.push({ obj: m, life: 1.8, max: 1.8, expand: 0.9, drift: new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.7, (Math.random() - 0.5) * 0.3) });
   }
+}
+// ---------- Street signage + props (inspired by early-2000s cel-shaded street games, all original) ----------
+// Low-res hand-painted signs with crisp pixels, dense collages, vertical banners, kiosks and vending machines, kept dim for the night arena.
+const SIGN_PAL = ['#2f6f5e', '#c8662a', '#e3d6b0', '#a8322e', '#c9a43a', '#28406a', '#5a8a3a', '#7a3a6a', '#d9cfa8', '#1f2a2e'];
+const SIGN_JP = ['脱獄', '恩赦', '看守', '電波', '夜行', '自由', '禁止', '監視中', '電池', '麺', '鍵屋', '放送中', '第四区', '無料', '危険', '修理', 'ラジオ', '質屋', '弁当', '薬局'];
+const SIGN_EN = ['NO EXIT', 'RADIO', '24H', 'OPEN', 'KEYS', 'LIVE', 'REPAIR', 'NOODLE', 'CELL 4', 'BLOCK B', 'NIGHT', 'CHEAP'];
+const SIGN_ICON = { // tiny pixel pictograms drawn on an 8x8 grid
+  key: ['..##....', '.#..#...', '.#..#...', '..##....', '...#....', '...##...', '...#....', '...##...'],
+  bolt: ['....##..', '...##...', '..##....', '.#####..', '...##...', '..##....', '.##.....', '##......'],
+  cup: ['........', '#.#.#...', '.#.#....', '######..', '#....###', '#....#.#', '#....###', '.####...'],
+  eye: ['........', '..####..', '.#....#.', '#..##..#', '#..##..#', '.#....#.', '..####..', '........'],
+  star: ['...#....', '...#....', '#######.', '.#####..', '..###...', '.##.##..', '.#...#..', '........'],
+  tape: ['########', '#......#', '#.#..#.#', '#......#', '########', '.#....#.', '.######.', '........'],
+};
+const rnd = (a, b) => a + Math.random() * (b - a);
+function pixelTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
+  redrawables.push(() => { g.clearRect(0, 0, w, h); draw(g, w, h); t.needsUpdate = true; }); t.minFilter = THREE.NearestMipmapLinearFilter;
+  return t;
+}
+function pxIcon(g, name, x, y, s, col) { g.fillStyle = col; SIGN_ICON[name].forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') g.fillRect(x + i * s, y + j * s, s, s); })); }
+function grime(g, w, h) { // worn edges, rust drips, scuffs
+  g.fillStyle = 'rgba(20,14,10,.35)'; for (let i = 0; i < w / 4; i++) g.fillRect(Math.random() * w | 0, Math.random() * h | 0, 1 + (Math.random() * 2 | 0), 1);
+  g.fillStyle = 'rgba(120,60,30,.35)'; for (let i = 0; i < 3; i++) { const x = Math.random() * w | 0; g.fillRect(x, h * 0.6 | 0, 1, h * 0.4 | 0); }
+}
+function signTexture(kind) {
+  const bg = pick(SIGN_PAL), fg = pick(SIGN_PAL.filter((c) => c !== bg)), ink = '#14101e';
+  if (kind === 'v') return pixelTex(24, 80, (g, w, h) => { // vertical banner: stacked kana/kanji
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.fillRect(0, 0, w, 5); g.fillRect(0, h - 5, w, 5);
+    const word = pick(SIGN_JP); g.fillStyle = ink === bg ? '#fff' : (Math.random() < 0.5 ? ink : '#f4ecd8'); g.font = '900 15px "Noto Sans JP", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    [...word].slice(0, 4).forEach((ch, i) => g.fillText(ch, w / 2, 14 + i * 17)); grime(g, w, h);
+  });
+  if (kind === 'shop') return pixelTex(96, 32, (g, w, h) => { // shop sign: icon box + word + small english
+    g.fillStyle = ink; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.fillRect(2, 2, w - 4, h - 4);
+    g.fillStyle = fg; g.fillRect(4, 4, 24, 24); pxIcon(g, pick(Object.keys(SIGN_ICON)), 8, 8, 2, ink);
+    g.fillStyle = '#f4ecd8'; g.font = '900 15px "Noto Sans JP", sans-serif'; g.textBaseline = 'middle'; g.fillText(pick(SIGN_JP), 32, 13, 60);
+    g.fillStyle = fg; g.font = '700 7px "Chakra Petch", sans-serif'; g.fillText(pick(SIGN_EN), 33, 25); grime(g, w, h);
+  });
+  if (kind === 'num') return pixelTex(40, 52, (g, w, h) => { // number poster
+    g.fillStyle = '#e3d6b0'; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.fillRect(0, 0, w, 10);
+    g.fillStyle = fg === '#e3d6b0' ? '#a8322e' : fg; g.font = '400 19px "Russo One", sans-serif'; g.textAlign = 'center'; g.fillText(String(100 + (Math.random() * 899 | 0)), w / 2, 34);
+    g.fillStyle = ink; g.fillRect(4, 42, w - 8, 2); g.fillRect(4, 46, w - 16, 2); grime(g, w, h);
+  });
+  if (kind === 'pict') return pixelTex(40, 52, (g, w, h) => { // pictogram poster
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.fillRect(3, 3, w - 6, 32);
+    pxIcon(g, pick(Object.keys(SIGN_ICON)), 8, 7, 3, ink);
+    g.fillStyle = '#f4ecd8'; g.font = '900 9px "Noto Sans JP", sans-serif'; g.textAlign = 'center'; g.fillText(pick(SIGN_JP), w / 2, 46); grime(g, w, h);
+  });
+  return pixelTex(64, 24, (g, w, h) => { // stripe: plain lettering band
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.fillRect(0, h - 4, w, 4);
+    g.fillStyle = '#f4ecd8'; g.font = '700 11px "Chakra Petch", sans-serif'; g.textBaseline = 'middle'; g.fillText(pick(SIGN_EN), 4, 10); grime(g, w, h);
+  });
+}
+const SIGN_SIZE = { v: [0.6, 2], shop: [2.4, 0.8], num: [0.8, 1.04], pict: [0.8, 1.04], stripe: [1.6, 0.6] };
+const signPool = {};
+function signMat(kind, lit) { // small pool per kind so textures are shared
+  const pool = signPool[kind] = signPool[kind] || [];
+  if (pool.length < 6) pool.push(signTexture(kind));
+  const map = pick(pool), k = lit ? 1 : rnd(0.32, 0.5);
+  return new THREE.MeshBasicMaterial({ map, color: new THREE.Color(k, k * 0.95, k * 0.92) }); // dim, warm: they read in the dark without glowing
+}
+function signMesh(kind, s = 1, lit = false) {
+  const [w, h] = SIGN_SIZE[kind], grp = new THREE.Group();
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w * s + 0.06, h * s + 0.06, 0.08), new THREE.MeshBasicMaterial({ color: 0x0c0a10 })); back.position.z = -0.045; grp.add(back);
+  grp.add(new THREE.Mesh(new THREE.PlaneGeometry(w * s, h * s), signMat(kind, lit)));
+  return grp;
+}
+{
+  // Dense sign collage bands on the hall walls, above the arena wall line
+  const kinds = ['shop', 'shop', 'v', 'num', 'pict', 'stripe'], perWall = IS_TOUCH ? 18 : 34;
+  for (let side = 0; side < 4; side++) {
+    const ang = side * Math.PI / 2, nx = Math.sin(ang), nz = Math.cos(ang); // wall at -n*HALL facing +n
+    for (let i = 0; i < perWall; i++) {
+      const kind = pick(kinds), s = rnd(1.2, 2.2), m = signMesh(kind, s, Math.random() < 0.12);
+      const u = rnd(-HALL + 3, HALL - 3), y = rnd(6, 12.5), d = HALL - 0.15 - rnd(0, 0.5);
+      m.position.set(-nx * d + nz * u, y, -nz * d - nx * u); m.rotation.y = ang; m.rotation.z = rnd(-0.04, 0.04); scene.add(m);
+    }
+  }
+  // Free-spot check against existing cover so new props never block lanes
+  const free = (x, z, r) => colliders.every((c) => Math.max(c.maxX - c.minX, c.maxZ - c.minZ) > 12 || x + r < c.minX - 0.6 || x - r > c.maxX + 0.6 || z + r < c.minZ - 0.6 || z - r > c.maxZ + 0.6);
+  const spots = []; for (let k = 0; k < 60 && spots.length < 10; k++) {
+    const side = k % 4, off = rnd(-ARENA + 3, ARENA - 3), inset = ARENA - 1.1, ang = side * Math.PI / 2;
+    const x = -Math.sin(ang) * inset + Math.cos(ang) * off, z = -Math.cos(ang) * inset - Math.sin(ang) * off;
+    if (free(x, z, 0.8) && spots.every((p) => Math.hypot(p.x - x, p.z - z) > 6)) spots.push({ x, z, ry: ang });
+  }
+  // Vending machine: lit can rows, coin slot, dented panel
+  const canTex = pixelTex(32, 48, (g, w, h) => {
+    g.fillStyle = '#1a1e24'; g.fillRect(0, 0, w, h); g.fillStyle = '#a8322e'; g.fillRect(0, 0, w, 9);
+    g.fillStyle = '#f4ecd8'; g.font = '700 6px "Chakra Petch", sans-serif'; g.fillText('NEKOCOLA', 3, 7);
+    const cols = ['#c8662a', '#2f6f5e', '#a8322e', '#c9a43a', '#28406a'];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) { g.fillStyle = cols[(r + c) % 5]; g.fillRect(3 + c * 5.5, 12 + r * 7, 4, 5); g.fillStyle = '#e3d6b0'; g.fillRect(3 + c * 5.5, 12 + r * 7, 4, 1); }
+    g.fillStyle = '#c9a43a'; g.fillRect(24, 42, 5, 3); grime(g, w, h);
+  });
+  const vending = () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new RoundedBoxGeometry(1.1, 1.95, 0.8, 2, 0.05), toon(0x8a2a2a)); body.position.y = 0.975; outline(body, 0.03); g.add(body);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.4), new THREE.MeshBasicMaterial({ map: canTex, color: 0xb0b0b0 })); front.position.set(0, 1.15, 0.405); g.add(front);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.06), toon(0x14101e)); slot.position.set(0, 0.25, 0.41); g.add(slot);
+    const glow = new THREE.PointLight(0xffb070, 1.6, 4, 2); glow.position.set(0, 1.2, 0.9); g.add(glow);
+    return g;
+  };
+  // Newsstand kiosk: awning, magazine rack collage, cash box
+  const magTex = pixelTex(64, 32, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = pick(SIGN_PAL); g.fillRect((i % 4) * 16 + 1, (i / 4 | 0) * 16 + 1, 14, 14); g.fillStyle = '#f4ecd8'; g.fillRect((i % 4) * 16 + 3, (i / 4 | 0) * 16 + 3, 8, 2); } grime(g, w, h); });
+  const kiosk = () => {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new RoundedBoxGeometry(1.6, 1.0, 0.9, 2, 0.04), toon(0x2f6f5e)); base.position.y = 0.5; outline(base, 0.03); g.add(base);
+    const rack = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.75), new THREE.MeshBasicMaterial({ map: magTex, color: 0x9a9a9a })); rack.position.set(0, 0.55, 0.455); g.add(rack);
+    for (const sx of [-0.75, 0.75]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 6), toon(0x2a2730)); p.position.set(sx, 1.6, 0.4); g.add(p); }
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 1.1), toon(0xc8662a)); awn.position.set(0, 2.2, 0.2); awn.rotation.x = 0.18; outline(awn, 0.02); g.add(awn);
+    const sign = signMesh('shop', 0.6); sign.position.set(0, 2.45, 0.7); g.add(sign);
+    return g;
+  };
+  // Nobori: vertical shop flags on stands (decor, no collision)
+  const nobori = () => {
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.6, 6), toon(0x2a2730)); pole.position.y = 1.3; g.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.7), signMat('v', false)); flag.material.side = THREE.DoubleSide; flag.position.set(0.27, 1.6, 0); g.add(flag);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.12, 10), toon(0x2a2730)); foot.position.y = 0.06; g.add(foot);
+    return g;
+  };
+  const makers = [vending, kiosk, vending, kiosk];
+  spots.slice(0, 4).forEach((p, i) => { const m = makers[i](); m.rotation.y = p.ry; addProp(m, p.x, p.z, 0.75, i % 2 ? 2.2 : 1.95); });
+  spots.slice(4, 10).forEach((p) => { const m = nobori(); m.position.set(p.x, 0, p.z); m.rotation.y = p.ry + rnd(-0.4, 0.4); scene.add(m); });
+  // Rooftop-style pole sign looming over one corner: tri-color block letters in a neon-tube frame
+  const big = new THREE.Group(); big.position.set(-(ARENA + 4.5), 0, -(ARENA + 4.5)); big.rotation.y = Math.PI / 4; scene.add(big);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 12, 10), toon(0x3a3d44)); mast.position.y = 6; big.add(mast);
+  const boardTex = pixelTex(96, 64, (g, w, h) => {
+    g.fillStyle = '#e3d6b0'; g.fillRect(0, 0, w, h); g.fillStyle = '#28406a'; g.fillRect(0, 0, w, 6); g.fillRect(0, h - 6, w, 6);
+    g.font = '900 38px "Noto Sans JP", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#28406a'; g.fillText('恩赦', w / 2 + 2, 30); g.fillStyle = '#a8322e'; g.fillText('恩赦', w / 2, 28);
+    g.fillStyle = '#14101e'; g.font = '700 8px "Chakra Petch", sans-serif'; g.fillText('PARDON · 看守放送局', w / 2, 52); grime(g, w, h);
+  });
+  const board = new THREE.Mesh(new RoundedBoxGeometry(7, 4.6, 0.4, 2, 0.1), [toon(0x2a2730), toon(0x2a2730), toon(0x2a2730), toon(0x2a2730), new THREE.MeshBasicMaterial({ map: boardTex, color: 0x8a8580 }), toon(0x2a2730)]);
+  board.position.y = 13.5; outline(board, 0.06); big.add(board);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0xd04a2a }); // neon tube frame, steady (never strobes)
+  const frame = [[-3.6, 11.1], [3.6, 11.1], [3.6, 15.9], [-3.6, 15.9], [-3.6, 11.1]].map(([x, y]) => new THREE.Vector3(x, y, 0.3));
+  big.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(frame, false, 'catmullrom', 0), 40, 0.07, 6), tubeMat));
+  const bl = new THREE.PointLight(0xff6a3a, 6, 14, 2); bl.position.set(0, 13.5, 2.5); big.add(bl);
 }
 // ---- Heavier hit feel: cel-shaded sparks, screen shake, metallic clang ----
 let shake = 0;

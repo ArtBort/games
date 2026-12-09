@@ -121,3 +121,10 @@ The Warden replaces MC DECIBEL as the voice of the show (the old MC clips are no
 - ON AIR // WARDEN FEED: face + live waveform only, no caption text (Bort's call). Shows in the HUD and menus while he talks.
 - Jumbotrons hard-cut to his face + crimson waveform during lines; he holds a detonator through sudden death.
 - Triggers: creator open / species / randomize, weapon picks, round starts, first blood, ARC TETHER stun, orb bank shot, two slugs in a row, wall slam, flak blind, low HP, stalling (12 s no damage), sudden death start / 10 s / 3 s, comeback, PARDON GRANTED / DEAD AIR (loser's feed cuts to static), timeout.
+
+## Street-art pass (dark, inspired by Bort's 2002 reference sheets; all original)
+- Hand-painted pixel signs (pixelTex, NearestFilter): shop signs with pixel icons, vertical kanji banners, number and pictogram posters, lettering bands. Original JP/EN words only.
+- Dense sign collages on the hall walls, kept dim so they read in the dark without glowing.
+- Big rooftop pole sign (恩赦 / PARDON) with a steady neon-tube frame in one corner.
+- Street props placed only in free spots by the walls: NEKOCOLA vending machines, newsstand kiosks, nobori shop flags.
+- Characters: oversized gloves, striped arm warmers, printed back graphic (glyph + inmate number).
