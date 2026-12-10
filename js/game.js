@@ -873,22 +873,79 @@ function charMat(color, rim = 0xffffff, map = null) {
   m.customProgramCacheKey = () => 'charRim';
   return m;
 }
-// Painted anime-style face: sharp eyes, bold brows, small mouth (drawn once per palette).
-function faceTex(iris, skin) {
-  return canvasTex(256, 160, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
+// Skin: 3-step cel ramp with colour: lit base, warm mid-shadow transition, deep cool shadow (brow, nose, chin)
+function skinMat(color, rim = 0xffffff) {
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: steps }); m.emissive = new THREE.Color(color).multiplyScalar(0.16); m.userData.rim = new THREE.Color(rim);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = { value: m.userData.rim };
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform vec3 rimColor;\nvoid main() {').replace('#include <opaque_fragment>', `
+      float lum = dot(outgoingLight, vec3(.299, .587, .114)) / max(dot(diffuseColor.rgb, vec3(.299, .587, .114)), 0.001);
+      vec3 warm = outgoingLight * vec3(1.1, 0.94, 0.86), deep = outgoingLight * vec3(0.8, 0.84, 1.14);
+      outgoingLight = lum < 0.42 ? deep : lum < 0.8 ? warm : outgoingLight;
+      float rimF = 1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0);
+      outgoingLight += rimColor * step(0.7, rimF) * 0.5;
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'skinRamp';
+  return m;
+}
+// Face structure presets: geometry (jaw, chin, cheekbones, brow ridge, nose) + paint (hollows, lines, tired eyes)
+const FACES = {
+  youth:   { label: 'YOUTHFUL STREET-RUNNER', jaw: 0.92, chin: 0.9,  cheek: 0.9,  brow: 0.8,  nose: 0.9,  hollow: 0.15, lines: 0,   tired: 0.1,  tension: 0.3 },
+  angular: { label: 'ANGULAR / GAUNT',        jaw: 0.86, chin: 1.0,  cheek: 1.2,  brow: 1.05, nose: 1.05, hollow: 0.7,  lines: 0.3, tired: 0.45, tension: 0.6 },
+  square:  { label: 'SQUARE-JAWED',           jaw: 1.2,  chin: 1.2,  cheek: 1.0,  brow: 1.2,  nose: 1.1,  hollow: 0.2,  lines: 0.2, tired: 0.2,  tension: 0.7 },
+  sharp:   { label: 'SHARP-FEATURED',         jaw: 0.95, chin: 1.12, cheek: 1.25, brow: 1.0,  nose: 1.18, hollow: 0.4,  lines: 0.1, tired: 0.15, tension: 0.8 },
+  veteran: { label: 'WEATHERED VETERAN',      jaw: 1.1,  chin: 1.0,  cheek: 1.05, brow: 1.3,  nose: 1.15, hollow: 0.45, lines: 1,   tired: 0.75, tension: 0.5 },
+  soft:    { label: 'ROUND & SOFT',           jaw: 1.06, chin: 0.85, cheek: 0.85, brow: 0.85, nose: 0.95, hollow: 0.05, lines: 0.1, tired: 0.3,  tension: 0.2 },
+};
+const faceOf = (c) => FACES[c.face] || FACES[Object.keys(FACES)[(parseInt(c.inmate, 10) || 7) % 6]];
+// Realistic cel-shaded face paint, lit from upper left: cool shadow shapes (sockets, nose side, under nose/lip/chin, cheek hollows),
+// almond eyes with limbal ring, pupil, lid shadow and catchlights, tapered brows with tension, drawn lips, optional wear
+function faceTex(iris, F = FACES.youth, o = {}) {
+  return canvasTex(512, 320, (g) => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 512, 320); g.setTransform(2, 0, 0, 2, 0, 0); // redraws reuse this context: reset, never stack scales
+    const cool = (a) => `rgba(38,26,66,${a})`, ink = '#120e16', E = (x, y, rx, ry, rot, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, 7); g.fill(); };
     for (const sx of [-1, 1]) {
-      const cx = w / 2 + sx * 54;
-      g.fillStyle = '#ffffff'; g.beginPath(); // angular eye shape
-      g.moveTo(cx - sx * 34, 78); g.lineTo(cx + sx * 30, 62); g.lineTo(cx + sx * 36, 84); g.lineTo(cx - sx * 20, 96); g.closePath(); g.fill();
-      g.fillStyle = iris; g.fillRect(cx - 11, 64, 22, 30);
-      g.fillStyle = '#14101e'; g.fillRect(cx - 5, 70, 10, 18);
-      g.fillStyle = '#ffffff'; g.fillRect(cx - 9, 67, 5, 5); // highlight
-      g.strokeStyle = '#14101e'; g.lineWidth = 7; g.lineJoin = 'miter';
-      g.beginPath(); g.moveTo(cx - sx * 38, 80); g.lineTo(cx + sx * 30, 60); g.lineTo(cx + sx * 40, 70); g.stroke(); // lash line
-      g.lineWidth = 11; g.beginPath(); g.moveTo(cx - sx * 34, 50); g.lineTo(cx + sx * 34, 34); g.stroke(); // bold angled brow
+      E(128 + sx * 46, 70, 29, 15, 0, cool(0.26 + F.hollow * 0.08));
+      E(128 + sx * 62, 118, 20, 8 + F.hollow * 4, sx * 0.5, cool(0.08 + F.hollow * 0.26));
+      E(128 + sx * 47, 91, 15, 4, 0, cool(0.1 + F.tired * 0.22 + (o.tired ? 0.18 : 0)));
     }
-    g.strokeStyle = '#14101e'; g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2 - 18, 132); g.lineTo(w / 2 + 6, 136); g.lineTo(w / 2 + 20, 128); g.stroke(); // smirk
+    g.fillStyle = cool(0.32); g.beginPath(); g.moveTo(133, 74); g.quadraticCurveTo(142, 96, 140, 112); g.lineTo(128, 118); g.lineTo(131, 80); g.fill();
+    E(128, 121, 13, 3.4, 0, cool(0.4)); E(128, 143, 13, 4, 0, cool(0.3)); E(128, 157, 22, 5, 0, cool(0.24));
+    if (o.bruise) { E(78, 112, 15, 10, -0.3, 'rgba(120,110,40,0.22)'); E(78, 112, 9, 6, -0.3, 'rgba(90,40,90,0.2)'); }
+    for (const sx of [-1, 1]) { // mirrored frame: +x is always the outer corner
+      g.save(); g.translate(128 + sx * 46, 0); g.scale(sx, 1);
+      const almond = () => { g.beginPath(); g.moveTo(-19, 77); g.quadraticCurveTo(-3, 64, 19, 73); g.quadraticCurveTo(3, 86, -19, 77); g.closePath(); };
+      const lens = o.lens && sx > 0;
+      g.save(); almond(); g.fillStyle = '#e4ddd2'; g.fill(); g.clip();
+      g.fillStyle = lens ? '#1c2026' : iris; g.beginPath(); g.arc(0, 75, 8.5, 0, 7); g.fill();
+      if (lens) { g.strokeStyle = iris; g.lineWidth = 1.6; for (const r of [7, 4.5]) { g.beginPath(); g.arc(0, 75, r, 0, 7); g.stroke(); } g.fillStyle = iris; g.beginPath(); g.arc(0, 75, 2, 0, 7); g.fill(); }
+      else { g.strokeStyle = 'rgba(10,8,14,.7)'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 75, 8, 0, 7); g.stroke();
+        g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(0, 77, 6, 0.2, Math.PI - 0.2); g.fill();
+        g.fillStyle = '#0c0a12'; g.beginPath(); g.arc(0, 75, 3.6, 0, 7); g.fill(); }
+      g.fillStyle = 'rgba(30,20,40,.5)'; g.fillRect(-22, 60, 44, 9);
+      g.restore();
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(-3, 72, 1.9, 0, 7); g.fill(); g.globalAlpha = 0.7; g.beginPath(); g.arc(3.5, 78.5, 0.9, 0, 7); g.fill(); g.globalAlpha = 1;
+      g.strokeStyle = ink; g.lineCap = 'round'; g.lineWidth = 3.2; g.beginPath(); g.moveTo(-20, 77); g.quadraticCurveTo(-3, 63, 20, 73); g.stroke();
+      g.lineWidth = 4.5; g.beginPath(); g.moveTo(10, 67.5); g.quadraticCurveTo(17, 69, 21, 73); g.stroke();
+      g.lineWidth = 1.2; g.strokeStyle = 'rgba(18,14,22,.55)'; g.beginPath(); g.moveTo(-18, 78); g.quadraticCurveTo(3, 87, 18, 75); g.stroke();
+      g.beginPath(); g.moveTo(-14, 64); g.quadraticCurveTo(0, 57, 17, 63); g.stroke();
+      const t = F.tension * 6, bw = 5 * F.brow;
+      g.fillStyle = o.browCol || '#1a1416'; g.beginPath(); g.moveTo(-20, 55 + t); g.quadraticCurveTo(0, 44 - t * 0.3, 27, 49); g.quadraticCurveTo(0, 48 + bw - t * 0.3, -20, 55 + t + bw); g.closePath(); g.fill();
+      if (F.lines > 0.4) { g.strokeStyle = cool(0.35 * F.lines); g.lineWidth = 1; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(23, 72 + k * 4); g.lineTo(30, 70 + k * 6); g.stroke(); } }
+      g.restore();
+    }
+    g.strokeStyle = 'rgba(18,14,22,.6)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(134, 84); g.quadraticCurveTo(141, 101, 138, 113); g.stroke();
+    E(121, 116, 3.4, 1.8, 0.3, 'rgba(18,10,16,.75)'); E(135, 116, 3.4, 1.8, -0.3, 'rgba(18,10,16,.75)'); E(126, 108, 4, 2.5, 0, 'rgba(255,240,225,.22)');
+    g.fillStyle = 'rgba(90,30,36,.38)'; g.beginPath(); g.moveTo(111, 131); g.quadraticCurveTo(122, 125, 128, 127.5); g.quadraticCurveTo(134, 125, 145, 131); g.quadraticCurveTo(128, 132, 111, 131); g.fill();
+    g.strokeStyle = ink; g.lineWidth = 2.4; g.beginPath(); g.moveTo(110, 132.5); g.quadraticCurveTo(128, 130, 146, 132.5); g.stroke();
+    g.lineWidth = 1.4; g.beginPath(); g.moveTo(110, 132.5); g.lineTo(107, 135); g.moveTo(146, 132.5); g.lineTo(149, 135); g.stroke();
+    E(128, 137, 9, 2.4, 0, 'rgba(255,228,210,.24)');
+    if (F.lines > 0) { g.strokeStyle = cool(0.3 * F.lines + 0.05); g.lineWidth = 1.2; for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(128 + sx * 14, 112); g.quadraticCurveTo(128 + sx * 22, 124, 128 + sx * 20, 136); g.stroke(); } }
+    if (F.lines > 0.6) { g.lineWidth = 0.9; for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(98, 22 + k * 7); g.quadraticCurveTo(128, 18 + k * 7, 158, 22 + k * 7); g.stroke(); } }
+    if (o.seam) { g.strokeStyle = 'rgba(170,182,196,.85)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(170, 96); g.quadraticCurveTo(194, 104, 210, 124); g.stroke();
+      g.fillStyle = 'rgba(200,210,220,.9)'; for (let k = 0; k < 4; k++) { g.beginPath(); g.arc(174 + k * 11, 99 + k * 6, 1.1, 0, 7); g.fill(); } }
+    if (o.cheektape) { g.fillStyle = 'rgba(226,218,198,.95)'; g.save(); g.translate(184, 112); g.rotate(-0.25); g.fillRect(-13, -5, 26, 10); g.fillStyle = 'rgba(160,150,130,.6)'; for (let k = -9; k <= 9; k += 4.5) g.fillRect(k, -3, 1.4, 6); g.restore(); }
   });
 }
 const faceCache = {};
@@ -942,7 +999,7 @@ function makeRival(c = {}) {
   const mute = (col) => { const k = new THREE.Color(col), h = {}; k.getHSL(h); return k.setHSL(h.h, h.s * 0.62, h.l * 0.78); };
   const M = (col) => charMat(mute(col), rim, grimeTex(c.grime ?? 1)), MA = (col) => charMat(col, rim);
   const jacket = M(c.jacket ?? 0xff2e93), pants = M(c.pants ?? 0x2f2a44), shoe = M(c.shoe ?? 0xffe600), white = M(0xf4f4f4);
-  const skin = charMat(c.skin ?? 0x9a6a4a, rim), hair = M(c.hair ?? 0x20e3b2), phones = M(0x14101e), visor = MA(c.visor ?? 0x28b4ff);
+  const skin = skinMat(c.skin ?? 0x9a6a4a, rim), hair = M(c.hair ?? 0x20e3b2), phones = M(0x14101e), visor = MA(c.visor ?? 0x28b4ff);
   const stripe = MA(c.stripe ?? 0xffe600), glove = M(c.glove ?? 0x14101e), sole = M(0xf2eee8);
   // smooth mid-poly: boxes become rounded, curved parts get enough segments, smooth normals (no facets)
   const facet = (geo) => {
@@ -1003,12 +1060,23 @@ function makeRival(c = {}) {
   part(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 18), M(0xc0c0d0), 0.2, 0.95, -0.06, 'body', g, 0.01); // spray can on the belt
   // head: angular jaw, painted face, visor pushed up, chunky spikes, oversized headphones
   part(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 18), skin, 0, 1.68, 0, 'head');
-  part(new THREE.CylinderGeometry(0.15, 0.06, 0.28, 18), skin, 0, 1.84, 0.01, 'head');  // jaw wedge
+  const jawW = part(new THREE.CylinderGeometry(0.15, 0.06, 0.28, 18), skin, 0, 1.84, 0.01, 'head');  // jaw wedge
   const head = part(ball(0.19), skin, 0, 1.9, 0, 'head'); head.scale.set(0.95, 0.95, 1);
   const fk = `${c.iris ?? '#20e3b2'}`;
-  faceCache[fk] = faceCache[fk] || faceTex(c.iris ?? '#20e3b2');
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), new THREE.MeshBasicMaterial({ map: faceCache[fk], transparent: true, alphaTest: 0.3 }));
-  face.position.set(0, 1.87, 0.188); face.userData.part = 'head'; g.add(face);
+  const FF = faceOf(c), fm = new Set(c.faceMarks || []), fo = { lens: c.kind === 'Humanoid', seam: c.kind === 'Humanoid', tired: fm.has('tired'), bruise: fm.has('bruise'), cheektape: fm.has('cheektape'), browCol: '#' + new THREE.Color(c.hair ?? 0x1a1416).multiplyScalar(0.55).getHexString() };
+  const fk2 = fk + JSON.stringify(fo) + (c.face || c.inmate || '');
+  faceCache[fk2] = faceCache[fk2] || faceTex(c.iris ?? '#20e3b2', FF, fo);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), new THREE.MeshBasicMaterial({ map: faceCache[fk2], transparent: true, alphaTest: 0.04, depthWrite: false }));
+  face.position.set(0, 1.87, 0.188); face.userData.part = 'head'; face.renderOrder = 2; g.add(face);
+  { // facial planes: brow ridge, nasal bridge + tip, cheekbones, chin, ears (tagged feat so masks can hide them)
+    const feat = (geo, x, y, z, kind, ink = false) => { const m = ink ? part(geo, skin, x, y, z, 'head', g, 0.002) : new THREE.Mesh(geo, skin); if (!ink) { m.position.set(x, y, z); m.userData.part = 'head'; g.add(m); } m.userData.feat = kind; return m; };
+    jawW.scale.x = FF.jaw; head.scale.x = 0.95 * (0.96 + FF.jaw * 0.04);
+    const nb = feat(new THREE.ConeGeometry(0.017 * FF.nose, 0.06, 4), 0, 1.86, 0.183, 'nose'); nb.rotation.set(-0.28, Math.PI / 4, 0); nb.scale.set(0.8, 1, 0.55); // nasal bridge: a sharp wedge, lit on one plane
+    for (const sx of [-1, 1]) {
+      feat(ball(0.04), sx * 0.182, 1.872, -0.012, 'ear', true).scale.set(0.38, 1, 0.68);                       // ears
+    }
+    feat(ball(0.045), 0, 1.728, 0.07, 'chin').scale.set(1.15 * FF.chin, 0.75, 0.85);                         // chin
+  }
   part(box(0.36, 0.08, 0.1), visor, 0, 2.03, 0.13, 'head', g, 0.012).rotation.x = -0.6;  // visor shades pushed up
   const crown = part(ball(0.2), hair, 0, 1.99, -0.03, 'head'); crown.scale.set(1, 0.6, 1.05);
   for (let i = 0; i < 6; i++) {                                                             // chunky swept-back spikes
@@ -1082,12 +1150,14 @@ function makeRival(c = {}) {
     if (mech) for (let k = 0; k < 4; k++) part(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), jm, 0, 1.2 + k * 0.1, -0.15, 'body', g, 0.004); // spine segments
   }
   // slender street-runner proportions: long tapered legs, narrow waist, lean chest, thin limbs, grounded head size
-  const HP = new THREE.Vector3(0, 1.72, 0), HS = 0.69, LEG = 0.15, LIFT = 0.97 * 1.07 * LEG; // ≈ 7.5 heads tall
+  const HP = new THREE.Vector3(0, 1.72, 0), HS = 0.69, NECK = 0.045, LEG = 0.15, LIFT = 0.97 * 1.07 * LEG; // ≈ 7.5 heads tall
   const hipJ = [g.children[0], g.children[1]], armJ = [g.children[4], g.children[5]];
   const taper = (y) => 0.74 + 0.12 * THREE.MathUtils.clamp((y - 1.15) / 0.3, 0, 1); // waist 0.74 → chest 0.86
   g.children.forEach((ch) => {
     const isHead = ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part);
-    if (isHead) { ch.position.sub(HP).multiplyScalar(HS).add(HP); ch.scale.multiplyScalar(HS); }
+    if (isHead) { ch.position.sub(HP).multiplyScalar(HS).add(HP); ch.scale.multiplyScalar(HS); ch.position.y += NECK; // a real neck under a smaller skull
+      if (ch.geometry?.parameters?.radiusTop === 0.07 && ch.geometry.parameters.radiusBottom === 0.08) { ch.scale.y *= 1.9; ch.position.y -= NECK * 0.45; } }
+    else if (ch.position.y > 1.55 && ch.position.y < 1.76 && Math.abs(ch.position.x) < 0.26) { ch.position.x *= 0.72; ch.position.z *= 0.72; ch.scale.x *= 0.7; ch.scale.z *= 0.7; ch.scale.y *= 0.8; } // collar hardware hugs the slimmer neck
     else if (hipJ.includes(ch)) { ch.position.x *= 0.8; ch.scale.x *= 0.74; ch.scale.z *= 0.84; ch.scale.y *= 1 + LEG;
       ch.userData.lower.children.forEach((k) => { if (k.position.y < -0.25) { k.scale.x *= 0.9; k.scale.z *= 0.84; k.position.z *= 0.6; } }); } // sleeker, sharper footwear
     else if (armJ.includes(ch)) { ch.position.x *= 0.82; ch.scale.x *= 0.74; ch.scale.z *= 0.74; ch.scale.y *= 1.06;
@@ -2527,7 +2597,7 @@ const CAPS = { glue: { name: 'GLUE', color: 0xff3d8b }, smoke: { name: 'SMOKE', 
 const FIGHTERS = {
   mochi: {
     name: 'MOCHI DROP', kind: 'Human', inmate: '0451', crime: 'CONTRABAND MUSIC RUNNING', sentence: 'DEATH BY RATINGS', tag: 'INMATE #0451 · CONTRABAND MUSIC RUNNING', weapon: 'slinger', css: ['#F4E9D0', '#1FA6A0', '#FF3D8B'],
-    look: { jacket: 0xf4e9d0, pants: 0x1fa6a0, shoe: 0xff3d8b, stripe: 0xff3d8b, hair: 0x2a1a3a, skin: 0xe0a77e, visor: 0x1fa6a0, glove: 0x1fa6a0, iris: '#1FA6A0', rim: 0xffd0e4 },
+    look: { face: 'youth', jacket: 0xf4e9d0, pants: 0x1fa6a0, shoe: 0xff3d8b, stripe: 0xff3d8b, hair: 0x2a1a3a, skin: 0xe0a77e, visor: 0x1fa6a0, glove: 0x1fa6a0, iris: '#1FA6A0', rim: 0xffd0e4 },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
       part(new THREE.CylinderGeometry(0.2, 0.23, 0.1, 18), M(0x1fa6a0), 0, 2.1, -0.02, 'head', g, 0.012);           // visor cap
@@ -2549,7 +2619,7 @@ const FIGHTERS = {
   },
   gasket: {
     name: 'GASKET', kind: 'Human', inmate: '2210', crime: 'SABOTAGING THE CORP VENDING GRID', sentence: 'SCRAP-FURNACE ON LOSS', tag: 'INMATE #2210 · SABOTAGING THE CORP VENDING GRID', weapon: 'splatter', css: ['#D9622B', '#22305E', '#FFD21F'],
-    look: { jacket: 0xd9622b, pants: 0x22305e, shoe: 0x22305e, stripe: 0xffd21f, hair: 0x3a2618, skin: 0x8a5a3c, visor: 0xffd21f, glove: 0xffd21f, iris: '#FFD21F', rim: 0xffe9a0 },
+    look: { face: 'square', jacket: 0xd9622b, pants: 0x22305e, shoe: 0x22305e, stripe: 0xffd21f, hair: 0x3a2618, skin: 0x8a5a3c, visor: 0xffd21f, glove: 0xffd21f, iris: '#FFD21F', rim: 0xffe9a0 },
     extras({ part, M, box, ball, g, hideSpikes }) {
       hideSpikes();
       for (const sx of [-1, 1]) {
@@ -2573,7 +2643,7 @@ const FIGHTERS = {
   },
   shutter: {
     name: 'SHUTTER', kind: 'Human', inmate: '0909', crime: 'PHOTOGRAPHING CLASSIFIED SITES', sentence: 'DEATH ROW · NO APPEAL', tag: 'INMATE #0909 · PHOTOGRAPHING CLASSIFIED SITES', weapon: 'flash', css: ['#1A1A22', '#B79CFF', '#B6FF3A'],
-    look: { jacket: 0x2a2a36, pants: 0xb79cff, shoe: 0xb6ff3a, stripe: 0xb6ff3a, hair: 0xb79cff, skin: 0xc98e6a, visor: 0xb6ff3a, glove: 0x2a2a36, iris: '#B6FF3A', rim: 0xe0d4ff },
+    look: { face: 'sharp', jacket: 0x2a2a36, pants: 0xb79cff, shoe: 0xb6ff3a, stripe: 0xb6ff3a, hair: 0xb79cff, skin: 0xc98e6a, visor: 0xb6ff3a, glove: 0x2a2a36, iris: '#B6FF3A', rim: 0xe0d4ff },
     extras({ part, M, box, g, hideSpikes }) {
       hideSpikes();
       part(new THREE.CylinderGeometry(0.19, 0.25, 0.17, 18), M(0x2a2a36), 0, 2.1, -0.02, 'head', g, 0.012);       // bucket hat
@@ -2596,7 +2666,7 @@ const FIGHTERS = {
   },
   pixie: {
     name: 'PIXIE TAPE', kind: 'Human', inmate: '7777', crime: 'RIGGING THE STATE LOTTERY', sentence: 'DEATH ROW · THREE STRIKES', tag: 'INMATE #7777 · RIGGING THE STATE LOTTERY', weapon: 'capsule', css: ['#6EC8FF', '#F8F8FF', '#FF8A1F'],
-    look: { jacket: 0x6ec8ff, pants: 0x2a2a44, shoe: 0xf8f8ff, stripe: 0xff8a1f, hair: 0xff8a1f, skin: 0xf0c09a, visor: 0xff8a1f, glove: 0xf8f8ff, iris: '#FF8A1F', rim: 0xd8f0ff },
+    look: { face: 'soft', jacket: 0x6ec8ff, pants: 0x2a2a44, shoe: 0xf8f8ff, stripe: 0xff8a1f, hair: 0xff8a1f, skin: 0xf0c09a, visor: 0xff8a1f, glove: 0xf8f8ff, iris: '#FF8A1F', rim: 0xd8f0ff },
     extras({ part, M, box, ball, g, hideSpikes }) {
       hideSpikes();
       for (const sx of [-1, 1]) {
@@ -2620,7 +2690,7 @@ const FIGHTERS = {
   },
   shellback: {
     name: 'SHELLBACK', kind: 'Humanoid', inmate: '3131', crime: 'ILLEGAL BIO-MODIFICATION', sentence: 'DECLARED DEFECTIVE', tag: 'INMATE #3131 · ILLEGAL BIO-MODIFICATION', weapon: 'splatter', css: ['#4FA34A', '#E8D3A0', '#FF2FB0'],
-    look: { jacket: 0xe8d3a0, pants: 0x4fa34a, shoe: 0xff2fb0, stripe: 0xff2fb0, hair: 0x2f6a2c, skin: 0x4fa34a, visor: 0xff2fb0, glove: 0x4fa34a, iris: '#FF2FB0', rim: 0xd8ffd0 },
+    look: { face: 'veteran', jacket: 0xe8d3a0, pants: 0x4fa34a, shoe: 0xff2fb0, stripe: 0xff2fb0, hair: 0x2f6a2c, skin: 0x4fa34a, visor: 0xff2fb0, glove: 0x4fa34a, iris: '#FF2FB0', rim: 0xd8ffd0 },
     extras({ part, M, ball, box, g, hideSpikes }) {
       hideSpikes();
       const shell = part(new THREE.DodecahedronGeometry(0.42, 0), M(0x3b7d38), 0, 1.38, -0.33, 'body', g, 0.03); shell.scale.set(1.15, 1.05, 0.62); // hex-plated shell
@@ -2696,7 +2766,7 @@ const MODS = {
     ['jagged', 'JAGGED STREET SPIKES', HH], ['shaved', 'SHAVED + BARCODE TATTOO', H], ['visor', 'CRACKED TACTICAL VISOR', HH], ['ironmask', 'WELDED IRON MASK', HH],
     ['respirator', 'RESPIRATOR HALF-MASK', HH], ['monocle', 'GLOWING CYBER-MONOCLE', HH], ['bandage', 'BANDAGED HEAD', H], ['phones', 'DJ HEADPHONES', HH], ['mohawk', 'NEON FIN MOHAWK', H],
     ['jaw', 'EXPOSED MECH JAW', HU], ['optics', 'MULTI-OPTIC CLUSTER', HU], ['horns', 'CAPPED HORNS + FANGS', HU], ['skull', 'GLASS SKULL PLATE', HU], ['muzzle', 'MUZZLE MASK', HU],
-    ['crt', 'GLITCHING CRT', R], ['cyclops', 'CYCLOPS SPOTLIGHT', R], ['camcage', 'CAGED SECURITY CAM', R], ['bucket', 'BUCKET-HELM SLIT', R], ['megaphone', 'MEGAPHONE FACE', R],
+    ['faceplate', 'SCULPTED ALLOY FACEPLATE', R], ['crt', 'GLITCHING CRT', R], ['cyclops', 'CYCLOPS SPOTLIGHT', R], ['camcage', 'CAGED SECURITY CAM', R], ['bucket', 'BUCKET-HELM SLIT', R], ['megaphone', 'MEGAPHONE FACE', R],
     ['dish', 'SAT-DISH DOME', R], ['lens', 'CAMERA-LENS HEAD', R], ['helmet', 'WELDED RIOT HELMET', KINDS]] },
   torso: { label: 'TORSO MOD (UNIFORM / ARMOR)', jp: '胴体', opts: [
     ['none', 'NONE (WARDROBE ONLY)', KINDS],
@@ -2838,7 +2908,7 @@ const signTex = () => texOnce('sign', 64, 128, (g) => { g.fillStyle = '#1e6a3a';
 const glitchTex = () => texOnce('glitch', 128, 96, (g) => { g.fillStyle = '#0d2a26'; g.fillRect(0, 0, 128, 96); g.fillStyle = '#7dffc4'; g.fillRect(24, 26, 20, 8); g.fillRect(84, 26, 20, 8); g.strokeStyle = '#7dffc4'; g.lineWidth = 3; g.beginPath(); for (let x = 8; x < 120; x += 4) g.lineTo(x, 64 + Math.sin(x * 0.4) * (x % 12 ? 6 : 14)); g.stroke(); g.fillStyle = '#ff2e4a'; g.fillRect(0, 44, 128, 3); g.fillRect(60, 70, 40, 2); g.strokeStyle = '#ffffffcc'; g.lineWidth = 2; g.beginPath(); g.moveTo(104, 4); g.lineTo(92, 26); g.lineTo(110, 40); g.stroke(); });
 function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
   const [P, S, A] = PALETTES[c.pal].c.map(hexN);
-  const metal = M(c.kind === 'Robot' ? hexN(SKINS.Robot[c.skin][0]) : 0x9a9ea8), dark = M(0x26242e), acc = MA(A), pri = M(P), sec = M(S), rust = M(0x7a4026), skinM = charMat(hexN(SKINS[c.kind][c.skin][0]));
+  const metal = M(c.kind === 'Robot' ? hexN(SKINS.Robot[c.skin][0]) : 0x9a9ea8), dark = M(0x26242e), acc = MA(A), pri = M(P), sec = M(S), rust = M(0x7a4026), skinM = skinMat(hexN(SKINS[c.kind][c.skin][0]));
   const glow = (col) => new THREE.MeshBasicMaterial({ color: col });
   const near = (a, b) => Math.abs(a - b) < 0.003;
   const hideIf = (parent, pred) => parent.children.forEach((ch) => { if (ch.isMesh && pred(ch.position, ch)) ch.visible = false; });
@@ -2865,8 +2935,13 @@ function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
     for (const dx of [-0.03, 0.03]) part(cyl(0.008, 0.008, 0.26), dark, dx, -0.42, 0.05, 'body', a, 0.002);
   }
   if (c.kind === 'Humanoid' && !['helmet', 'ironmask', 'optics'].includes(c.head)) { // glowing visor eyes
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), glow(A)); band.position.set(0, 1.895, 0.175); band.userData.part = 'head'; g.add(band);
+    const ep = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.038, 0.012, 2, 0.005), new THREE.MeshBasicMaterial({ color: A, transparent: true, opacity: 0.42 })); // slim translucent eyepiece
+    ep.position.set(-0.054, 1.878, 0.205); ep.userData.part = 'head'; g.add(ep);
+    part(box(0.006, 0.006, 0.17), metal, -0.11, 1.885, 0.12, 'head', g, 0.001).rotation.y = 0.35;          // fine arm back to the ear implant
+    part(cyl(0.018, 0.018, 0.012).rotateZ(Math.PI / 2), metal, -0.185, 1.872, 0.0, 'head', g, 0.002);
   }
+  const hideFeats = () => g.children.forEach((ch) => { if (ch.userData.feat && ch.userData.feat !== 'ear') ch.visible = false; });
+  if (['ironmask', 'respirator', 'muzzle', 'skull', 'jaw', 'helmet', 'bandage'].includes(c.head)) hideFeats();
   // ---- head, face & optics ----
   switch (c.head) {
     case 'jagged':
@@ -2951,6 +3026,24 @@ function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
       part(box(0.44, 0.03, 0.02), M(0x4a3a2e), 0, 1.82, 0, 'head', g, 0.003);
       for (const sx of [-1, 1]) { const e = part(new THREE.ConeGeometry(0.06, 0.2, 16), M(hexN(SKINS[c.kind][c.skin][0])), sx * 0.15, 2.12, -0.05, 'head', g, 0.008); e.rotation.z = -sx * 0.5; }
       break;
+    case 'faceplate': { // sculpted alloy faceplate: articulated optics with aperture shutters, separate jaw, micro-servos
+      const alloy = metal, plate = M(new THREE.Color(hexN(SKINS.Robot[c.skin][0])).multiplyScalar(1.15).getHex());
+      const sk = part(ball(0.17), dark, 0, 1.9, -0.01, 'head', g, 0.012); sk.scale.set(0.9, 1.05, 1.02);                   // skull frame
+      const fp = part(new THREE.SphereGeometry(0.178, 28, 18, -1.15 + Math.PI / 2, 2.3, 0.35, 1.45), plate, 0, 1.9, 0, 'head', g, 0.012); fp.material.side = THREE.DoubleSide; fp.scale.set(0.92, 1.05, 1.08); // faceplate
+      part(cap(0.018, 0.16, 8), alloy, 0, 1.935, 0.168, 'head', g, 0.004).rotation.z = Math.PI / 2;                       // brow plate
+      part(box(0.012, 0.07, 0.03), alloy, 0, 1.86, 0.19, 'head', g, 0.003);                                                // nasal ridge
+      for (const sx of [-1, 1]) {
+        part(cyl(0.032, 0.036, 0.04).rotateX(Math.PI / 2), dark, sx * 0.058, 1.9, 0.172, 'head', g, 0.004);                 // optic housing
+        const ir = new THREE.Mesh(new THREE.CircleGeometry(0.016, 18), glow(A)); ir.position.set(sx * 0.058, 1.9, 0.193); ir.userData.part = 'head'; g.add(ir);
+        const up = part(box(0.07, 0.022, 0.008), alloy, sx * 0.058, 1.917, 0.196, 'head', g, 0.002); up.rotation.z = sx * 0.22;  // upper aperture shutter, half-closed and angled = focus
+        part(box(0.066, 0.014, 0.008), alloy, sx * 0.058, 1.884, 0.195, 'head', g, 0.002);                                   // lower shutter
+        part(cyl(0.022, 0.022, 0.03).rotateZ(Math.PI / 2), alloy, sx * 0.13, 1.8, 0.02, 'head', g, 0.003);                  // jaw-hinge micro-servo
+        const np = part(cyl(0.01, 0.01, 0.14), alloy, sx * 0.045, 1.72, -0.03, 'head', g, 0.002); np.rotation.x = 0.15;     // neck actuators
+      }
+      const jw = part(box(0.15, 0.06, 0.12), plate, 0, 1.775, 0.08, 'head', g, 0.006); jw.rotation.x = 0.12;                // articulated jaw plate
+      for (let k = 0; k < 4; k++) part(box(0.008, 0.02, 0.01), dark, -0.03 + k * 0.02, 1.79, 0.142, 'head', g, 0.001);   // vent slits
+      break;
+    }
     case 'crt': {
       part(box(0.5, 0.4, 0.42), sec, 0, 1.92, 0, 'head', g, 0.026);
       part(box(0.42, 0.32, 0.03), dark, 0, 1.92, 0.205, 'head', g, 0.006);
@@ -3148,8 +3241,9 @@ const WARD = {
   pants: { label: 'PANTS & BOTTOMS', jp: 'ズボン', opts: [['carpenter', 'BAGGY CARPENTER JEANS'], ['raw', 'RAW DENIM, CUFFED'], ['cargo', 'TACTICAL CARGO PANTS'], ['sweats', 'FADED SWEATPANTS'], ['chino', 'CHINO WORK PANTS'], ['trackp', 'NYLON TRACK PANTS'], ['prison', 'ISSUE PRISON TROUSERS'], ['cutoffs', 'CUT-OFFS OVER THERMALS'], ['moto', 'WORN LEATHER MOTO PANTS'], ['coverall', 'COVERALLS TIED AT WAIST']] },
   shoes: { label: 'SHOES & FOOTWEAR', jp: '靴', opts: [['hitop', 'SCUFFED CANVAS HIGH-TOPS'], ['skate', 'CHUNKY 90s SKATE SHOES'], ['court', 'LOW LEATHER COURT SHOES'], ['work', 'LACE-UP WORK BOOTS'], ['combat', '8-EYELET COMBAT BOOTS'], ['slipon', 'CHECKED SLIP-ONS'], ['runner', 'RETRO RUNNING TRAINERS'], ['steel', 'STEEL-TOE INDUSTRIAL BOOTS'], ['tactical', 'TACTICAL MID-BOOTS'], ['bball', 'STRAPPED HIGH-TOP BALLERS']] },
   props: { label: 'CARRY-ONS (PICK ANY)', jp: '持ち物', multi: true, opts: [['walkman', 'CASSETTE PLAYER + WIRE'], ['keys', 'RING OF PRISON KEYS'], ['map', 'ROLLED ESCAPE MAP'], ['cigs', 'PACK ROLLED IN SLEEVE'], ['spray', 'SPRAY CAN IN POCKET'], ['tape', 'DUCT TAPE ON CARABINER'], ['fingerless', 'FINGERLESS LEATHER GLOVES'], ['watch', 'CRACKED WRIST-WATCH'], ['chain', 'CHAIN WALLET'], ['scanner', 'POLICE SCANNER RADIO']] },
+  face: { label: 'FACE STRUCTURE', jp: '顔', opts: Object.entries(FACES).map(([k, v]) => [k, v.label]) },
   beard: { label: 'FACIAL HAIR', jp: '髭', opts: [['clean', 'CLEAN-SHAVEN'], ['stubble', 'LIGHT STUBBLE'], ['beard', 'FULL BEARD'], ['goatee', 'MUSTACHE + GOATEE']] },
-  marks: { label: 'MARKINGS (PICK ANY)', jp: '傷跡', multi: true, opts: [['brow', 'EYEBROW SLIT'], ['nose', 'NOSE-BRIDGE BANDAGE'], ['tatneck', 'FADED NECK TATTOO'], ['tatarm', 'FADED FOREARM TATTOO']] },
+  marks: { label: 'MARKINGS (PICK ANY)', jp: '傷跡', multi: true, opts: [['brow', 'EYEBROW SLIT'], ['nose', 'NOSE-BRIDGE BANDAGE'], ['tired', 'TIRED UNDER-EYES'], ['bruise', 'HEALED BRUISE'], ['cheektape', 'CHEEK BANDAGE'], ['tatneck', 'FADED NECK TATTOO'], ['tatarm', 'FADED FOREARM TATTOO']] },
 };
 const WARD_COL = { hair: 'hairCol', hat: 'hatCol', shirt: 'shirtCol', pants: 'pantsCol', shoes: 'shoesCol' };
 const WARD_DEF = { hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', marks: [], led: 0 };
@@ -3172,7 +3266,7 @@ function buildWardrobe({ part, M, box, ball, cap, g, hideSpikes }, c) {
   const mute = (hex) => { const k = new THREE.Color(hexN(hex)), hh = {}; k.getHSL(hh); return k.setHSL(hh.h, hh.s * 0.7, hh.l * 0.85); };
   const cloth = (hex, pat) => (pat ? charMat(mute(hex), 0xffffff, wardTex(pat)) : M(hexN(hex)));
   const W2 = (slot) => WASHES[c[WARD_COL[slot]] ?? 0][0], hairHex = HAIRCOLS[c.hairCol ?? 0][0];
-  const skinHex = SKINS[c.kind][c.skin][0], skinM = charMat(hexN(skinHex)), dark = M(0x1c1a20), metal = M(0xa8acb4), white = M(0xd8d2c2), basic = (col) => new THREE.MeshBasicMaterial({ color: col });
+  const skinHex = SKINS[c.kind][c.skin][0], skinM = skinMat(hexN(skinHex)), dark = M(0x1c1a20), metal = M(0xa8acb4), white = M(0xd8d2c2), basic = (col) => new THREE.MeshBasicMaterial({ color: col });
   const arms = [g.children[4], g.children[5]], hips = [g.children[0], g.children[1]], torso = g.children[2], waist = g.children[3];
   const each = (parent, pred, fn) => parent.children.forEach((ch) => { if (ch.isMesh && pred(ch.position, ch)) fn(ch); });
   const hide = (parent, pred) => each(parent, pred, (ch) => { ch.visible = false; });
@@ -3320,7 +3414,7 @@ function customFighter(src = custom) {
   const c = { ...src }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
   const jump = ['jumptied', 'jumpsleeve', 'jumphalf'].includes(c.torso);
   const wash = (k) => hexN(WASHES[c[k] ?? 0][0]);
-  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
+  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, face: c.face, faceMarks: c.marks, inmate: c.inmate, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
   return {
     name: c.name || 'NO-NAME', kind: c.kind, inmate: c.inmate, crime: cr.name, crimeId: c.crime, sentence: 'LIVE FOR THE RATINGS', custom: true,
     tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, look, extras: (k) => { buildWardrobe(k, c); buildMods(k, c); },
@@ -4317,7 +4411,7 @@ function channelSwitch(swap, fx = false) {
 
 // ---------- Convict Creator screen: CONVICT INTAKE // BUILD YOUR CONTENDER ----------
 const CR_TABS = [['build', 'BUILD', ['build', 'skin', 'grime', 'pose']], ['hair', 'HAIR', ['hair', 'hairCol']], ['hats', 'HATS', ['hat', 'hatCol', 'eyes', 'neck']], ['shirts', 'SHIRTS', ['shirt', 'shirtCol']],
-  ['pants', 'PANTS', ['pants', 'pantsCol']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['props']], ['face', 'FACE', ['beard', 'marks', 'led', 'scar']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
+  ['pants', 'PANTS', ['pants', 'pantsCol']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['props']], ['face', 'FACE', ['face', 'beard', 'marks', 'led', 'scar']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
 const CR_ICON = { // tiny tab pictograms (24x24)
   build: '<path d="M12 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M7 11h10l-2 6h-2v4h-2v-4H9z"/>', hair: '<path d="M4 13C4 6 8 3 12 3s8 3 8 10c-2-3-4-4-8-4s-6 1-8 4z"/>',
   hats: '<path d="M5 14c0-6 3-9 7-9s7 3 7 9zM3 15h18v3H3z"/>', shirts: '<path d="M8 3l-5 4 3 4 2-1v11h8V10l2 1 3-4-5-4c-1 2-2 3-4 3S9 5 8 3z"/>',
@@ -4325,7 +4419,7 @@ const CR_ICON = { // tiny tab pictograms (24x24)
   face: '<path d="M12 3c5 0 8 4 8 9s-3 9-8 9-8-4-8-9 3-9 8-9zM8 10h3v2H8zM13 10h3v2h-3zM9 15h6v2H9z"/>', mods: '<path d="M10 2h4l1 3 3-1 2 3-2 2 2 3-2 3-3-1-1 3h-4l-1-3-3 1-2-3 2-3-2-2 2-3 3 1zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
 };
 const COL_SLOT = { hairCol: HAIRCOLS, hatCol: WASHES, shirtCol: WASHES, pantsCol: WASHES, shoesCol: WASHES, led: LEDS };
-const HUMAN_ONLY = ['hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard'];
+const HUMAN_ONLY = ['hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard', 'face'];
 const cr = { tab: 'build', open: false, rdr: null, t: 0, rot: 0.5, rotT: 0.5, drag: null, mug: false, model: null, idle: 0 };
 const crPresetOn = () => fighterId !== 'custom';
 function saveCustom() { try { localStorage.setItem('deadair.custom', JSON.stringify(custom)); } catch (e) { /* storage unavailable */ } }
@@ -4492,7 +4586,7 @@ function rosterThumb(e) {
   return (t.cache[key] = url);
 }
 // convict codes: compact, shareable, versioned
-const CODE_KEYS = ['name', 'kind', 'crime', 'build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime', 'pal', 'skin', 'inmate', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'neck', 'shirt', 'shirtCol', 'pants', 'pantsCol', 'shoes', 'shoesCol', 'props', 'beard', 'marks', 'led'];
+const CODE_KEYS = ['name', 'kind', 'crime', 'build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime', 'pal', 'skin', 'inmate', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'neck', 'shirt', 'shirtCol', 'pants', 'pantsCol', 'shoes', 'shoesCol', 'props', 'beard', 'marks', 'led', 'face'];
 function convictCode(e) {
   const arr = CODE_KEYS.map((k) => (Array.isArray(e.c[k]) ? e.c[k].join('.') : e.c[k] ?? '')); arr.push(e.w);
   return 'DA1-' + btoa(unescape(encodeURIComponent(arr.join('~')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -4643,7 +4737,7 @@ function crTick() {
   const dt = 1 / 60; cr.t += dt;
   cr.rot += (cr.rotT - cr.rot) * Math.min(1, dt * 10);
   cr.holder.rotation.y = cr.rot;
-  const fy = cr.mug ? 1.62 : 1.12, fz = cr.mug ? cr.baseZ * 0.55 : cr.baseZ; // mugshot: head-and-shoulders framing
+  const fy = cr.mug ? 1.92 : 1.16, fz = cr.mug ? cr.baseZ * 0.4 : cr.baseZ; // mugshot: head-and-shoulders framing
   cr.cam.position.y += (fy + 0.08 - cr.cam.position.y) * Math.min(1, dt * 8); cr.cam.position.z += (fz - cr.cam.position.z) * Math.min(1, dt * 8); cr.cam.lookAt(0, cr.cam.position.y - 0.08, 0);
   if (cr.model) { // beat-driven idle bounce with a little squash
     const beat = cr.t * BPM / 60, ph = beat % 1, b = Math.pow(1 - ph, 3);
