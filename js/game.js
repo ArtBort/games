@@ -1879,6 +1879,43 @@ function commitRound(won) {
   x.rounds++; if (won) x.roundsWon++; else x.deaths++;
   saveWStats(r);
 }
+// ---------- HIGH SCORES: top 10 per game mode, saved on this device ----------
+const HS_KEY = 'deadair.hiscores', HS_MAX = 10, DIFF_MUL = { easy: 1, normal: 1.5, hard: 2 };
+function loadHS() { try { const r = JSON.parse(localStorage.getItem(HS_KEY) || '{}'); return r && typeof r === 'object' ? r : {}; } catch (e) { return {}; } }
+function matchPoints(won) { // damage + 50 per headshot + rounds/waves + a win bonus, times the rival difficulty
+  const s = stats.you, m = MODE(); let pts = (s.dmg || 0) + (s.heads || 0) * 50;
+  if (m.waves) pts += match.you * 500; else if (m.tourney) pts += match.you * 300 + (won ? 1500 : 0); else pts += match.you * 500 + (won ? 1000 : 0);
+  return Math.round(pts * (DIFF_MUL[match.baseDiff] || 1));
+}
+function recordHS(mode, score, detail) {
+  const all = loadHS(), list = Array.isArray(all[mode]) ? all[mode] : [];
+  const e = { s: score, n: F().name, k: F().kind, d: detail, diff: (match.baseDiff || 'normal').toUpperCase(), t: Date.now() };
+  list.push(e); list.sort((a, b) => b.s - a.s); all[mode] = list.slice(0, HS_MAX);
+  try { localStorage.setItem(HS_KEY, JSON.stringify(all)); } catch (x) { /* storage unavailable */ }
+  const rank = all[mode].indexOf(e) + 1; match.hs = { score, rank }; return rank;
+}
+function scoreMatch(won) { // called once when a duel, a waves run or a tournament run is over
+  match.hs = null; const m = MODE();
+  if (m.waves) return recordHS('waves', matchPoints(false), `${match.you} WAVE${match.you === 1 ? '' : 'S'}`);
+  if (m.tourney) {
+    tour.pts = (tour.pts || 0) + matchPoints(won);
+    if (won && tour.stage < 2) { match.hs = { score: tour.pts, rank: 0, running: true }; return 0; }
+    const pts = tour.pts; tour.pts = 0;
+    return recordHS('tourney', pts, won ? 'CHAMPION' : `OUT IN ${STAGES[tour.stage]}`);
+  }
+  return recordHS('duel', matchPoints(won), `${won ? 'WON' : 'LOST'} ${match.you}–${match.bot} vs ${rival.name}`);
+}
+const hsCur = { mode: null };
+function renderHS(mode = hsCur.mode || modeId) {
+  hsCur.mode = mode; const list = loadHS()[mode] || [];
+  $('hsTabs').innerHTML = Object.entries(MODES).map(([id, m]) => `<button type="button" data-id="${id}" class="${id === mode ? 'on' : ''}" style="--c:${m.color}">${m.name}</button>`).join('');
+  $('hsTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { uiSound('click'); renderHS(b.dataset.id); });
+  $('hsList').innerHTML = list.length ? `<table><thead><tr><th>#</th><th>SCORE</th><th>CONVICT</th><th>RESULT</th><th>LEVEL</th><th>DATE</th></tr></thead><tbody>` +
+    list.map((e, i) => `<tr class="${match.hs && match.hs.rank === i + 1 && hsCur.fresh === mode ? 'new' : ''}"><td>${i + 1}</td><td><b>${e.s.toLocaleString('en-US')}</b></td><td>${e.n}<small>${(e.k || '').toUpperCase()}</small></td><td>${e.d}</td><td>${e.diff}</td><td>${new Date(e.t).toLocaleDateString()}</td></tr>`).join('') + `</tbody></table>`
+    : `<p class="hs-none">No scores yet for ${MODES[mode].name}. Finish a ${MODES[mode].waves ? 'run' : MODES[mode].tourney ? 'tournament run' : 'match'} to get on the board.</p>`;
+}
+function openHS() { renderHS(modeId); $('hiscores').classList.remove('hidden'); }
+function closeHS() { $('hiscores').classList.add('hidden'); }
 function commitMatch(won) { if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
 // After the final round: REMATCH, CHANGE WEAPONS or MAIN MENU (the board stays up until you pick)
 function showPostMatch() {
@@ -1887,11 +1924,12 @@ function showPostMatch() {
   const won = match.you > match.bot;
   $('pmTitle').textContent = MODE().waves ? 'RUN OVER' : !won ? (MODE().tourney ? 'ELIMINATED' : 'DEAD AIR') : MODE().tourney && tour.stage < 2 ? 'BOUT WON' : 'PARDON GRANTED'; $('pmTitle').className = won && !MODE().waves ? 'won' : 'lost';
   $('pmSub').textContent = MODE().waves ? `${F().name} · ${match.you} WAVE${match.you === 1 ? '' : 'S'} SURVIVED · BEST ${loadNum('deadair.bestWave')}` : `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
+  if (match.hs) { const h = match.hs; hsCur.fresh = match.mode; $('pmSub').textContent += h.running ? ` · RUN SCORE ${h.score.toLocaleString('en-US')}` : ` · SCORE ${h.score.toLocaleString('en-US')}${h.rank ? ` · ${h.rank === 1 ? 'NEW HIGH SCORE!' : `#${h.rank} ON THE BOARD`}` : ''}`; }
   let again = 'REMATCH';
   if (MODE().waves) again = 'RUN IT BACK';
   if (MODE().tourney) {
     if (won && tour.stage < 2) { tour.beaten.push(rival.name); tour.stage++; again = `NEXT: ${STAGES[tour.stage]}`; $('pmSub').textContent += ` · BRACKET: ${tour.beaten.join(' ✕ ')}`; }
-    else { if (won) $('pmTitle').textContent = 'CHAMPION'; tour.stage = 0; tour.beaten = []; again = 'NEW TOURNAMENT'; }
+    else { if (won) $('pmTitle').textContent = 'CHAMPION'; tour.stage = 0; tour.beaten = []; tour.pts = 0; again = 'NEW TOURNAMENT'; }
   }
   $('pmRematch').innerHTML = `${again} <span>▶</span>`;
   $('postMatch').classList.remove('hidden');
@@ -1915,7 +1953,7 @@ function endRound(playerWon) {
       banner(`WAVE ${match.you} CLEARED`, `MED KIT DROPPED · NEXT CONVICT INCOMING`); hype(0.8);
       setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1400);
     } else {
-      const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false);
+      const best = Math.max(match.you, loadNum('deadair.bestWave')); saveNum('deadair.bestWave', best); commitMatch(false); scoreMatch(false);
       match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
       banner('DEAD AIR', `SURVIVED ${match.you} WAVE${match.you === 1 ? '' : 'S'} · BEST ${best}`); setBoard(true);
       setTimeout(() => channelSwitch(() => {}, true), 900); wardenSay(match.you >= 5 ? 'lw_comeback' : 'da_lose', { urgent: true });
@@ -1923,7 +1961,7 @@ function endRound(playerWon) {
     return;
   }
   if (match.you >= WINS_NEEDED || match.bot >= WINS_NEEDED) {
-    commitMatch(match.you > match.bot);
+    commitMatch(match.you > match.bot); scoreMatch(match.you > match.bot);
     match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
     const won = match.you > match.bot;
     banner(won ? 'PARDON GRANTED' : 'DEAD AIR', won ? `COLLAR OFF · DOORS OPEN · ${match.you} – ${match.bot}` : `SIGNAL LOST · ${match.you} – ${match.bot}`);
@@ -4526,7 +4564,7 @@ function renderModePop() {
 function openModes() { if (match.state !== 'menu') return; uiSound('click'); renderModePop(); $('modePop').hidden = false; $('lbModeBtn').setAttribute('aria-expanded', 'true'); }
 function closeModes() { $('modePop').hidden = true; $('lbModeBtn').setAttribute('aria-expanded', 'false'); }
 function pickMode(id) {
-  modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; }
+  modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; tour.pts = 0; }
   closeModes(); lbRefresh();
 }
 {
@@ -5537,13 +5575,13 @@ function lbCloseAll() {
   if (cr.open) { saveCustom(); closeCreator(); }
   if (lo.open) closeLoadout(false);
   if (rs.open) closeRoster();
-  closeModes(); $('settings').classList.add('hidden');
+  closeModes(); closeHS(); $('settings').classList.add('hidden');
 }
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
   if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
-  else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); }
+  else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); else if (t === 'scores') openHS(); }
   lbTab(t);
 }
 function showLobby() {
@@ -5559,7 +5597,7 @@ addEventListener('keydown', (e) => { if (e.code === 'Escape' && match.state === 
 $('playBot').onclick = () => {
   wakeAudio(); uiSound('scratch'); $('settings').classList.add('hidden');
   if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 900); }
-  if (modeId === 'tourney') { tour.stage = 0; tour.beaten = []; }
+  if (modeId === 'tourney') { tour.stage = 0; tour.beaten = []; tour.pts = 0; }
   lockPointer(); // while this click still counts as a user gesture
   channelSwitch(() => { cancelAnimationFrame(lb.raf); startMatch(diffId, modeId); }, true);
 };
