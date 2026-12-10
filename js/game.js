@@ -1818,14 +1818,18 @@ const rival = { name: 'VOLT', tag: 'INMATE #0001 · GRID SABOTAGE', css: ['#ff2e
 function rollRival() {
   let f, name;
   const presets = Object.keys(FIGHTERS).filter((id) => id !== 'custom' && id !== fighterId);
-  if (Math.random() < 0.35 && presets.length) { f = FIGHTERS[pick(presets)]; name = f.name; }
+  const mine = roster.filter((e) => !(fighterId === 'custom' && e.id === rosterSlot)); // your own convicts, never the one you're playing
+  let w = null; rival.mine = false;
+  const r0 = Math.random();
+  if (r0 < 0.3 && mine.length) { const e = pick(mine); f = customFighter(JSON.parse(JSON.stringify(e.c))); name = f.name; w = WEAPONS[e.w] ? e.w : null; rival.mine = true; }
+  else if (r0 < 0.55 && presets.length) { f = FIGHTERS[pick(presets)]; name = f.name; }
   else { // a fresh convict off the intake belt
     const keep = JSON.stringify(custom); randomizeBuild();
     const c = JSON.parse(JSON.stringify(custom)); Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(keep));
     c.inmate = String(1000 + Math.floor(Math.random() * 8999)); f = customFighter(c); name = c.name;
   }
-  const w = pick(GEAR_ORDER);
-  Object.assign(rival, { name, tag: f.tag, css: f.css, kind: f.kind });
+  w = w || pick(GEAR_ORDER);
+  Object.assign(rival, { name, tag: rival.mine ? `YOUR CONVICT · ${f.tag}` : f.tag, css: f.css, kind: f.kind });
   const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0xffc0e0 });
   botMesh.clear(); while (r.children.length) botMesh.add(r.children[0]);
   for (const k of Object.keys(botMesh.userData)) delete botMesh.userData[k]; Object.assign(botMesh.userData, r.userData);
@@ -5447,7 +5451,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { rollRival, rival, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
