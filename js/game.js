@@ -1864,7 +1864,7 @@ function hurtFlash(big) {
 }
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
-  if (nadesReady) { const N = NADES[nadeId], n = player.nades ?? 0; $('nadeHud').innerHTML = `${'●'.repeat(n)}${'○'.repeat(Math.max(0, NADE_COUNT - n))} <b>${N.name}</b> [G]<br><span class="stim">${'✚'.repeat(player.stims ?? 0) || '—'}</span> <b>STIM</b> [H]`; }
+  if (nadesReady) { const N = NADES[nadeId], n = player.nades ?? 0; $('nadeHud').innerHTML = `${'●'.repeat(n)}${'○'.repeat(Math.max(0, NADE_COUNT - n))} <b>${N.name}</b> [G]<br><span class="stim">${'✚'.repeat(player.stims ?? 0) || '—'}</span> <b>STIM</b> [H]<br><span class="side">${MODE().gungame ? '' : `${player.slot === 'secondary' ? '▸ ' : ''}${WEAPONS[player.slot === 'secondary' ? (player.primary || wid()) : sidearmId]?.name || ''} [${player.slot === 'secondary' ? 1 : 2}] · `}${MELEE[meleeId].name} [F]</span>`; }
   const hpPct = Math.max(0, player.hp) / MAX_HP;
   $('hpFill').style.width = Math.min(1, hpPct) * 100 + '%';
   $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
@@ -2063,7 +2063,8 @@ for (const S of STRUCTS) for (let x = S.minX + 0.6; x <= S.maxX - 0.5; x += 1.2)
 setMap('yard');
 
 function resetRound() {
-  deathTv(false); player.leanA = 0; bot.leanA = 0; bot.leans = 0;
+  deathTv(false); player.leanA = 0; bot.leanA = 0; bot.leans = 0; player.meleeT = 0; player.meleeSwing = 0; bot.meleeCd = 0;
+  if (match.state !== 'menu') restorePrimary();
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
   Object.assign(player, { hp: MAX_HP, ammo: magSize(), orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
@@ -2386,7 +2387,7 @@ function showPostMatch() {
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
-  deathTv(false);
+  deathTv(false); restorePrimary();
   setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
   if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
   match.state = 'menu'; ggRestore(); updateGG(); swarmClear(); updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
@@ -2573,6 +2574,8 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true; if (e.code.startsWith('Arrow') && match.state !== 'menu') e.preventDefault();
   if (e.code === 'KeyR') startReload();
   if (e.code === 'KeyG' && !e.repeat) throwNade(); // Q / E are lean now
+  if (e.code === 'KeyF' && !e.repeat) meleeAttack();
+  if (!e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'KeyX')) swapWeapon(e.code === 'Digit1' ? 'primary' : e.code === 'Digit2' ? 'secondary' : null);
   if (e.code === 'KeyH' && !e.repeat) useStim();
   if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
   if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
@@ -2662,6 +2665,7 @@ if (IS_TOUCH) {
   btn('tSlide', () => { if (Math.hypot(player.vel.x, player.vel.z) > MOVE.walk * 0.8) slideOrCrouch(); else { player.vel.add(new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).multiplyScalar(MOVE.walk)); slideOrCrouch(); } });
   btn('tReload', () => startReload());
   btn('tNade', () => throwNade());
+  btn('tMelee', () => meleeAttack()); btn('tSwap', () => swapWeapon());
   for (const [id, sd] of [['tLeanL', -1], ['tLeanR', 1]]) { // hold to lean
     btn(id, () => { touch.lean = sd; $(id).classList.add('on'); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => { if (touch.lean === sd) touch.lean = 0; $(id).classList.remove('on'); });
@@ -2933,6 +2937,7 @@ function updatePlayer(dt) {
   const bob = player.vel.length() > 0.5 && !player.air ? Math.sin(performance.now() / (sprint ? 90 : 130)) * 0.012 : 0;
   const target = (player.ads ? ADS : HIP).clone(); target.y += bob; target.z += player.cd > 0.05 ? 0.03 : 0;
   viewGun.position.lerp(target, Math.min(1, dt * 14));
+  updateMelee(dt);
   applyReloadPose();
   const sl = $('speed'); const fast = (sprint || player.slide > 0) && player.vel.length() > 6.5;
   sl.style.opacity = fast ? 0.55 : 0; if (fast) sl.style.transform = `rotate(${(Math.random() * 6) | 0}deg) scale(1.2)`;
@@ -2944,7 +2949,8 @@ function updatePlayer(dt) {
   player.cd -= dt; updateRailCharge(dt); player.bloom = Math.max(0, (player.bloom || 0) - dt * (player.mouseDown ? 0.02 : 0.12));
   if ((player.tetherOff -= dt) <= 0) player.tether = 0;
   if (player.reload > 0) { player.reload -= dt; if (player.reload <= 0) { player.ammo = magSize(); player.reload = 0; } }
-  if (canShoot() && player.mouseDown && player.cd <= 0 && player.reload <= 0 && player.ammo > 0 && !(player.stimJab > 0)) fireWeapon();
+  if (!player.mouseDown) player.semiLock = false;
+  if (canShoot() && player.mouseDown && player.cd <= 0 && player.reload <= 0 && player.ammo > 0 && !(player.stimJab > 0) && !(player.meleeSwing > 0) && !(AUTO_GUNS[wid()]?.semi && player.semiLock)) { fireWeapon(); if (AUTO_GUNS[wid()]?.semi) player.semiLock = true; }
 }
 
 // ---------- Bot AI ----------
@@ -3175,6 +3181,12 @@ function updateBot(dt) {
   else if (bot.mode === 'cover' && bot.lastSeen) desiredYaw = Math.atan2(bot.lastSeen.x - bot.pos.x, bot.lastSeen.z - bot.pos.z);
   else if (move.lengthSq() > 0.01) desiredYaw = Math.atan2(move.x, move.z);
 
+  // melee: up close the rival swings instead of shooting
+  bot.meleeCd = Math.max(0, (bot.meleeCd || 0) - dt);
+  if (sees && dist < 2.1 && bot.meleeCd <= 0 && !bot.dead && player.hp > 0 && Math.random() < dt * 3) {
+    bot.meleeCd = 1.1 + Math.random() * 0.6; sfx('slide', 0.6); (bot.anim || (bot.anim = {})).flinch = -0.8;
+    if (!blocked(eye, aim)) { hurtPlayer(Math.round(30 * (bot.waveK || 1)), bot.pos.clone(), true); sfx('clang', 0.8); }
+  }
   // shoot
   bot.cd -= dt;
   if (sees && bot.seeTime > D.react && bot.cd <= 0 && bot.reload <= 0 && bot.ammo > 0) {
@@ -4324,7 +4336,12 @@ function applyLoadout() {
   playerMesh.userData.dynamic = true;
   playerMesh.visible = false; scene.add(playerMesh);
   playerGunTip = new THREE.Object3D(); playerGunTip.position.set(0.14, 1.3, 0.85); playerMesh.add(playerGunTip);
-  // first-person weapon model
+  buildViewGun();
+  document.querySelectorAll('#fighters button').forEach((b) => b.classList.toggle('on', b.dataset.id === fighterId));
+  player.ammo = magSize(); player.reload = 0;
+}
+function buildViewGun() { // first-person weapon model
+  const model = W().model;
   for (const ch of [...viewGun.children]) if (ch !== flash && ch !== flashMesh) viewGun.remove(ch);
   const mkView = (geo, col, x, y, z, o = {}) => {
     const m = new THREE.Mesh(geo, o.glass ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false }) : o.glow ? new THREE.MeshBasicMaterial({ color: col }) : toon(col));
@@ -4336,8 +4353,6 @@ function applyLoadout() {
   viewTip = built.tip; viewCapsule = built.capsule || null;
   mountSight(mkView);
   flash.position.copy(built.tip); flashMesh.position.copy(built.tip);
-  document.querySelectorAll('#fighters button').forEach((b) => b.classList.toggle('on', b.dataset.id === fighterId));
-  player.ammo = magSize(); player.reload = 0;
 }
 
 // optic model on top of the first-person gun, its window centred on the eye line when aiming
@@ -4953,6 +4968,117 @@ const GEAR = {
     calls: [[[0.07, 0.02, -0.45], 'CLAMP JAWS', 'クランプ'], [[0, -0.07, 0], 'CAR BATTERY', 'バッテリー'], [[-0.07, -0.02, -0.15], 'COILED CABLE', 'ケーブル']] },
 };
 const GEAR_ORDER = ['rifle', 'smg', 'plasma', 'rail', 'capsule', 'slinger', 'splatter', 'flash', 'jump'];
+
+// ---------- SIDEARMS (secondary slot) + MELEE ----------
+// sidearms: a second gun you swap to with 1 / 2, X or the mouse wheel (own ammo, own sight); never in the primary list
+const SIDE_ORDER = ['holdout', 'stitcher', 'sixer'];
+WEAPONS.holdout = { name: 'HOLDOUT 9', mag: 12, reload: 1.3, gap: 0.17, side: true, hint: 'SEMI-AUTO PISTOL: one shot per pull, 24 body / 42 head. Light, accurate, quick to swap to.' };
+WEAPONS.stitcher = { name: 'STITCHER', mag: 20, reload: 1.5, gap: 0.075, side: true, hint: 'MACHINE PISTOL: 800 rpm spray, 8 body / 12 head. Hose it up close.' };
+WEAPONS.sixer = { name: 'SIX-BANGER', mag: 6, reload: 2.1, gap: 0.45, side: true, hint: 'HEAVY REVOLVER: one shot per pull, 46 body / 80 head. Slow, brutal, needs aim.' };
+WEAPONS.holdout.model = (mk) => { // compact pistol: slide, frame, grip tape
+  mk(new THREE.BoxGeometry(0.055, 0.06, 0.24), 0x3a3f4b, 0, 0.02, -0.17);
+  mk(new THREE.BoxGeometry(0.05, 0.035, 0.2), 0x26262b, 0, -0.025, -0.16);
+  const mag = mk(new THREE.BoxGeometry(0.045, 0.14, 0.06), 0x14101e, 0, -0.1, -0.06); mag.rotation.x = 0.2;
+  mk(new THREE.BoxGeometry(0.06, 0.012, 0.03), 0xff5a1f, 0, 0.055, -0.27, { glow: true }); // front sight dot
+  return { mag, tip: new THREE.Vector3(0, 0.02, -0.3) };
+};
+WEAPONS.stitcher.model = (mk) => { // boxy machine pistol with a forward grip
+  mk(new THREE.BoxGeometry(0.06, 0.075, 0.26), 0x5a4a40, 0, 0.01, -0.17);
+  mk(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 8).rotateX(Math.PI / 2), 0x14101e, 0, 0.015, -0.34);
+  const mag = mk(new THREE.BoxGeometry(0.04, 0.2, 0.05), 0x26262b, 0, -0.13, -0.08);
+  mk(new THREE.BoxGeometry(0.035, 0.09, 0.04), 0x26262b, 0, -0.07, -0.24);
+  mk(new THREE.BoxGeometry(0.065, 0.01, 0.2), 0xffb35a, 0, 0.05, -0.17, { glow: true });
+  return { mag, tip: new THREE.Vector3(0, 0.015, -0.4) };
+};
+WEAPONS.sixer.model = (mk) => { // long-barrel revolver with a fat cylinder
+  mk(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 10).rotateX(Math.PI / 2), 0x9aa3ad, 0, 0.02, -0.25);
+  const mag = mk(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12).rotateX(Math.PI / 2), 0x3a3f4b, 0, 0.0, -0.1);
+  mk(new THREE.BoxGeometry(0.045, 0.13, 0.06), 0x5a3a2a, 0, -0.08, -0.01).rotation.x = 0.35;
+  mk(new THREE.BoxGeometry(0.05, 0.03, 0.14), 0x26262b, 0, 0.04, -0.12);
+  return { mag, tip: new THREE.Vector3(0, 0.02, -0.39) };
+};
+Object.assign(AUTO_GUNS, {
+  holdout: { body: 24, head: 42, range: 45, fall: [20, 45, 0.6], hip: 0.01, ads: 0.003, move: 0.006, bloom: 0.006, bloomMax: 0.02, col: 0xff8a4a, snd: 'rifle', semi: true },
+  stitcher: { body: 8, head: 12, range: 28, fall: [10, 25, 0.45], hip: 0.03, ads: 0.016, move: 0.006, bloom: 0.004, bloomMax: 0.05, col: 0xffb35a, snd: 'smg' },
+  sixer: { body: 46, head: 80, range: 50, fall: [25, 50, 0.65], hip: 0.02, ads: 0.002, move: 0.01, bloom: 0.02, bloomMax: 0.03, col: 0xffd27a, snd: 'rifle', semi: true },
+});
+Object.assign(HANDLING, { holdout: { kick: 0.02, shake: 0.03, move: 1 }, stitcher: { kick: 0.007, shake: 0.016, move: 1 }, sixer: { kick: 0.06, shake: 0.1, move: 0.95 } });
+Object.assign(PLAYER_REACH, { holdout: 'mid', stitcher: 'close', sixer: 'mid' });
+const sideGear = (cat, serial, stats, proj, desc, perks) => ({ cat, jp: '', serial, stats, proj, desc, sponsor: ['YARD ISSUE', ''], hype: 2, perks, syn: [], calls: [] });
+Object.assign(GEAR, {
+  holdout: sideGear('BALLISTIC', 'DA-P9-12', [3, 3, 3, 5], ['9MM', '', 'Semi-auto hitscan · one shot per pull'], 'A guard\'s holdout pistol with the serial filed off. Light enough to draw mid-sprint.', [['next', 'QUICK DRAW', 'Fastest swap in the yard.'], ['eye', 'STEADY', 'Tight spread when aiming.']]),
+  stitcher: sideGear('BALLISTIC', 'DA-MP-800', [2, 5, 1, 4], ['9MM', '', 'Full-auto hitscan · 800 rpm · 10 m'], 'Two pistols welded into one angry box. It stitches anything inside ten metres.', [['next', 'STITCH', '800 rpm sidearm.'], ['close', 'SHORT LEASH', 'Falls off fast past 10 m.']]),
+  sixer: sideGear('HEAVY', 'DA-RV-6', [5, 1, 4, 2], ['.50 SLUG', '', 'Semi-auto hitscan · 46 body / 80 head'], 'A six-shot hand cannon from the evidence locker. Every pull is a decision.', [['bomb', 'HAND CANNON', 'Two body shots nearly drop anyone.'], ['eye', 'DEADEYE', 'Near-zero spread aiming.']]),
+});
+Object.assign(ICON, {
+  holdout: '<rect x="14" y="16" width="32" height="9"/><rect x="18" y="25" width="9" height="16" class="a"/>',
+  stitcher: '<rect x="12" y="16" width="34" height="11"/><rect x="22" y="27" width="7" height="16" class="a"/><rect x="38" y="27" width="5" height="9"/>',
+  sixer: '<rect x="18" y="17" width="34" height="5"/><circle cx="20" cy="22" r="6"/><rect x="10" y="24" width="8" height="16" class="a"/>',
+});
+let sidearmId = 'holdout';
+try { const v = localStorage.getItem('deadair.sidearm'); if (WEAPONS[v]?.side) sidearmId = v; } catch (e) { /* storage unavailable */ }
+function setSidearm(id) { if (!WEAPONS[id]?.side) return; sidearmId = id; try { localStorage.setItem('deadair.sidearm', id); } catch (e) { /* storage unavailable */ } }
+function swapWeapon(to) { // 1 / 2 / X / wheel: primary <-> sidearm, each keeps its own ammo
+  if (match.state === 'menu' || MODE().gungame || player.hp <= 0 || player.meleeSwing > 0) return;
+  const cur = player.slot || 'primary'; to = to || (cur === 'primary' ? 'secondary' : 'primary'); if (to === cur) return;
+  if (cur === 'primary') player.primary = wid();
+  (player.stash || (player.stash = {}))[cur] = player.ammo;
+  player.slot = to; weaponId = to === 'primary' ? player.primary : sidearmId;
+  buildViewGun(); player.ammo = player.stash[to] ?? magSize(); player.reload = 0; player.cd = 0.28; player.bloom = 0; player.railCharge = 0; player.tether = 0;
+  sfx('crank', 0.5); updateHud();
+}
+function restorePrimary() { // matches always start, and menus always show, the primary
+  if (player.slot === 'secondary' && player.primary) { weaponId = player.primary; buildViewGun(); }
+  player.slot = 'primary'; player.stash = {}; player.primary = wid();
+}
+addEventListener('wheel', (e) => { if (match.state === 'playing' && !paused && Math.abs(e.deltaY) > 20 && performance.now() - (player.wheelT || 0) > 250) { player.wheelT = performance.now(); swapWeapon(); } }, { passive: true });
+// melee: F (or the touch HIT button) swings the convict's melee weapon; always ready, no ammo
+const MELEE_ORDER = ['pipe', 'shiv', 'chain', 'baton'];
+const MELEE = {
+  pipe: { name: 'LEAD PIPE', desc: 'Heavy swing, big hit, slow recovery', dmg: 60, range: 2.3, cd: 0.75, arc: 0.7, col: 0x9aa3ad },
+  shiv: { name: 'CELL SHIV', desc: 'Quick stab, double damage from behind', dmg: 38, range: 1.9, cd: 0.4, arc: 0.75, back: 2, col: 0xd8d2c2 },
+  chain: { name: 'BIKE CHAIN', desc: 'Longest reach, wide arc', dmg: 45, range: 3, cd: 0.7, arc: 0.5, col: 0x6a707c },
+  baton: { name: 'SHOCK BATON', desc: 'Zaps and stuns the rival for 0.8 s', dmg: 32, range: 2.3, cd: 0.6, arc: 0.7, stun: 0.8, col: 0x2bf0ff },
+};
+let meleeId = 'pipe';
+try { const v = localStorage.getItem('deadair.melee'); if (MELEE[v]) meleeId = v; } catch (e) { /* storage unavailable */ }
+function setMelee(id) { if (!MELEE[id]) return; meleeId = id; buildViewMelee(); try { localStorage.setItem('deadair.melee', id); } catch (e) { /* storage unavailable */ } }
+const viewMelee = new THREE.Group(); viewMelee.visible = false; camera.add(viewMelee);
+function buildViewMelee() {
+  viewMelee.clear(); const M = MELEE[meleeId], mk = (geo, col, x, y, z, glow) => { const m = new THREE.Mesh(geo, glow ? new THREE.MeshBasicMaterial({ color: col }) : toon(col)); m.position.set(x, y, z); outline(m, 0.006); viewMelee.add(m); return m; };
+  mk(new THREE.CylinderGeometry(0.022, 0.025, 0.14, 8), 0x26262b, 0, -0.05, 0); // grip
+  if (meleeId === 'pipe') { mk(new THREE.CylinderGeometry(0.024, 0.024, 0.55, 10), M.col, 0, 0.3, 0); mk(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 10), 0x5a5f6b, 0, 0.57, 0); }
+  else if (meleeId === 'shiv') { const b = mk(new THREE.ConeGeometry(0.03, 0.26, 4), M.col, 0, 0.15, 0); b.scale.z = 0.3; mk(new THREE.BoxGeometry(0.03, 0.02, 0.05), 0xffe03a, 0, 0.02, 0); }
+  else if (meleeId === 'chain') { for (let i = 0; i < 9; i++) { const l = mk(new THREE.TorusGeometry(0.025, 0.008, 4, 8), M.col, 0, 0.04 + i * 0.045, 0); l.rotation.y = i % 2 ? Math.PI / 2 : 0; } }
+  else { mk(new THREE.CylinderGeometry(0.026, 0.026, 0.45, 10), 0x14101e, 0, 0.25, 0); mk(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 10), M.col, 0, 0.5, 0, true); }
+  viewMelee.position.set(0.22, -0.2, -0.35); viewMelee.scale.setScalar(0.8);
+}
+function meleeAttack() {
+  if (!canShoot() || match.state !== 'playing' || player.hp <= 0 || player.meleeT > 0 || player.stimJab > 0) return;
+  const M = MELEE[meleeId]; player.meleeT = M.cd; player.meleeSwing = 0.26; player.reload = 0; player.cd = Math.max(player.cd, 0.32); player.mouseDown = false;
+  sfx('slide', 0.8);
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)), eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z).add(leanOff());
+  if (SW()) { const d = swarmNearest(eye.clone().addScaledVector(fwd, M.range * 0.6), M.range * 0.8); if (d) { droneDamage(d, M.dmg, false, d.pos.clone(), fwd); hitSparks(d.pos, fwd, 8); sfx('clang', 0.8); } return; }
+  if (bot.dead) return;
+  const c = botCenter().add(botLeanOff(0.75)), to = c.clone().sub(eye), flat = new THREE.Vector3(to.x, 0, to.z), dist = flat.length();
+  const facing = fwd.dot(flat.clone().normalize());
+  if (dist < M.range + 2.5 && facing > 0.6 && dist > M.range * 0.6) player.vel.addScaledVector(fwd, 6); // lunge in
+  if (dist > M.range + 0.5 || facing < M.arc || Math.abs(to.y) > 1.7 || blocked(eye, c)) return;
+  const bf = new THREE.Vector3(Math.sin(bot.yaw), 0, Math.cos(bot.yaw)), behind = bf.dot(flat.clone().normalize()) > 0.3; // bot faces away from you
+  const dmg = M.dmg * (behind && M.back ? M.back : 1);
+  stats.you.hits++; stats.you.shots++;
+  damageBot(dmg, false, c, fwd); hitSparks(c, fwd, 10); sfx('clang', 1); addShake(0.08); hitStop = Math.max(hitStop, 0.05);
+  if (M.stun && !bot.dead) { bot.stun = Math.max(bot.stun || 0, M.stun); bot.seeTime = 0; }
+  if (!bot.dead) bot.kb = fwd.clone().multiplyScalar(5);
+  if (behind && M.back) beatPop('BACKSTAB');
+}
+buildViewMelee();
+function updateMelee(dt) {
+  player.meleeT = Math.max(0, (player.meleeT || 0) - dt);
+  const s = player.meleeSwing || 0; player.meleeSwing = Math.max(0, s - dt);
+  const on = s > 0 && !thirdPerson; viewMelee.visible = on;
+  if (on) { const k = 1 - s / 0.26; viewMelee.rotation.set(-0.4 - 1.6 * k, 0.2, 0.9 - 1.8 * k); viewMelee.position.set(0.25 - 0.35 * k, -0.18 + 0.05 * Math.sin(k * Math.PI), -0.4); viewGun.position.y -= 0.12 * Math.sin(k * Math.PI); }
+}
 const STAT_NAMES = ['DAMAGE', 'FIRE RATE', 'RANGE', 'HANDLING'];
 const lo = { sel: 0, open: false, rdr: null, scene: null, cam: null, holder: null, model: null, spring: 0, t: 0, labels: [] };
 function uiSound(type) {
@@ -5042,7 +5168,7 @@ function setPreviewModel(id) {
   lo.holder.add(lo.model); lo.spring = 0; lo.springV = 0;
 }
 // ---- Loadout: looping live preview of each weapon's projectile + VFX ----
-const PV_COL = { rifle: 0xffd27a, smg: 0xffb35a, plasma: 0x7dffc4, slinger: 0xff3d8b, splatter: 0xc6ff2e, flash: 0xff5a1f, capsule: 0xffb070, rail: 0x2bf0ff, jump: 0xffe03a };
+const PV_COL = { holdout: 0xff8a4a, stitcher: 0xffb35a, sixer: 0xffd27a, rifle: 0xffd27a, smg: 0xffb35a, plasma: 0x7dffc4, slinger: 0xff3d8b, splatter: 0xc6ff2e, flash: 0xff5a1f, capsule: 0xffb070, rail: 0x2bf0ff, jump: 0xffe03a };
 const bm = (c, o = 1, extra = {}) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, ...extra });
 function buildPreviewFx(id) {
   const g = new THREE.Group(), col = PV_COL[id], X0 = -0.6, X1 = 0.5, Y = -0.14;
@@ -6654,7 +6780,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -6694,7 +6820,7 @@ function hubLoad(e) { // make a filed convict the active one
   Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(JSON.stringify(e.c)));
   rosterSlot = e.id; saveCustom(); rosterStore();
   FIGHTERS.custom = customFighter(); fighterId = 'custom'; try { localStorage.setItem('dustline.fighter', 'custom'); } catch (x) { /* storage unavailable */ }
-  setWeapon(e.w); if (NADES[e.n]) setNade(e.n);
+  setWeapon(e.w); if (NADES[e.n]) setNade(e.n); if (WEAPONS[e.s]?.side) setSidearm(e.s); if (MELEE[e.m]) setMelee(e.m);
 }
 function hubEnsure() { // the hub always works on one of your own filed convicts
   if (fighterId === 'custom' && roster.some((e) => e.id === rosterSlot)) return;
@@ -6778,16 +6904,22 @@ const SLOT_DEFS = {
   weapon: { label: 'PRIMARY WEAPON', ids: () => GEAR_ORDER, cur: () => wid(), name: (id) => WEAPONS[id].name },
   nade: { label: 'THROWABLE', ids: () => NADE_ORDER, cur: () => nadeId, name: (id) => NADES[id].name },
   sight: { label: 'SIGHT', ids: () => SIGHT_ORDER, cur: () => sightOf(wid()), name: (id) => SIGHTS[id].name },
+  side: { label: 'SIDEARM', ids: () => SIDE_ORDER, cur: () => sidearmId, name: (id) => WEAPONS[id].name },
+  melee: { label: 'MELEE', ids: () => MELEE_ORDER, cur: () => meleeId, name: (id) => MELEE[id].name },
 };
 function openSlots() { sl.open = true; sl.changed = {}; $('slots').classList.remove('hidden'); renderSlots(); }
 function closeSlots() { sl.open = false; $('slots').classList.add('hidden'); }
 function slotEquip(slot, id) {
   const before = SLOT_DEFS[slot].cur(); if (before === id) return;
-  if (slot === 'weapon') setWeapon(id); else if (slot === 'sight') { setSight(wid(), id); applyLoadout(); } else setNade(id);
+  if (slot === 'weapon') setWeapon(id); else if (slot === 'sight') { setSight(wid(), id); applyLoadout(); } else if (slot === 'side') setSidearm(id); else if (slot === 'melee') setMelee(id); else setNade(id);
   const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot);
-  if (e && slot !== 'sight') { if (slot === 'weapon') e.w = id; else e.n = id; rosterStore(); }
+  if (e && slot !== 'sight') { if (slot === 'weapon') e.w = id; else if (slot === 'side') e.s = id; else if (slot === 'melee') e.m = id; else e.n = id; rosterStore(); }
   if (!sl.changed[slot]) sl.changed[slot] = before; if (sl.changed[slot] === id) delete sl.changed[slot];
   uiSound('click'); renderSlots(); if (hub.on) hubRender();
+}
+function meleeIcon(id) {
+  const p = { pipe: '<rect x="10" y="10" width="4" height="16" transform="rotate(45 12 12)"/>', shiv: '<path d="M5 19l3-3 9-11 2 2-11 9-3 3z"/>', chain: '<path d="M4 18c4-1 3-5 7-6s3-5 7-6" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="3 2"/>', baton: '<rect x="10" y="3" width="4" height="15"/><rect x="9" y="3" width="6" height="4" fill="#2bf0ff"/>' }[id];
+  return `<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">${p}</svg>`;
 }
 function sightIcon(id) { // tiny reticle pictograms
   const p = { iron: '<path d="M4 16h5v-6h2v6h2v-6h2v6h5v2H4z"/>', dot: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.2"/>',
@@ -6798,16 +6930,20 @@ function sightIcon(id) { // tiny reticle pictograms
 function renderSlots() {
   const card = (slot) => {
     const d = SLOT_DEFS[slot], id = d.cur(), ch = sl.changed[slot];
-    const icon = slot === 'weapon' ? svg(ICON[id]) : slot === 'sight' ? sightIcon(id) : `<i class="sl-dot" style="background:#${new THREE.Color(NADES[id].color).getHexString()}"></i>`;
-    const sub = slot === 'weapon' ? `${WEAPONS[id].mag} ROUNDS · ${WEAPONS[id].reload} S RELOAD` : slot === 'sight' ? `ON ${WEAPONS[wid()].name}` : NADES[id].desc;
+    const icon = slot === 'weapon' || slot === 'side' ? svg(ICON[id]) : slot === 'sight' ? sightIcon(id) : slot === 'melee' ? meleeIcon(id) : `<i class="sl-dot" style="background:#${new THREE.Color(NADES[id].color).getHexString()}"></i>`;
+    const sub = slot === 'weapon' || slot === 'side' ? `${WEAPONS[id].mag} ROUNDS · ${WEAPONS[id].reload} S RELOAD` : slot === 'sight' ? `ON ${WEAPONS[wid()].name}` : slot === 'melee' ? `${MELEE[id].dmg} DMG · ${MELEE[id].range} M` : NADES[id].desc;
     return `<button type="button" class="sl-slot ${sl.slot === slot ? 'on' : ''} ${ch ? 'changed' : ''}" data-slot="${slot}">
       <em>${d.label}</em><span class="sl-eq"><span class="sl-icon">${icon}</span><span><b>${d.name(id)}</b><small>${sub}</small></span></span>
       <span class="sl-state">${ch ? `CHANGED: ${d.name(ch)} → ${d.name(id)}` : 'EQUIPPED'}</span></button>`;
   };
   const d = SLOT_DEFS[sl.slot], cur = d.cur();
-  $('slots').innerHTML = `<section class="sl-left"><h3>${custom.name || 'NO-NAME'} <span>// LOADOUT</span></h3><p class="sl-help">Pick a slot, then pick one item for it. The item goes straight into this convict's loadout.</p>${card('weapon')}${card('sight')}${card('nade')}
+  $('slots').innerHTML = `<section class="sl-left"><h3>${custom.name || 'NO-NAME'} <span>// LOADOUT</span></h3><p class="sl-help">Pick a slot, then pick one item for it. The item goes straight into this convict's loadout.</p>${card('weapon')}${card('sight')}${card('side')}${card('melee')}${card('nade')}
       <button type="button" class="sl-done" id="slDone">DONE <span>▶</span></button></section>
     <section class="sl-right"><h4>CHOOSE ${d.label}</h4><div class="sl-grid">` +
+    (sl.slot === 'side' ? SIDE_ORDER.map((id) => { const on = id === cur, W2 = WEAPONS[id];
+      return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:${CAT_COLOR[GEAR[id].cat]}"><span class="sl-icon">${svg(ICON[id])}</span><b>${W2.name}</b><small>MAG ${W2.mag} · RELOAD ${W2.reload} S · ${GEAR[id].proj[2]}</small><span class="sl-tag">${on ? '✓ HOLSTERED' : '+ HOLSTER'}</span></button>`; }) :
+    sl.slot === 'melee' ? MELEE_ORDER.map((id) => { const on = id === cur, M = MELEE[id];
+      return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:#ffe03a"><span class="sl-icon">${meleeIcon(id)}</span><b>${M.name}</b><small>${M.desc} · ${M.dmg} DMG</small><span class="sl-tag">${on ? '✓ CARRIED' : '+ CARRY'}</span></button>`; }) :
     (sl.slot === 'sight' ? SIGHT_ORDER.map((id) => { const S = SIGHTS[id], on = id === cur, z = (70 / S.fov).toFixed(1);
       return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:#7dfcff"><span class="sl-icon">${sightIcon(id)}</span><b>${S.name}</b><small>${S.desc} · ZOOM ${z}x</small><span class="sl-tag">${on ? '✓ MOUNTED' : '+ MOUNT'}</span></button>`; }) :
     (edOn() ? (sl.slot === 'weapon' ? edGear() : ED_ALL.n) : d.ids()).map((id) => {
@@ -6817,7 +6953,7 @@ function renderSlots() {
       const icon = sl.slot === 'weapon' ? svg(ICON[id]) : `<i class="sl-dot" style="background:${col}"></i>`;
       const sub = sl.slot === 'weapon' ? `${GEAR[id].cat} · MAG ${WEAPONS[id].mag} · RELOAD ${WEAPONS[id].reload} S` : NADES[id].desc;
       return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:${col}"><span class="sl-icon">${icon}</span><b>${d.name(id)}</b><small>${sub}</small><span class="sl-tag">${on ? '✓ IN LOADOUT' : '+ ADD TO LOADOUT'}</span>${edOn() ? edX(key) : ''}</button>`;
-    })).join('') + `</div></section>`;
+    }))).join('') + `</div></section>`;
   $('slots').querySelectorAll('.sl-slot').forEach((b) => b.onclick = () => { sl.slot = b.dataset.slot; uiSound('click'); renderSlots(); });
   $('slots').querySelectorAll('.sl-opt:not(.ed-off)').forEach((b) => b.onclick = () => slotEquip(sl.slot, b.dataset.id));
   if (edOn()) edWire($('slots'));
