@@ -797,6 +797,16 @@
   .hs-none { opacity: .75; } .hs-how { font-size: 11px; opacity: .55; margin: 10px 0 0; }
   @media (max-height: 520px), (max-width: 820px) { #hiscores { position: fixed; inset: 36px 0 0 0; transform: none; width: auto; max-height: none; z-index: 90; border: none; padding: 10px 14px; }
     #hiscores h3 { font-size: 18px; margin-bottom: 4px; } #hsList table { font-size: 12px; } #hsList td { padding: 3px 5px; } #hsList td b { font-size: 14px; } #menu #hsTabs button { font-size: 11px !important; padding: 3px 8px !important; } }
+
+  /* WEAPONS tab: the arsenal browser (look only, nothing gets equipped) */
+  .lo-throw { display: none; }
+  body.wbrowse .lo-throw { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex: 1; font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-size: 11px; color: rgba(242,234,216,.75); }
+  body.wbrowse .lo-throw em { font-style: normal; color: var(--u-sun, #ffe03a); margin-right: 4px; }
+  body.wbrowse .lo-throw span { background: #1c1b26; border: 1px solid #f2ead833; padding: 2px 8px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.wbrowse .lo-throw b { color: var(--u-cream, #f2ead8); font-weight: 600; }
+  body.wbrowse :is(#loEquip, #loNades, .lo-keys, #loConvicts, #loFighter, .rs-open, #loStamp, .lo-head .lo-sub, .lo-bug) { display: none !important; }
+  body.wbrowse #loadout { grid-template-rows: auto 0 minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+  @media (max-height: 520px), (max-width: 820px) { body.wbrowse .lo-throw span { max-width: 120px; font-size: 9px; } body.wbrowse .lo-head { display: none; } }
 </style>
 </head>
 <body>
@@ -845,7 +855,7 @@
   <section class="lo-preview" id="loPreview"><canvas id="loCanvas"></canvas><svg id="loCallouts"></svg><div id="loLabels"></div><div class="lo-name" id="loName"></div><div class="lo-tag" id="loTag"></div><div class="lo-sponsor" id="loSponsor"></div><div class="lo-ptype" id="loPType"></div><div class="lo-stamp" id="loStamp">CLEARED<br>FOR ARENA<small>アリーナ許可</small></div></section>
   <section class="lo-stats" id="loStats"></section>
   <section class="lo-perks" id="loPerks"></section>
-  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><div id="loNades" class="lo-nades"></div><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
+  <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><div id="loNades" class="lo-nades"></div><div id="loThrow" class="lo-throw"></div><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
 </div>
 <div id="hub" class="hidden" aria-label="Your convicts">
   <div class="hub-cons" id="hubCons"></div>
@@ -857,6 +867,7 @@
     <nav class="lb-tabs" aria-label="Lobby">
       <button type="button" data-tab="lobby" class="on">LOBBY</button>
       <button type="button" data-tab="convict" id="lbConvict">CONVICT</button>
+      <button type="button" data-tab="weapons" id="lbWeapons">WEAPONS</button>
       <button type="button" data-tab="scores" id="openScores">HIGH SCORES</button>
       <button type="button" data-tab="settings" id="openSettings">SETTINGS</button>
     </nav>

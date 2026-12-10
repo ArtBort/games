@@ -4554,6 +4554,7 @@ function closeLoadout(toMenu = true) {
 }
 $('loBack').onclick = () => { uiSound('click'); channelSwitch(() => { closeLoadout(false); showLobby(); }); };
 $('loEquip').onclick = () => { // LOCK IN // GO LIVE
+  if (lo.browse) return;
   if (lo.locking) return; lo.locking = true;
   setWeapon(GEAR_ORDER[lo.sel]); uiSound('click');
   { const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot); if (e && e.w !== wid()) { e.w = wid(); rosterStore(); } } // remember the preferred weapon sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
@@ -5608,6 +5609,8 @@ document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = ()
 let lbCur = 'lobby';
 function lbTab(t) { lbCur = t; document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); $('lbClose').hidden = t === 'lobby'; }
 function lbCloseAll() {
+  if (lo.browse) $('loadout').querySelector('.lo-head h2').innerHTML = 'DEAD AIR <span>//</span> PRISONER INTAKE';
+  lo.browse = false; document.body.classList.remove('wbrowse');
   if (hub.fresh) hubFreshEnd(false, true);
   hubClose();
   if (cr.open) { saveCustom(); closeCreator(); }
@@ -5618,7 +5621,8 @@ function lbCloseAll() {
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
-  if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
+  if (t === 'weapons') { lo.browse = true; document.body.classList.add('wbrowse'); $('loadout').querySelector('.lo-head h2').innerHTML = 'ARSENAL <span>//</span> ALL WEAPONS'; openLoadout(); }
+  else if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
   else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); else if (t === 'scores') openHS(); }
   lbTab(t);
 }
@@ -5728,6 +5732,7 @@ let nadeId = 'frag';
 try { if (NADES[localStorage.getItem('deadair.nade')]) nadeId = localStorage.getItem('deadair.nade'); } catch (e) { /* storage unavailable */ }
 function setNade(id) { nadeId = NADES[id] ? id : 'frag'; try { localStorage.setItem('deadair.nade', nadeId); } catch (e) { /* storage unavailable */ } renderNadePick(); lbRefresh(); }
 function renderNadePick() {
+  if ($('loThrow')) $('loThrow').innerHTML = '<em>THROWABLES</em>' + NADE_ORDER.map((id) => `<span title="${NADES[id].desc}"><b>${NADES[id].name}</b> ${NADES[id].desc}</span>`).join('');
   const el = $('loNades'); if (!el) return;
   el.innerHTML = '<em>THROWABLE</em>' + NADE_ORDER.map((id) => `<button type="button" data-n="${id}" class="${id === nadeId ? 'on' : ''}" title="${NADES[id].desc}">${NADES[id].name}</button>`).join('');
   el.querySelectorAll('button').forEach((b) => b.onclick = () => { setNade(b.dataset.n); uiSound('click'); });
