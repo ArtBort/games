@@ -1056,13 +1056,23 @@ function makeRival(c = {}) {
   // street-style silhouette (inspired by the reference lineup): flared pant cuffs, then lanky proportions with a smaller head
   const flr = g.userData.flare ?? 1;
   if (flr > 0) for (const hipJ of [g.children[0], g.children[1]]) { const fl = part(new THREE.CylinderGeometry(0.13, 0.13 + 0.06 * flr, 0.16, 18), g.userData.flareMat || pants, 0, -0.62, 0.02, 'body', hipJ, 0.014); fl.userData.flare = true; }
-  const HP = new THREE.Vector3(0, 1.72, 0);
+  // slender street-runner proportions: long tapered legs, narrow waist, lean chest, thin limbs, grounded head size
+  const HP = new THREE.Vector3(0, 1.72, 0), LEG = 0.1, LIFT = 0.97 * 1.07 * LEG;
+  const hipJ = [g.children[0], g.children[1]], armJ = [g.children[4], g.children[5]];
+  const taper = (y) => 0.74 + 0.12 * THREE.MathUtils.clamp((y - 1.15) / 0.3, 0, 1); // waist 0.74 → chest 0.86
   g.children.forEach((ch) => {
-    if (ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part)) { ch.position.sub(HP).multiplyScalar(0.9).add(HP); ch.scale.multiplyScalar(0.9); }
+    const isHead = ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part);
+    if (isHead) { ch.position.sub(HP).multiplyScalar(0.88).add(HP); ch.scale.multiplyScalar(0.88); }
+    else if (hipJ.includes(ch)) { ch.position.x *= 0.8; ch.scale.x *= 0.74; ch.scale.z *= 0.84; ch.scale.y *= 1 + LEG;
+      ch.children.forEach((k) => { if (k.position.y < -0.68) { k.scale.x *= 0.9; k.scale.z *= 0.84; k.position.z *= 0.6; } }); } // sleeker, sharper footwear
+    else if (armJ.includes(ch)) { ch.position.x *= 0.82; ch.scale.x *= 0.74; ch.scale.z *= 0.74; ch.scale.y *= 1.06;
+      ch.children.forEach((k) => { if (k.position.y < -0.54) { k.position.y = -0.6 + (k.position.y + 0.6) * 0.8; k.scale.multiplyScalar(0.82); } }); } // grounded hand size
+    else if (ch.position.y > 0.8 && ch.position.y < 1.74 && ch.position.lengthSq() > 0) { const f = taper(ch.position.y); ch.position.x *= f; ch.position.z *= 0.9 + 0.1 * f; ch.scale.x *= f; ch.scale.z *= 0.86 + 0.1 * f; }
     ch.position.y *= 1.07; ch.position.x *= 0.94; ch.position.z *= 0.94; ch.scale.y *= 1.07; ch.scale.x *= 0.94; ch.scale.z *= 0.94;
+    ch.position.y += LIFT;
   });
   // last child: the weapon
-  const gun = new THREE.Group(); gun.position.set(0.14, 1.36, 0.42); g.add(gun);
+  const gun = new THREE.Group(); gun.position.set(0.13, 1.46, 0.4); g.add(gun);
   if (c.weapon) {
     const w = new THREE.Group(); w.rotation.y = Math.PI; w.scale.setScalar(1.4); gun.add(w);
     const mkW = (geo, col, x, y, z, o = {}) => o.glass
@@ -1952,6 +1962,7 @@ function animateBody(mesh, st, vel, dt, opt = {}) {
   else {
     L.rotation.x = Math.sin(ph) * amp * dirF; R.rotation.x = -Math.sin(ph) * amp * dirF;
     L.rotation.z = Math.max(0, Math.sin(ph)) * amp * 0.5 * dirS; R.rotation.z = Math.max(0, -Math.sin(ph)) * amp * 0.5 * dirS;
+    const st_ = 1 - Math.min(1, sp / 1.2); L.rotation.z -= 0.06 * st_; R.rotation.z += 0.05 * st_; // athletic idle stance
   }
   // arms: gun up at the shoulder; carried lower and swinging a little on a run when not aiming; recoil kicks the arms
   if (!opt.keepArms) {
@@ -2508,12 +2519,12 @@ const FIGHTERS = {
     extras({ part, M, box, ball, g, hideSpikes }) {
       hideSpikes();
       for (const sx of [-1, 1]) {
-        part(ball(0.17), M(0xd9622b), sx * 0.38, 1.62, 0, 'body', g, 0.02);                                       // wide shoulders
+        part(ball(0.1), M(0xd9622b), sx * 0.32, 1.6, 0, 'body', g, 0.016);                                        // fitted shoulder seams
         part(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 18).rotateX(Math.PI / 2), M(0xffd21f), sx * 0.08, 2.04, 0.16, 'head', g, 0.008); // goggles up
         part(box(0.16, 0.14, 0.08), M(0xffd21f), 0, -0.5, 0.12, 'body', g.children[sx < 0 ? 0 : 1], 0.01);        // knee pads
       }
-      part(new THREE.TorusGeometry(0.2, 0.06, 10, 24).rotateX(Math.PI / 2), M(0xd9622b), 0, 1.06, 0, 'body', g, 0.012); // coverall sleeves tied at the waist
-      part(box(0.46, 0.08, 0.34), M(0x22305e), 0, 0.96, 0, 'body', g, 0.012);                                       // tool belt
+      part(new THREE.TorusGeometry(0.18, 0.04, 10, 24).rotateX(Math.PI / 2), M(0xd9622b), 0, 1.06, 0, 'body', g, 0.01); // coverall sleeves tied at the waist
+      part(box(0.36, 0.07, 0.28), M(0x22305e), 0, 0.96, 0, 'body', g, 0.01);                                       // tool belt
       const wr = part(box(0.08, 0.75, 0.06), M(0x9aa0b4), 0.05, 1.45, -0.28, 'body', g, 0.01); wr.rotation.z = 0.6; // pipe wrench on the back
       part(box(0.22, 0.12, 0.08), M(0x9aa0b4), 0.27, 1.75, -0.28, 'body', g, 0.01).rotation.z = 0.6;
     },
@@ -2594,17 +2605,18 @@ const FIGHTERS = {
     look: { jacket: 0xf2f2f5, pants: 0x3b4e78, shoe: 0x3b4e78, stripe: 0xffe03a, hair: 0xf2f2f5, skin: 0xf2f2f5, visor: 0xffe03a, glove: 0x3b4e78, iris: '#FFE03A', rim: 0xd0e0ff },
     extras({ part, M, ball, box, g, hideSpikes }) {
       hideSpikes();
-      const egg = part(ball(0.42), M(0xf2f2f5), 0, 1.32, 0, 'body', g, 0.03); egg.scale.set(1, 1.25, 0.9);    // egg-shaped vinyl-toy body
+      const egg = part(ball(0.27), M(0xf2f2f5), 0, 1.42, 0, 'body', g, 0.02); egg.scale.set(1, 1.1, 0.72);   // slim curved alloy chest shell (scout unit)
+      part(new THREE.CylinderGeometry(0.06, 0.09, 0.22, 18), M(0x3b4e78), 0, 1.12, 0, 'body', g, 0.01);      // narrow waist joint
       part(box(0.2, 0.12, 0.03), M(0xffe03a), 0.14, 1.12, 0.38, 'body', g, 0.008).rotation.z = 0.25;          // dangling OUT OF ORDER sign
-      part(ball(0.26), M(0xf2f2f5), 0, 1.88, 0.02, 'head', g, 0.02);                                         // dome head
-      part(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 18).rotateX(Math.PI / 2), M(0x14101e), 0, 1.88, 0.26, 'head', g, 0.01); // single eye lens
-      part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 18).rotateX(Math.PI / 2), M(0xffe03a), 0, 1.88, 0.28, 'head', g, 0.006);
-      part(new THREE.ConeGeometry(0.15, 0.34, 16), M(0xff7a1a), 0, 2.27, 0, 'head', g, 0.012);                // traffic cone hat
-      part(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 18), M(0xf2f2f5), 0, 2.24, 0, 'head', g, 0.006);
+      const dome = part(ball(0.19), M(0xf2f2f5), 0, 1.88, 0.02, 'head', g, 0.016); dome.scale.set(0.95, 1.05, 1); // sleek dome head
+      part(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 18).rotateX(Math.PI / 2), M(0x14101e), 0, 1.88, 0.19, 'head', g, 0.008); // single optical sensor
+      part(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 18).rotateX(Math.PI / 2), M(0xffe03a), 0, 1.88, 0.21, 'head', g, 0.005);
+      part(new THREE.ConeGeometry(0.1, 0.24, 16), M(0xff7a1a), 0, 2.16, 0, 'head', g, 0.01);                  // traffic cone hat
+      part(new THREE.CylinderGeometry(0.07, 0.09, 0.04, 18), M(0xf2f2f5), 0, 2.06, 0, 'head', g, 0.005);
       for (const sx of [-1, 1]) {
         const hip = g.children[sx < 0 ? 0 : 1];
-        part(box(0.28, 0.22, 0.58), M(0x3b4e78), 0, -0.86, 0.06, 'body', hip, 0.02);                         // tank treads
-        for (const z of [-0.18, 0.06, 0.3]) part(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 18).rotateZ(Math.PI / 2), M(0xffe03a), 0, -0.88, z, 'body', hip, 0.006);
+        part(box(0.2, 0.14, 0.42), M(0x3b4e78), 0, -0.9, 0.06, 'body', hip, 0.016);                          // light scout feet
+        for (const z of [-0.1, 0.22]) part(new THREE.CylinderGeometry(0.04, 0.04, 0.22, 18).rotateZ(Math.PI / 2), M(0xffe03a), 0, -0.9, z, 'body', hip, 0.004); // ankle actuators
         const arm = g.children[sx < 0 ? 4 : 5];
         for (const k of [-1, 1]) part(new THREE.ConeGeometry(0.05, 0.2, 16), M(0x3b4e78), k * 0.05, -0.62, 0.03, 'body', arm, 0.008).rotation.set(Math.PI, 0, k * 0.3); // pincers
       }
@@ -2751,17 +2763,17 @@ function numberTex(text) {
 }
 const BUILDS = { // proportions: shoulder spread, arm scale, torso scale, leg thickness, hunch (head forward/down)
   runner: { sh: 0.9, arm: [0.8, 1.08, 0.8], torso: [0.82, 1, 0.85], leg: 0.82, hunch: 0.07 },
-  lifter: { sh: 1.2, arm: [1.35, 1, 1.35], torso: [1.32, 1, 1.18], leg: 1.22, hunch: 0 },
-  brawler: { sh: 1.1, arm: [1.2, 0.94, 1.2], torso: [1.16, 0.96, 1.1], leg: 1.1, hunch: 0.03, hands: 1.3 },
+  lifter: { sh: 1.06, arm: [1.12, 1, 1.12], torso: [1.1, 1, 1.06], leg: 1.06, hunch: 0 },
+  brawler: { sh: 1.04, arm: [1.08, 0.98, 1.08], torso: [1.06, 0.98, 1.04], leg: 1.04, hunch: 0.03, hands: 1.12 },
   veteran: { sh: 0.95, arm: [0.9, 1.06, 0.9], torso: [0.9, 1.04, 0.9], leg: 0.9, hunch: 0.04, tilt: 0.12 },
   hound: { sh: 0.95, arm: [0.92, 1.05, 0.92], torso: [0.95, 1, 0.95], leg: 0.95, hunch: 0.08 },
-  overclock: { sh: 1, arm: [0.85, 1, 0.85], torso: [0.86, 1, 0.88], leg: 0.86, hunch: 0, bigArm: 1.55 },
+  overclock: { sh: 1, arm: [0.85, 1, 0.85], torso: [0.86, 1, 0.88], leg: 0.86, hunch: 0, bigArm: 1.2 },
   labrat: { sh: 0.92, arm: [0.88, 1.02, 0.88], torso: [0.9, 0.95, 0.95], leg: 0.88, hunch: 0.15 },
-  brute: { sh: 1.28, arm: [1.35, 1, 1.35], torso: [1.42, 1.05, 1.3], leg: 1.3, hunch: 0.02 },
-  enforcer: { sh: 1.22, arm: [1.25, 1, 1.25], torso: [1.3, 1, 1.25], leg: 1.32, hunch: 0 },
+  brute: { sh: 1.08, arm: [1.12, 1, 1.12], torso: [1.12, 1.04, 1.08], leg: 1.08, hunch: 0.02 },
+  enforcer: { sh: 1.06, arm: [1.08, 1, 1.08], torso: [1.08, 1, 1.06], leg: 1.06, hunch: 0 },
   stalker: { sh: 0.95, arm: [0.62, 1.12, 0.62], torso: [0.78, 0.9, 0.85], leg: 0.6, hunch: 0.13 },
-  camerabot: { sh: 1.02, arm: [0.8, 1, 0.8], torso: [1.05, 1.1, 1.05], leg: 0.72, hunch: 0 },
-  furnace: { sh: 1.28, arm: [1.3, 1.02, 1.3], torso: [1.25, 1, 1.2], leg: 1.2, hunch: 0.03, pauldrons: true },
+  camerabot: { sh: 1.0, arm: [0.8, 1, 0.8], torso: [0.95, 1.06, 0.95], leg: 0.72, hunch: 0 },
+  furnace: { sh: 1.08, arm: [1.1, 1.02, 1.1], torso: [1.08, 1, 1.06], leg: 1.06, hunch: 0.03, pauldrons: true },
 };
 const DECAL_AT = { crop: [0.1, 1.48, 0.2], hoodie: [0.1, 1.46, 0.215], jumptied: [0.1, 1.46, 0.2], jumpsleeve: [0.1, 1.48, 0.2], jumphalf: [0.12, 1.48, 0.2], riothoodie: [0.12, 1.47, 0.255],
   windbreaker: [0.1, 1.48, 0.205], chainvest: [0.12, 1.47, 0.215], ribs: [0.1, 1.5, 0.22], core: [0.15, 1.56, 0.21], rig: [0.12, 1.46, 0.178], plate: [0.12, 1.48, 0.25], boombox: [0, 1.56, 0.206] };
@@ -2810,6 +2822,13 @@ function buildMods({ part, M, MA, box, ball, cap, g, hideSpikes }, c) {
     headParts(() => true); g.children[3].visible = false;
     part(cyl(0.07, 0.07, 0.3), dark, 0, 1.12, 0, 'body', g, 0.01);
     part(cyl(0.06, 0.06, 0.14), metal, 0, 1.7, 0, 'head', g, 0.01);
+    for (const sx of [-1, 1]) { // exposed hydraulic struts from ribcage to pelvis: a narrow, scout-unit waist
+      const st = part(cyl(0.016, 0.016, 0.36), metal, sx * 0.1, 1.15, -0.1, 'body', g, 0.004); st.rotation.z = sx * 0.12;
+      const sl = part(cyl(0.03, 0.03, 0.14), dark, sx * 0.115, 1.27, -0.1, 'body', g, 0.005); sl.rotation.z = sx * 0.12;
+    }
+  }
+  if (c.kind === 'Humanoid') for (const a of [g.children[4], g.children[5]]) { // tendon-like cables along the forearms
+    for (const dx of [-0.03, 0.03]) part(cyl(0.008, 0.008, 0.26), dark, dx, -0.42, 0.05, 'body', a, 0.002);
   }
   if (c.kind === 'Humanoid' && !['helmet', 'ironmask', 'optics'].includes(c.head)) { // glowing visor eyes
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), glow(A)); band.position.set(0, 1.895, 0.175); band.userData.part = 'head'; g.add(band);
@@ -4565,7 +4584,7 @@ function renderRoster() {
   addEventListener('keydown', (ev) => { if (rs.open && ev.code === 'Escape') { ev.stopImmediatePropagation(); closeRoster(); } }, true);
   rosterCount();
 }
-const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.7, 0);
+const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.94, 0);
 function crPose(dt) { // broadcast idle poses: rotate the head parts around the neck, and pose the arms
   const m = cr.model, pose = fighterId === 'custom' ? custom.pose : 'crack';
   if (!m.userData.heads) m.userData.heads = m.children.filter((ch) => ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && ch.position.y < 2.5 && Math.abs(ch.position.x) < 0.35 && !ch.userData.part)).map((ch) => ({ ch, p: ch.position.clone(), q: ch.quaternion.clone() }));
