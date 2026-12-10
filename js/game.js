@@ -1056,17 +1056,42 @@ function makeRival(c = {}) {
   // street-style silhouette (inspired by the reference lineup): flared pant cuffs, then lanky proportions with a smaller head
   const flr = g.userData.flare ?? 1;
   if (flr > 0) for (const hipJ of [g.children[0], g.children[1]]) { const fl = part(new THREE.CylinderGeometry(0.13, 0.13 + 0.06 * flr, 0.16, 18), g.userData.flareMat || pants, 0, -0.62, 0.02, 'body', hipJ, 0.014); fl.userData.flare = true; }
+  // anatomy pass: real knee and elbow joints (lower limb parts move into a child joint), clavicles, kneecaps, robot gimbals
+  {
+    const tm = g.children[2].material, mech = c.kind === 'Robot', cyb = c.kind === 'Humanoid', jm = M(0x3a3d44);
+    const split = (limb, y) => { const j = new THREE.Group(); j.position.set(0, y, 0); j.userData.joint = true;
+      [...limb.children].forEach((k) => { if (k.position.y < y + 0.005) { limb.remove(k); k.position.y -= y; j.add(k); } }); limb.add(j); limb.userData.lower = j; return j; };
+    for (const hip of [g.children[0], g.children[1]]) {
+      const shin = hip.children.find((k) => k.geometry?.type === 'CapsuleGeometry' && k.position.y < -0.5);
+      const knee = split(hip, -0.43);
+      const cap_ = part(ball(0.07), mech ? jm : shin?.material || pants, 0, 0, 0.07, 'body', knee, 0.008); cap_.scale.set(0.9, 1, 0.55); // kneecap
+      if (mech) part(new THREE.TorusGeometry(0.1, 0.022, 8, 18).rotateY(Math.PI / 2), jm, 0, 0, 0, 'body', knee, 0.006);   // knee gimbal
+      part(cap(0.03, 0.05), mech ? jm : skin, 0, -0.49, -0.04, 'body', knee, 0.004).visible = false;                      // ankle (hidden under boots)
+    }
+    for (const arm of [g.children[4], g.children[5]]) {
+      const elbow = split(arm, -0.29);
+      if (mech) part(new THREE.TorusGeometry(0.075, 0.018, 8, 16).rotateY(Math.PI / 2), jm, 0, 0, 0, 'body', elbow, 0.005);  // elbow gimbal
+      else if (cyb && arm === g.children[5]) part(new THREE.TorusGeometry(0.065, 0.016, 8, 16).rotateX(Math.PI / 2), jm, 0, -0.04, 0, 'body', elbow, 0.004); // prosthetic socket ring
+      part(ball(0.06), mech ? jm : arm.children[0]?.material || jacket, 0, 0, 0, 'body', elbow, 0.006);               // elbow
+      if (mech) part(new THREE.TorusGeometry(0.12, 0.022, 8, 18), jm, 0, 0, 0, 'body', arm, 0.006);                       // shoulder ball-and-socket gimbal
+    }
+    for (const sx of [-1, 1]) { // clavicles: the collar line from the sternum notch out to each shoulder
+      const cl = part(cap(0.024, 0.17, 8), mech ? jm : tm, sx * 0.13, 1.6, 0.13, 'body', g, 0.005); cl.rotation.z = sx * 1.32; cl.rotation.y = sx * 0.35;
+      const tr = part(cap(0.045, 0.1, 8), mech ? jm : tm, sx * 0.13, 1.65, -0.02, 'body', g, 0.006); tr.rotation.z = sx * 1.1;  // trapezius slope neck → shoulder
+    }
+    if (mech) for (let k = 0; k < 4; k++) part(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), jm, 0, 1.2 + k * 0.1, -0.15, 'body', g, 0.004); // spine segments
+  }
   // slender street-runner proportions: long tapered legs, narrow waist, lean chest, thin limbs, grounded head size
-  const HP = new THREE.Vector3(0, 1.72, 0), LEG = 0.1, LIFT = 0.97 * 1.07 * LEG;
+  const HP = new THREE.Vector3(0, 1.72, 0), HS = 0.69, LEG = 0.15, LIFT = 0.97 * 1.07 * LEG; // ≈ 7.5 heads tall
   const hipJ = [g.children[0], g.children[1]], armJ = [g.children[4], g.children[5]];
   const taper = (y) => 0.74 + 0.12 * THREE.MathUtils.clamp((y - 1.15) / 0.3, 0, 1); // waist 0.74 → chest 0.86
   g.children.forEach((ch) => {
     const isHead = ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && !ch.userData.part);
-    if (isHead) { ch.position.sub(HP).multiplyScalar(0.88).add(HP); ch.scale.multiplyScalar(0.88); }
+    if (isHead) { ch.position.sub(HP).multiplyScalar(HS).add(HP); ch.scale.multiplyScalar(HS); }
     else if (hipJ.includes(ch)) { ch.position.x *= 0.8; ch.scale.x *= 0.74; ch.scale.z *= 0.84; ch.scale.y *= 1 + LEG;
-      ch.children.forEach((k) => { if (k.position.y < -0.68) { k.scale.x *= 0.9; k.scale.z *= 0.84; k.position.z *= 0.6; } }); } // sleeker, sharper footwear
+      ch.userData.lower.children.forEach((k) => { if (k.position.y < -0.25) { k.scale.x *= 0.9; k.scale.z *= 0.84; k.position.z *= 0.6; } }); } // sleeker, sharper footwear
     else if (armJ.includes(ch)) { ch.position.x *= 0.82; ch.scale.x *= 0.74; ch.scale.z *= 0.74; ch.scale.y *= 1.06;
-      ch.children.forEach((k) => { if (k.position.y < -0.54) { k.position.y = -0.6 + (k.position.y + 0.6) * 0.8; k.scale.multiplyScalar(0.82); } }); } // grounded hand size
+      ch.userData.lower.children.forEach((k) => { if (k.position.y < -0.25) { k.position.y = -0.31 + (k.position.y + 0.31) * 0.8; k.scale.multiplyScalar(0.82); } }); } // grounded hand size
     else if (ch.position.y > 0.8 && ch.position.y < 1.74 && ch.position.lengthSq() > 0) { const f = taper(ch.position.y); ch.position.x *= f; ch.position.z *= 0.9 + 0.1 * f; ch.scale.x *= f; ch.scale.z *= 0.86 + 0.1 * f; }
     ch.position.y *= 1.07; ch.position.x *= 0.94; ch.position.z *= 0.94; ch.scale.y *= 1.07; ch.scale.x *= 0.94; ch.scale.z *= 0.94;
     ch.position.y += LIFT;
@@ -1957,19 +1982,26 @@ function animateBody(mesh, st, vel, dt, opt = {}) {
   const dirF = sp > 0.05 ? fwd / sp : 1, dirS = sp > 0.05 ? side / sp : 0;
   const amp = (0.25 + 0.5 * k) * Math.min(1, sp / 1.2);
   const L = mesh.children[0], R = mesh.children[1];
-  if (slide) { L.rotation.set(-1.25, 0, 0.1); R.rotation.set(-0.35, 0, -0.1); }
-  else if (air) { L.rotation.set(-0.5, 0, 0); R.rotation.set(0.25, 0, 0); }
+  const LK = L.userData.lower, RK = R.userData.lower; let kl = 0, kr = 0;
+  if (slide) { L.rotation.set(-1.25, 0, 0.1); R.rotation.set(-0.35, 0, -0.1); kl = 0.15; kr = 1.1; }
+  else if (air) { L.rotation.set(-0.7, 0, 0); R.rotation.set(0.2, 0, 0); kl = 1.0; kr = 0.45; }
   else {
     L.rotation.x = Math.sin(ph) * amp * dirF; R.rotation.x = -Math.sin(ph) * amp * dirF;
     L.rotation.z = Math.max(0, Math.sin(ph)) * amp * 0.5 * dirS; R.rotation.z = Math.max(0, -Math.sin(ph)) * amp * 0.5 * dirS;
-    const st_ = 1 - Math.min(1, sp / 1.2); L.rotation.z -= 0.06 * st_; R.rotation.z += 0.05 * st_; // athletic idle stance
+    const st_ = 1 - Math.min(1, sp / 1.2); // contrapposto at rest: weight on the left leg, right knee eased forward
+    L.rotation.z -= 0.05 * st_; R.rotation.z += 0.07 * st_; R.rotation.x -= 0.08 * st_;
+    kl = 0.03 * st_ + Math.max(0, Math.sin(ph + 0.9)) * amp * 1.5 * (sp > 0.3 ? 1 : 0) + 0.12 * k; // knee folds as the leg swings through
+    kr = 0.16 * st_ + Math.max(0, -Math.sin(ph + 0.9)) * amp * 1.5 * (sp > 0.3 ? 1 : 0) + 0.12 * k;
   }
+  if (LK) { LK.rotation.x += (kl - LK.rotation.x) * Math.min(1, dt * 18); RK.rotation.x += (kr - RK.rotation.x) * Math.min(1, dt * 18); }
   // arms: gun up at the shoulder; carried lower and swinging a little on a run when not aiming; recoil kicks the arms
   if (!opt.keepArms) {
     const aim = opt.aim ? 1 : 0, carry = (1 - aim) * k;
     const bob = Math.sin(ph * 2) * 0.05 * k, kick = (opt.recoil || 0) * 0.25;
     mesh.children[4].rotation.set(-0.35 + carry * 0.3 + bob - kick - st.flinch * 0.3, 0, -0.08);
     mesh.children[5].rotation.set(-0.35 + carry * 0.3 - bob - kick - st.flinch * 0.2, 0, 0.08);
+    const EL = mesh.children[4].userData.lower, ER = mesh.children[5].userData.lower; // elbows fold so the hands meet the weapon
+    if (EL) { EL.rotation.set(-1.05 - carry * 0.25 + kick * 0.5, 0, 0.12); ER.rotation.set(-1.05 - carry * 0.25 + kick * 0.5, 0, -0.12); }
   }
   // vertical: two dips per stride, breathing at rest
   if (st.slideK > 0.05) return -0.42 * st.slideK;
@@ -1979,6 +2011,8 @@ function resetPose(mesh) {
   mesh.scale.set(1, 1, 1);
   mesh.children[4].rotation.set(-0.35, 0, -0.08); mesh.children[5].rotation.set(-0.35, 0, 0.08);
   mesh.children[0].rotation.set(0, 0, 0); mesh.children[1].rotation.set(0, 0, 0);
+  for (const i of [0, 1]) mesh.children[i].userData.lower?.rotation.set(0, 0, 0);
+  for (const i of [4, 5]) mesh.children[i].userData.lower?.rotation.set(-1.05, 0, i === 4 ? 0.12 : -0.12);
   mesh.rotation.order = 'YXZ'; mesh.rotation.x = 0; mesh.rotation.z = 0;
 }
 function updatePlayer(dt) {
@@ -4584,13 +4618,18 @@ function renderRoster() {
   addEventListener('keydown', (ev) => { if (rs.open && ev.code === 'Escape') { ev.stopImmediatePropagation(); closeRoster(); } }, true);
   rosterCount();
 }
-const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.94, 0);
+const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.98, 0);
 function crPose(dt) { // broadcast idle poses: rotate the head parts around the neck, and pose the arms
   const m = cr.model, pose = fighterId === 'custom' ? custom.pose : 'crack';
   if (!m.userData.heads) m.userData.heads = m.children.filter((ch) => ch.userData.part === 'head' || (ch.isMesh && ch.position.y > 1.74 && ch.position.y < 2.5 && Math.abs(ch.position.x) < 0.35 && !ch.userData.part)).map((ch) => ({ ch, p: ch.position.clone(), q: ch.quaternion.clone() }));
   const t = cr.t, gun = m.children[m.children.length - 1], [la, ra] = [m.children[4], m.children[5]];
   let hx = 0, hz = 0;
   gun.visible = pose === 'rest';
+  const [el, er] = [la.userData.lower, ra.userData.lower], elb = (a, b_) => { if (el) { el.rotation.set(a, 0, 0); er.rotation.set(b_ ?? a, 0, 0); } };
+  la.rotation.z = -0.06; ra.rotation.z = 0.06; elb(-0.22); // relaxed shoulders, soft elbows
+  if (pose === 'glare') elb(-0.3); else if (pose === 'rest') elb(-0.2, -0.7);
+  { const [L, R] = [m.children[0], m.children[1]]; L.rotation.z = -0.05; R.rotation.set(-0.08, 0, 0.07); // contrapposto: weight on the left leg
+    if (L.userData.lower) { L.userData.lower.rotation.x = 0.03; R.userData.lower.rotation.x = 0.18; } m.rotation.z = 0.025; }
   if (pose === 'crack') { const ph = t % 3.2; hz = ph < 0.9 ? Math.sin(ph / 0.9 * Math.PI) * 0.38 : ph > 1.4 && ph < 2.3 ? -Math.sin((ph - 1.4) / 0.9 * Math.PI) * 0.38 : 0; la.rotation.x = ra.rotation.x = -0.1; }
   else if (pose === 'glare') { hx = 0.22; la.rotation.x = ra.rotation.x = -1.35; la.rotation.z = 0.75; ra.rotation.z = -0.75; }
   else if (pose === 'rest') { ra.rotation.x = -2.5; ra.rotation.z = 0.25; la.rotation.x = -0.1; gun.position.set(0.3, 1.86, -0.05); gun.rotation.set(-1.9, 0, 0.15); hz = 0.08; }
@@ -5114,7 +5153,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
