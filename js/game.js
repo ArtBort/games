@@ -1977,7 +1977,7 @@ function leaveMatch(then) {
   modeId = match.mode || modeId; then();
 }
 $('pmRematch').onclick = () => { uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId), true); };
-$('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => openLoadout())); };
+$('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => lbOpen('loadout'))); };
 $('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => showLobby())); };
 function endRound(playerWon) {
   commitRound(playerWon);
@@ -5525,7 +5525,7 @@ function hubLoad(e) { // make a filed convict the active one
   Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(JSON.stringify(e.c)));
   rosterSlot = e.id; saveCustom(); rosterStore();
   FIGHTERS.custom = customFighter(); fighterId = 'custom'; try { localStorage.setItem('dustline.fighter', 'custom'); } catch (x) { /* storage unavailable */ }
-  setWeapon(e.w);
+  setWeapon(e.w); if (NADES[e.n]) setNade(e.n);
 }
 function hubEnsure() { // the hub always works on one of your own filed convicts
   if (fighterId === 'custom' && roster.some((e) => e.id === rosterSlot)) return;
@@ -5556,14 +5556,14 @@ function hubOpen(sec = hub.sec) {
   hub.sec = sec; hub.on = true; wakeAudio();
   document.body.classList.add('hub'); $('hub').classList.remove('hidden');
   hubEnsure();
-  if (cr.open) closeCreator(); if (lo.open) closeLoadout(false); if (rs.open) closeRoster();
+  if (cr.open) closeCreator(); if (lo.open) closeLoadout(false); if (rs.open) closeRoster(); closeSlots();
   hud.menu.classList.add('hidden'); $('settings').classList.add('hidden');
   if (sec === 'look') openCreator();
-  else if (sec === 'loadout') openLoadout();
+  else if (sec === 'loadout') openSlots();
   else { openRoster(); renderProfile('c:' + rosterSlot, custom.name || 'NO-NAME'); }
   hubRender();
 }
-function hubClose() { hub.on = false; document.body.classList.remove('hub'); $('hub').classList.add('hidden'); }
+function hubClose() { closeSlots(); hub.on = false; document.body.classList.remove('hub'); $('hub').classList.add('hidden'); }
 function hubAct(e, a) {
   if (!e) return;
   if (a === 'dup') {
@@ -5602,6 +5602,45 @@ function hubFreshEnd(keep, silent = false) {
     if (!silent) uiSound('click');
   }
   if (!silent) { closeCreator(); hubOpen('look'); }
+}
+// LOADOUT SLOTS: each slot holds one item of the selected convict's loadout
+const sl = { open: false, slot: 'weapon', changed: {} };
+const SLOT_DEFS = {
+  weapon: { label: 'PRIMARY WEAPON', ids: () => GEAR_ORDER, cur: () => wid(), name: (id) => WEAPONS[id].name },
+  nade: { label: 'THROWABLE', ids: () => NADE_ORDER, cur: () => nadeId, name: (id) => NADES[id].name },
+};
+function openSlots() { sl.open = true; sl.changed = {}; $('slots').classList.remove('hidden'); renderSlots(); }
+function closeSlots() { sl.open = false; $('slots').classList.add('hidden'); }
+function slotEquip(slot, id) {
+  const before = SLOT_DEFS[slot].cur(); if (before === id) return;
+  if (slot === 'weapon') setWeapon(id); else setNade(id);
+  const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot);
+  if (e) { if (slot === 'weapon') e.w = id; else e.n = id; rosterStore(); }
+  if (!sl.changed[slot]) sl.changed[slot] = before; if (sl.changed[slot] === id) delete sl.changed[slot];
+  uiSound('click'); renderSlots(); if (hub.on) hubRender();
+}
+function renderSlots() {
+  const card = (slot) => {
+    const d = SLOT_DEFS[slot], id = d.cur(), ch = sl.changed[slot];
+    const icon = slot === 'weapon' ? svg(ICON[id]) : `<i class="sl-dot" style="background:#${new THREE.Color(NADES[id].color).getHexString()}"></i>`;
+    const sub = slot === 'weapon' ? `${GEAR[id].cat} · ${WEAPONS[id].mag} ROUNDS` : NADES[id].desc;
+    return `<button type="button" class="sl-slot ${sl.slot === slot ? 'on' : ''} ${ch ? 'changed' : ''}" data-slot="${slot}">
+      <em>${d.label}</em><span class="sl-eq"><span class="sl-icon">${icon}</span><span><b>${d.name(id)}</b><small>${sub}</small></span></span>
+      <span class="sl-state">${ch ? `CHANGED: ${d.name(ch)} → ${d.name(id)}` : 'EQUIPPED'}</span></button>`;
+  };
+  const d = SLOT_DEFS[sl.slot], cur = d.cur();
+  $('slots').innerHTML = `<section class="sl-left"><h3>${custom.name || 'NO-NAME'} <span>// LOADOUT</span></h3><p class="sl-help">Pick a slot, then pick one item for it. The item goes straight into this convict's loadout.</p>${card('weapon')}${card('nade')}
+      <button type="button" class="sl-done" id="slDone">DONE <span>▶</span></button></section>
+    <section class="sl-right"><h4>CHOOSE ${d.label}</h4><div class="sl-grid">` +
+    d.ids().map((id) => {
+      const on = id === cur, col = sl.slot === 'weapon' ? CAT_COLOR[GEAR[id].cat] : '#' + new THREE.Color(NADES[id].color).getHexString();
+      const icon = sl.slot === 'weapon' ? svg(ICON[id]) : `<i class="sl-dot" style="background:${col}"></i>`;
+      const sub = sl.slot === 'weapon' ? GEAR[id].cat : NADES[id].desc;
+      return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:${col}"><span class="sl-icon">${icon}</span><b>${d.name(id)}</b><small>${sub}</small><span class="sl-tag">${on ? '✓ IN LOADOUT' : '+ ADD TO LOADOUT'}</span></button>`;
+    }).join('') + `</div></section>`;
+  $('slots').querySelectorAll('.sl-slot').forEach((b) => b.onclick = () => { sl.slot = b.dataset.slot; uiSound('click'); renderSlots(); });
+  $('slots').querySelectorAll('.sl-opt').forEach((b) => b.onclick = () => slotEquip(sl.slot, b.dataset.id));
+  $('slDone').onclick = () => { uiSound('click'); lbOpen('lobby'); };
 }
 $('hubNew').onclick = hubNew;
 document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
