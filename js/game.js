@@ -1813,7 +1813,7 @@ function updateHud() {
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
-  $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
+  $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().drones ? `DRONE HUNT · WAVE ${Math.max(1, swarm.wave)}` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -2037,6 +2037,11 @@ function resetRound() {
     match.timer = 4;
     match.intro = [{ t: 3.9, say: n >= 3 ? 'final' : 'round2', hype: 0.4 }];
   }
+  document.body.classList.toggle('dronehunt', !!MODE().drones && match.state !== 'menu');
+  if (MODE().drones && match.state !== 'menu') { // DRONE HUNT: no convict rival; a short count-in, then the swarms
+    swarmReset(); match.timer = 5;
+    match.intro = [{ t: 4.9, b: 'DRONE HUNT', sub: 'SWARMS FROM EVERY SIDE · ONE LIFE', hype: 0.5 }];
+  }
   updateHud();
 }
 // ---------- Scoreboard ----------
@@ -2188,6 +2193,7 @@ function recordHS(mode, score, detail) {
 }
 function scoreMatch(won) { // called once when a duel, a waves run or a tournament run is over
   match.hs = null; const m = MODE();
+  if (m.drones) return recordHS('drones', swarm.pts, `WAVE ${swarm.wave} · ${swarm.kills} DRONES · BEST x${swarm.best}`);
   if (m.waves) return recordHS('waves', matchPoints(false), `${match.you} WAVE${match.you === 1 ? '' : 'S'}`);
   if (m.tourney) {
     tour.pts = (tour.pts || 0) + matchPoints(won);
@@ -2205,7 +2211,7 @@ function renderHS(mode = hsCur.mode || modeId) {
   $('hsTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { uiSound('click'); renderHS(b.dataset.id); });
   $('hsList').innerHTML = list.length ? `<table><thead><tr><th>#</th><th>SCORE</th><th>CONVICT</th><th>RESULT</th><th>LEVEL</th><th>DATE</th></tr></thead><tbody>` +
     list.map((e, i) => `<tr class="${match.hs && match.hs.rank === i + 1 && hsCur.fresh === mode ? 'new' : ''}"><td>${i + 1}</td><td><b>${e.s.toLocaleString('en-US')}</b></td><td>${e.n}<small>${(e.k || '').toUpperCase()}</small></td><td>${e.d}</td><td>${e.diff}</td><td>${new Date(e.t).toLocaleDateString()}</td></tr>`).join('') + `</tbody></table>`
-    : `<p class="hs-none">No scores yet for ${MODES[mode].name}. Finish a ${MODES[mode].waves ? 'run' : MODES[mode].tourney ? 'tournament run' : 'match'} to get on the board.</p>`;
+    : `<p class="hs-none">No scores yet for ${MODES[mode].name}. Finish a ${MODES[mode].waves || MODES[mode].drones ? 'run' : MODES[mode].tourney ? 'tournament run' : 'match'} to get on the board.</p>`;
 }
 function openHS() { renderHS(modeId); $('hiscores').classList.remove('hidden'); }
 function closeHS() { $('hiscores').classList.add('hidden'); }
@@ -2235,13 +2241,20 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
     if (!Object.values(weapons).some((x) => x.shots > 0)) issues.push('no shots fired');
     if (nadesReady && !Object.keys(L.nades).length) issues.push(`throwable never used (${NADES[nadeId].name})`);
     if (Object.values(weapons).some((x) => !Number.isFinite(x.dmg) || x.hits > x.shots)) issues.push('odd weapon numbers (NaN or hits > shots)');
-    if (result !== 'abandoned' && !m.waves && !m.gungame && match.you === match.bot) issues.push('ended level');
+    if (result !== 'abandoned' && !m.waves && !m.gungame && !m.drones && match.you === match.bot) issues.push('ended level');
     const rec = { v: 1, date: L.date, mode: match.mode, map: match.map || 'yard', length_s: len, result, winner: result === 'abandoned' ? 'none' : result === 'win' ? 'you' : 'rival',
       score: `${match.you}-${match.bot}`, diff: match.baseDiff || 'normal',
       you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), weapon_name: m.gungame ? 'GUN GAME' : W().name, throwable: nadeId },
       rival: { name: rival.name, kind: rival.kind, mine: !!rival.mine },
       weapons, throwables: L.nades, rival_totals: { shots: stats.bot.shots || 0, hits: stats.bot.hits || 0, dmg: Math.round(stats.bot.dmg || 0), kills: stats.bot.kills || 0 },
       picked: m.gungame ? {} : { weapon: wid(), throwable: nadeId }, issues };
+    if (m.drones) { // full Drone Hunt breakdown for balancing
+      const cw = swarm.cur && !swarm.cur.done ? [{ wave: swarm.cur.wave, time_s: Math.round((swNow() - swarm.cur.t0) * 10) / 10, kills: swarm.cur.kills, dmg_taken: Math.round(swarm.cur.dmgTaken), shots: stats.you.shots - swarm.cur.shots0, hits: stats.you.hits - swarm.cur.hits0, pts: swarm.pts - swarm.cur.pts0, died: result !== 'abandoned' }] : [];
+      const types = {}; for (const [k, x] of Object.entries(swarm.byType)) types[k] = { ...x, dmgToYou: Math.round(x.dmgToYou) };
+      rec.drones = { score: swarm.pts, wave: swarm.wave, waves_cleared: match.you, kills: swarm.kills, quick_kills: swarm.quick, best_combo: swarm.best, killed_by: result === 'abandoned' ? null : swarm.lastBy, types, waves: [...swarm.waves, ...cw] };
+      rec.score = `wave ${swarm.wave}`; rec.winner = 'none';
+      if (result !== 'abandoned' && swarm.wave <= 1) issues.push('died in wave 1');
+    }
     const all = mlogLoad(); all.push(rec); while (all.length > MLOG_MAX) all.shift();
     localStorage.setItem(MLOG_KEY, JSON.stringify(all));
     if (!m.gungame) { pickCount('w', wid()); } pickCount('n', nadeId);
@@ -2249,12 +2262,12 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
 }
 addEventListener('pagehide', () => { if (match.mlog && !match.mlog.done && ['countdown', 'playing', 'roundEnd'].includes(match.state)) mlogFinish('abandoned'); });
 function mlogCSV(all) {
-  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'weapon_name', 'custom', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'issues'];
+  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'weapon_name', 'custom', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'drone_score', 'drone_wave', 'drone_kills', 'drone_best_combo', 'issues'];
   const q = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const rows = [cols.join(',')];
   for (const r of all) for (const [w, x] of Object.entries(r.weapons || { '': {} }))
     rows.push([r.date, r.mode, r.map, r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.name || w, x.custom ? 'yes' : '', x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
-      Object.entries(r.throwables || {}).map(([k, n]) => `${k}:${n}`).join(' '), (r.issues || []).join(' | ')].map(q).join(','));
+      Object.entries(r.throwables || {}).map(([k, n]) => `${k}:${n}`).join(' '), r.drones?.score ?? '', r.drones?.wave ?? '', r.drones?.kills ?? '', r.drones?.best_combo ?? '', (r.issues || []).join(' | ')].map(q).join(','));
   return rows.join('\n');
 }
 function mlogDownload(kind) {
@@ -2292,11 +2305,11 @@ function showPostMatch() {
   match.post = true; banner(''); setPaused(false); player.mouseDown = false; touch.mx = touch.my = 0;
   $('touch').classList.add('hidden'); document.exitPointerLock?.();
   const won = match.you > match.bot;
-  $('pmTitle').textContent = MODE().waves ? 'RUN OVER' : !won ? (MODE().tourney ? 'ELIMINATED' : 'DEAD AIR') : MODE().tourney && tour.stage < 2 ? 'BOUT WON' : 'PARDON GRANTED'; $('pmTitle').className = won && !MODE().waves ? 'won' : 'lost';
-  $('pmSub').textContent = MODE().waves ? `${F().name} · ${match.you} WAVE${match.you === 1 ? '' : 'S'} SURVIVED · BEST ${loadNum('deadair.bestWave')}` : `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
+  $('pmTitle').textContent = MODE().waves || MODE().drones ? 'RUN OVER' : !won ? (MODE().tourney ? 'ELIMINATED' : 'DEAD AIR') : MODE().tourney && tour.stage < 2 ? 'BOUT WON' : 'PARDON GRANTED'; $('pmTitle').className = won && !MODE().waves && !MODE().drones ? 'won' : 'lost';
+  $('pmSub').textContent = MODE().drones ? `${F().name} · REACHED WAVE ${swarm.wave} · ${swarm.kills} DRONES DOWN · BEST COMBO x${swarm.best} · BEST WAVE ${loadNum('deadair.bestDroneWave')}` : MODE().waves ? `${F().name} · ${match.you} WAVE${match.you === 1 ? '' : 'S'} SURVIVED · BEST ${loadNum('deadair.bestWave')}` : `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
   if (match.hs) { const h = match.hs; hsCur.fresh = match.mode; $('pmSub').textContent += h.running ? ` · RUN SCORE ${h.score.toLocaleString('en-US')}` : ` · SCORE ${h.score.toLocaleString('en-US')}${h.rank ? ` · ${h.rank === 1 ? 'NEW HIGH SCORE!' : `#${h.rank} ON THE BOARD`}` : ''}`; }
   let again = 'REMATCH';
-  if (MODE().waves) again = 'RUN IT BACK';
+  if (MODE().waves || MODE().drones) again = 'RUN IT BACK';
   if (MODE().tourney) {
     if (won && tour.stage < 2) { tour.beaten.push(rival.name); tour.stage++; again = `NEXT: ${STAGES[tour.stage]}`; $('pmSub').textContent += ` · BRACKET: ${tour.beaten.join(' ✕ ')}`; }
     else { if (won) $('pmTitle').textContent = 'CHAMPION'; tour.stage = 0; tour.beaten = []; tour.pts = 0; again = 'NEW TOURNAMENT'; }
@@ -2307,7 +2320,7 @@ function showPostMatch() {
 function leaveMatch(then) {
   setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
   if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
-  match.state = 'menu'; ggRestore(); updateGG(); match.post = false; banner(''); stopVoice(); clearProjs();
+  match.state = 'menu'; ggRestore(); updateGG(); swarmClear(); updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
@@ -2332,6 +2345,13 @@ function endRound(playerWon) {
     else { dressBot(GG[match.bot]); bot.ammo = MAG; ggRespawnPlayer(); banner('YOU DROPPED', `${rival.name} MOVES UP: ${WEAPONS[GG[match.bot]].name}`); }
     setTimeout(() => { if (match.state === 'playing' && MODE().gungame) banner(''); }, 1400);
     updateGG(); return;
+  }
+  if (MODE().drones) { // DRONE HUNT: only your death ends it (wave clears are handled by the swarm)
+    const best = Math.max(swarm.wave, loadNum('deadair.bestDroneWave')); saveNum('deadair.bestDroneWave', best); commitMatch(false); scoreMatch(false);
+    match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
+    banner('SHOT DOWN', `WAVE ${swarm.wave} · ${swarm.kills} DRONES · ${swarm.pts.toLocaleString('en-US')} PTS`); setBoard(true);
+    setTimeout(() => channelSwitch(() => {}, true), 900); wardenSay(swarm.wave >= 6 ? 'lw_comeback' : 'da_lose', { urgent: true });
+    return;
   }
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
     if (playerWon) { // no break: the next convict drops in while you keep playing
@@ -3402,7 +3422,7 @@ function fixCustom(c = custom) { // keep every slot legal for the chosen species
   for (const [k, L] of [['hairCol', HAIRCOLS], ['hatCol', WASHES], ['shirtCol', WASHES], ['pantsCol', WASHES], ['shoesCol', WASHES], ['led', LEDS]]) if (c[k] !== undefined && !L[c[k]] && !(typeof c[k] === 'string' && /^#[0-9a-f]{6}$/i.test(c[k]))) c[k] = 0; // index or picked hex
   c.name = String(c.name || '').toUpperCase().replace(/[^A-Z0-9 \-_.!]/g, '').slice(0, 14); c.inmate = String(c.inmate || '').replace(/\D/g, '').slice(0, 4) || String(1000 + Math.floor(Math.random() * 8999));
   for (const [k, v] of Object.entries(WARD_DEF)) if (c[k] === undefined) c[k] = Array.isArray(v) ? [...v] : v;
-  for (const [slot, w] of Object.entries(WARD)) { if (w.multi) c[slot] = (c[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === c[slot])) c[slot] = w.opts[0][0]; }
+  for (const [slot, w] of Object.entries(WARD)) { if (w.multi) c[slot] = (c[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === c[slot])) c[slot] = w.opts.some((o) => o[0] === WARD_DEF[slot]) ? WARD_DEF[slot] : w.opts[0][0]; } // removed in editor mode: swap to the default
 }
 function randomFit() { // RANDOMIZE FIT: a believable outfit, colors and carry-ons (keeps species, crime and mods)
   for (const [slot, w] of Object.entries(WARD)) {
@@ -4138,6 +4158,7 @@ function applyLoadout() {
 
 // ---- Shared hit logic ----
 function damageBot(dmg, head, point, dir) {
+  if (SW()) { const x = point ? swarmNearest(point, 2.5) : null; if (x) droneDamage(x, dmg, head, point, dir || _UP); return; } // DRONE HUNT: the drone at the hit point takes it
   if (bot.dead || match.state !== 'playing') return;
   if (bot.corrode > 0) dmg *= 1.15; // CORRODE
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
@@ -4162,6 +4183,7 @@ function dmgNumber(point, dmg, head) {
 }
 const botCenter = () => new THREE.Vector3(bot.pos.x, 1.2, bot.pos.z);
 function splash(point, radius, maxDmg, dir) { // area damage with falloff; returns true if VOLT was caught
+  if (SW()) return swarmSplash(point, radius, maxDmg, dir);
   const d = botCenter().distanceTo(point);
   if (bot.dead || d > radius || blocked(point.clone().setY(Math.max(point.y, 0.3)), botCenter())) return false;
   damageBot(maxDmg * (1 - 0.6 * d / radius), false, botCenter(), dir);
@@ -4200,7 +4222,8 @@ function updateProjs(dt) {
     _pr.set(p.mesh.position, step.clone().normalize()); _pr.far = len + 0.08;
     let hit = _pr.intersectObjects(solids, true)[0] || null;
     const next = p.mesh.position.clone().add(step);
-    if (!bot.dead) { // forgiving capsule hitbox around VOLT for projectiles
+    if (SW()) { const s = swarmSweep(p.mesh.position, step, p.hitR || 0.5); if (s && !(hit && s.k * len > hit.distance)) hit = { point: s.point, object: { userData: { part: s.head ? 'head' : 'body' } } }; }
+    else if (!bot.dead) { // forgiving capsule hitbox around VOLT for projectiles
       const o = p.mesh.position, h2 = step.x * step.x + step.z * step.z; // swept test: closest approach of this step to VOLT's axis
       const k = h2 > 1e-8 ? Math.max(0, Math.min(1, ((bot.pos.x - o.x) * step.x + (bot.pos.z - o.z) * step.z) / h2)) : 1;
       const q = o.clone().addScaledVector(step, k);
@@ -4383,6 +4406,7 @@ const railGlow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE
 railGlow.visible = false; railGlow.renderOrder = 5; scene.add(railGlow);
 // Light aim assist: if the shot passes within a couple of degrees of the rival, bend it onto them (head or chest, whichever is closer).
 function assistDir(dir, maxAng) {
+  if (SW()) return swarmAssist(dir, maxAng);
   if (bot.dead) return dir;
   const o = aimOrigin(dir); let best = null, ba = maxAng;
   for (const y of [1.25, 1.85]) {
@@ -4461,6 +4485,7 @@ function decal(point, normal, color, r, life) { // flat mark stuck to a surface 
 function hitNormal(hit) { return hit?.n || (hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null); }
 // ray vs VOLT's capsule (forgiving hitbox for hitscan weapons): returns { t, point, head } or null
 function rayBot(o, d, maxT) {
+  if (SW()) { const len = d.length() || 1, h = swarmRay(o, d.clone().divideScalar(len), maxT * len); if (h) h.t /= len; return h; }
   if (bot.dead) return null;
   const dx = d.x, dz = d.z, h2 = dx * dx + dz * dz; if (h2 < 1e-6) return null;
   const t = ((bot.pos.x - o.x) * dx + (bot.pos.z - o.z) * dz) / h2; if (t < 0 || t > maxT) return null;
@@ -4608,17 +4633,18 @@ function fireRail(muzzle, dir) {
 function fireLash(muzzle, dir) {
   sfx('zap');
   const RANGE = 12;
-  const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), c = botCenter().setY(bot.pos.y + 1.3);
+  const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  let c = botCenter().setY(bot.pos.y + 1.3), alive = !bot.dead;
+  if (SW()) { let bs = -1, b = null; for (const x of swarm.list) { const v = x.pos.clone().sub(eye), k = v.length(); if (k > RANGE) continue; const dt = look.dot(v.divideScalar(k)); if (dt > bs) { bs = dt; b = x; } } alive = !!b; if (b) c = b.pos.clone(); }
   const to = c.clone().sub(eye), d = to.length();
-  const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const cone = player.tether > 0 ? 0.7 : 0.42; // once latched, the tether is sticky
-  if (!bot.dead && d < RANGE && look.dot(to.normalize()) > Math.cos(cone) && !blocked(eye, c)) {
+  if (alive && d < RANGE && look.dot(to.normalize()) > Math.cos(cone) && !blocked(eye, c)) {
     if (!(player.tether > 0)) { stats.you.hits++; sfx('clang', 0.5); }
     player.tether = (player.tether || 0) + W().gap; player.tetherOff = 0.25;
     arcBolt(muzzle, c, 0xffe03a, 0.12); impact(c, 0xffe03a);
     if (Math.random() < 0.35) hitSparks(c, to, 3, 0xffe03a);
     damageBot(10, false, c, to);
-    if (player.tether >= 1.5 && !bot.dead) {
+    if (player.tether >= 1.5 && !bot.dead && !SW()) {
       player.tether = 0; bot.stun = 0.6; bot.seeTime = 0;
       beatPop('CIRCUIT!'); starBurst(c, 0xffe03a, 0.9); sfx('boom', 1.2); wardenSay('ht_tether');
     }
@@ -4756,9 +4782,10 @@ function buildLoadoutList() {
     return `<button class="lo-card" data-i="${i}" style="--c:${CAT_COLOR[g.cat]};--tilt:${i % 2 ? 2.5 : -2}deg">
       <span class="lo-icon">${svg(ICON[id])}</span>
       <span class="lo-cname">${WEAPONS[id].name}<small>${g.jp}</small></span>
-      <span class="lo-cat">${g.cat}</span><span class="lo-stamp-mini ${g.sponsor ? '' : 'cb'}">${g.custom ? 'HOMEMADE' : g.sponsor ? 'SPONSORED' : 'CONTRABAND'}</span></button>`;
+      <span class="lo-cat">${g.cat}</span><span class="lo-stamp-mini ${g.sponsor ? '' : 'cb'}">${g.custom ? 'HOMEMADE' : g.sponsor ? 'SPONSORED' : 'CONTRABAND'}</span>${edOn() ? edX('g:' + id) : ''}</button>`;
   }).join('');
   $('loList').querySelectorAll('.lo-card').forEach((b) => b.onclick = () => selectGear(+b.dataset.i));
+  if (edOn()) edWire($('loList'));
 }
 function selectGear(i, quiet = false) {
   lo.sel = (i + GEAR_ORDER.length) % GEAR_ORDER.length;
@@ -5102,7 +5129,7 @@ function gunRegister(g) {
     desc: `Homemade in the cell block from a ${parts.slice(0, -1).join(', ')} and a ${parts[parts.length - 1]}. Nobody approved it. It fires anyway.`,
     perks: [['bomb', 'HOMEMADE', `${n.body} body, ${n.head} head per hit. About ${n.dps} damage a second.`], ['next', 'TRIGGER', `${n.rpm} rounds a minute, ${n.mag}-round mag, ${n.reload} s reload.`], ['eye', T.name, T.desc + '.']],
     calls: [[[0, 0, L.tip + 0.04], pname('barrel'), 'バレル'], [[0, L.bot - 0.05, L.magZ], pname('mag'), 'マガジン'], [[0, 0, L.mid], pname('body'), 'ボディ']] };
-  if (!GEAR_ORDER.includes(id)) GEAR_ORDER.push(id);
+  if (!GEAR_ORDER.includes(id) && !(window.__edReady && ed.hidden.has('g:' + id))) GEAR_ORDER.push(id); // editor mode may have removed it
 }
 function gunUnregister(id) {
   for (const t of [WEAPONS, AUTO_GUNS, HANDLING, ICON, PV_COL, PLAYER_REACH, GEAR]) delete t[id];
@@ -5268,6 +5295,251 @@ const MODE_ICON = {
 let modeId = 'duel', diffId = 'normal';
 try { if (DIFF[localStorage.getItem('dustline.diff')]) diffId = localStorage.getItem('dustline.diff'); } catch (e) { /* storage unavailable */ }
 const MODE = () => MODES[match.mode || modeId];
+// ---------- DRONE HUNT: solo, endless drone swarms from every side ----------
+MODES.drones = { name: 'DRONE HUNT', jp: 'ドローン狩り', ch: '04', tag: 'SOLO · ENDLESS SWARMS', color: '#2bf0ff', clock: Infinity, sd: 0, hp: MAX_HP, drones: true,
+  desc: 'No rival, just drones. Swarms come in from every side, wave after wave, and each wave is faster, smarter and bigger. Points per drone, bonus for combos and quick kills. One life.' };
+MODE_ICON.drones = '<circle cx="32" cy="20" r="7" class="a"/><path d="M8 10h14M42 10h14M15 10v6l10 4M49 10v6l-10 4M20 32l6-6M44 32l-6-6" class="w"/>';
+const DRONE_T = {
+  gnat: { name: 'GNAT', hp: 20, r: 0.34, speed: 8.5, pts: 50, dmg: 6, from: 1, eye: 0xffe600 },
+  brick: { name: 'BRICK', hp: 120, r: 0.62, speed: 3.4, pts: 160, dmg: 18, armor: 0.6, from: 2, eye: 0xff7a1a },
+  spitter: { name: 'SPITTER', hp: 45, r: 0.44, speed: 5, pts: 110, dmg: 9, from: 3, eye: 0xff2e93 },
+  diver: { name: 'DIVER', hp: 35, r: 0.42, speed: 7, pts: 130, dmg: 30, from: 4, eye: 0xff3b2e },
+};
+const SW_DIFF = { easy: { hp: 0.8, dmg: 0.7 }, normal: { hp: 1, dmg: 1 }, hard: { hp: 1.25, dmg: 1.3 } };
+const SW = () => !!MODE().drones && match.state !== 'menu';
+const swarm = { list: [], shots: [], queue: [], wave: 0, spawnT: 0, breakT: 0, combo: 0, lastKill: -9, pts: 0, kills: 0, best: 0, quick: 0, byType: {}, waves: [], cur: null, lastBy: null };
+const swNow = () => performance.now() / 1000;
+const swGeo = {
+  ball: new THREE.SphereGeometry(1, 16, 12), hex: new THREE.CylinderGeometry(1, 1, 1, 6), disc: new THREE.CylinderGeometry(1, 1, 0.04, 14),
+  cone: new THREE.ConeGeometry(1, 1, 10), arm: new THREE.BoxGeometry(1, 0.06, 0.08), eye: new THREE.SphereGeometry(1, 10, 8),
+};
+const swMat = { body: toon(0x2a2d3a), plate: toon(0x4a4f5e), dark: toon(0x15141c), rotor: new THREE.MeshBasicMaterial({ color: 0xb8c0d8, transparent: true, opacity: 0.35, depthWrite: false }) };
+function swPart(geo, mat, s, p, ink = 0.02) { const m = new THREE.Mesh(geo, mat); m.scale.set(...s); m.position.set(...p); if (ink) outline(m, ink / Math.max(...s)); return m; }
+function droneMesh(type) { // original drone designs: dark bodies, one bright accent (the eye / lights)
+  const T = DRONE_T[type], g = new THREE.Group(), eyeMat = new THREE.MeshBasicMaterial({ color: T.eye }), rotors = [];
+  const rotor = (x, y, z, r) => { const d = swPart(swGeo.disc, swMat.rotor, [r, 1, r], [x, y, z], 0); g.add(d); rotors.push(d); if (x || z) { const a = swPart(swGeo.arm, swMat.dark, [Math.hypot(x, z), 1, 1], [x / 2, y - 0.03, z / 2], 0); a.rotation.y = -Math.atan2(z, x); g.add(a); } };
+  if (type === 'gnat') {
+    g.add(swPart(swGeo.ball, swMat.body, [0.2, 0.15, 0.24], [0, 0, 0]));
+    g.add(swPart(swGeo.eye, eyeMat, [0.07, 0.06, 0.05], [0, 0.01, 0.2], 0));
+    rotor(0.24, 0.08, 0, 0.12); rotor(-0.24, 0.08, 0, 0.12);
+    g.add(swPart(swGeo.cone, swMat.dark, [0.04, 0.16, 0.04], [0, -0.16, -0.05], 0));
+  } else if (type === 'brick') {
+    g.add(swPart(swGeo.hex, swMat.plate, [0.46, 0.42, 0.46], [0, 0, 0]));
+    g.add(swPart(swGeo.hex, swMat.dark, [0.5, 0.08, 0.5], [0, 0.22, 0]));
+    g.add(swPart(swGeo.hex, swMat.dark, [0.5, 0.08, 0.5], [0, -0.22, 0]));
+    g.add(swPart(swGeo.arm, eyeMat, [0.36, 1.2, 0.6], [0, 0.04, 0.42], 0)); // visor slit
+    for (const [x, z] of [[0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) rotor(x, 0.3, z, 0.22);
+  } else if (type === 'spitter') {
+    g.add(swPart(swGeo.ball, swMat.body, [0.3, 0.26, 0.3], [0, 0, 0]));
+    g.add(swPart(swGeo.eye, eyeMat, [0.1, 0.1, 0.06], [0, 0.04, 0.27], 0));
+    const gun = swPart(swGeo.hex, swMat.dark, [0.06, 0.3, 0.06], [0, -0.22, 0.14]); gun.rotation.x = Math.PI / 2; g.add(gun);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 6, 24), swMat.dark); ring.rotation.x = Math.PI / 2; ring.position.y = 0.1; g.add(ring);
+    rotor(0, 0.24, 0, 0.36);
+  } else { // diver: a dart that hangs nose-down before it drops
+    const body = swPart(swGeo.cone, swMat.body, [0.2, 0.62, 0.2], [0, 0, 0]); body.rotation.x = Math.PI; g.add(body);
+    for (let i = 0; i < 3; i++) { const f = swPart(swGeo.arm, swMat.plate, [0.3, 1, 1], [0, 0.22, 0], 0); f.rotation.y = i * Math.PI / 3; g.add(f); }
+    g.add(swPart(swGeo.eye, eyeMat, [0.07, 0.07, 0.07], [0, -0.2, 0.12], 0));
+    rotor(0, 0.36, 0, 0.3);
+  }
+  g.userData = { rotors, eyeMat, eye: T.eye };
+  return g;
+}
+function swarmClear() {
+  for (const d of swarm.list) scene.remove(d.mesh); for (const s of swarm.shots) scene.remove(s.mesh);
+  swarm.list.length = 0; swarm.shots.length = 0; swarm.queue.length = 0;
+}
+function swarmReset() {
+  swarmClear(); Object.assign(swarm, { wave: 0, spawnT: 0, breakT: 2.2, combo: 0, lastKill: -9, pts: 0, kills: 0, best: 0, quick: 0, byType: {}, waves: [], cur: null, lastBy: null });
+  for (const k of Object.keys(DRONE_T)) swarm.byType[k] = { spawned: 0, kills: 0, dmgToYou: 0, shotsAtYou: 0, hitsOnYou: 0 };
+  // no convict rival: park the bot out of the arena
+  bot.dead = true; bot.death = null; bot.hp = 0; bot.pos.set(0, -50, 0); botMesh.visible = false;
+  rival.name = 'DRONE SWARM'; $('botName').textContent = 'SWARM'; document.body.classList.add('dronehunt'); updateSwarmHud();
+}
+function swarmWave() { // build the next wave's spawn queue: more drones, new types unlock, everything a bit faster and smarter
+  const w = ++swarm.wave; swarm.cur = { wave: w, t0: swNow(), kills: 0, dmgTaken: 0, shots0: stats.you.shots, hits0: stats.you.hits, pts0: swarm.pts };
+  const n = Math.min(40, 4 + 2 * w), q = [];
+  const wt = { gnat: 1, brick: w >= 2 ? 0.2 + 0.03 * w : 0, spitter: w >= 3 ? 0.28 + 0.03 * w : 0, diver: w >= 4 ? 0.22 + 0.03 * w : 0 };
+  for (const [k, T] of Object.entries(DRONE_T)) if (T.from === w) q.push(k); // every new type shows up the wave it unlocks
+  const tot = Object.values(wt).reduce((a, b) => a + b, 0);
+  while (q.length < n) { let r = Math.random() * tot; for (const [k, v] of Object.entries(wt)) { if ((r -= v) <= 0) { q.push(k); break; } } }
+  for (let i = q.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [q[i], q[j]] = [q[j], q[i]]; }
+  // spawn in small packs from random sides, so pressure comes from every direction
+  swarm.queue = []; let side = 0, edge = 0;
+  q.forEach((t, i) => { if (i % 3 === 0) { side = (Math.random() * 4) | 0; edge = (Math.random() * 2 - 1) * (ARENA - 4); } swarm.queue.push({ t, side, edge: edge + (Math.random() - 0.5) * 6 }); });
+  swarm.spawnT = 0.2; match.round = w;
+  banner(`WAVE ${w}`, `${n} DRONES INBOUND · ${q.filter((t, i) => q.indexOf(t) === i).map((t) => DRONE_T[t].name).join(' · ')}`); hype(0.5); sfx('boom', 0.6);
+  setTimeout(() => { if (match.state === 'playing' && SW()) banner(''); }, 1700);
+  updateSwarmHud();
+}
+function swarmSpawn(e) {
+  const T = DRONE_T[e.t], w = swarm.wave, dm = SW_DIFF[match.baseDiff] || SW_DIFF.normal, L = ARENA - 1;
+  const pos = new THREE.Vector3(e.side === 0 ? L : e.side === 1 ? -L : e.edge, 5 + Math.random() * 4, e.side === 2 ? L : e.side === 3 ? -L : e.edge);
+  pos.x = Math.max(-L, Math.min(L, pos.x)); pos.z = Math.max(-L, Math.min(L, pos.z));
+  const mesh = droneMesh(e.t); mesh.position.copy(pos); scene.add(mesh);
+  const hp = Math.round(T.hp * dm.hp * (1 + 0.04 * (w - 1)));
+  swarm.list.push({ type: e.t, T, hp, max: hp, pos, vel: new THREE.Vector3(), mesh, born: swNow(), cd: 1 + Math.random(), side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6, state: 'fly', st: 0, flash: 0, chk: 0, climb: 0, juke: 0 });
+  swarm.byType[e.t].spawned++;
+}
+const swSpeed = () => Math.min(1.9, 1 + 0.07 * (swarm.wave - 1)); // faster every wave
+const swSmart = () => Math.min(1, (swarm.wave - 1) / 8); // 0 = dumb homing, 1 = flanks, leads shots, dodges your aim
+const swDmg = (T) => T.dmg * (SW_DIFF[match.baseDiff] || SW_DIFF.normal).dmg * (1 + 0.03 * (swarm.wave - 1));
+function swHurt(d, dmg, big) { swarm.lastBy = d.type; swarm.byType[d.type].dmgToYou += dmg; swarm.byType[d.type].hitsOnYou++; if (swarm.cur) swarm.cur.dmgTaken += dmg; hurtPlayer(dmg, d.pos.clone(), big); }
+function updateSwarm(dt) {
+  if (!MODE().drones || match.state === 'menu') { if (swarm.list.length || swarm.shots.length) swarmClear(); return; }
+  const now = swNow(), t = now;
+  for (const d of swarm.list) { // looks first, so they keep hovering between waves and after the run
+    for (const r of d.mesh.userData.rotors) r.rotation.y += dt * 40;
+    d.flash = Math.max(0, d.flash - dt * 5); const s = 1 + d.flash * 0.18; d.mesh.scale.set(s, 1 + d.flash * 0.1, s);
+    const blink = d.state === 'lock' ? (Math.sin(now * 26) > 0 ? 0xffffff : d.mesh.userData.eye) : d.charge > 0 ? 0xffffff : d.flash > 0.4 ? 0xffffff : d.mesh.userData.eye;
+    d.mesh.userData.eyeMat.color.setHex(blink);
+  }
+  if (match.state !== 'playing') { for (const d of swarm.list) { d.pos.y += Math.sin(t * 2 + d.ph) * dt * 0.3; d.mesh.position.copy(d.pos); } return; }
+  // waves: a short breather, then the next one streams in
+  if (!swarm.list.length && !swarm.queue.length) {
+    if (swarm.wave > 0 && swarm.cur && !swarm.cur.done) swarmWaveClear();
+    if ((swarm.breakT -= dt) <= 0) swarmWave();
+  }
+  if (swarm.queue.length && (swarm.spawnT -= dt) <= 0) { swarmSpawn(swarm.queue.shift()); swarm.spawnT = 0.55 / (1 + 0.06 * swarm.wave); }
+  const P = playerAimPoint(), sp = swSpeed(), sm = swSmart(), look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), L = ARENA - 0.8;
+  for (let i = swarm.list.length - 1; i >= 0; i--) {
+    const d = swarm.list[i], T = d.T, to = P.clone().sub(d.pos), dist = to.length(), dir = to.clone().divideScalar(dist || 1);
+    d.cd -= dt; d.st += dt; d.charge = Math.max(0, (d.charge || 0) - dt);
+    const want = new THREE.Vector3(); let speed = T.speed * sp, steer = 3;
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(d.side);
+    if (d.type === 'gnat') {
+      want.copy(dir); if (dist > 4) want.addScaledVector(side, 0.35 + sm * 0.6 * Math.min(1, dist / 12)).addScaledVector(side, Math.sin(t * 5 + d.ph) * 0.5);
+      if (d.cd <= 0 && dist < 0.95) { swHurt(d, swDmg(T), false); sfx('zap', 0.6); d.cd = 0.9; d.vel.copy(dir).multiplyScalar(-9).setY(3); }
+      steer = 5;
+    } else if (d.type === 'brick') {
+      want.copy(dir); if (d.cd > 0.6) want.negate();
+      if (d.cd <= 0 && dist < 1.3) { swHurt(d, swDmg(T), true); sfx('clang', 1); addShake(0.15); player.vel.addScaledVector(dir.clone().setY(0).normalize(), 7); d.cd = 1.6; d.vel.copy(dir).multiplyScalar(-5); }
+      steer = 1.5;
+    } else if (d.type === 'spitter') {
+      const flat = Math.hypot(to.x, to.z), hy = 3.6 + Math.sin(d.ph) * 1.2;
+      want.copy(side).multiplyScalar(0.9); if (flat < 10) want.addScaledVector(dir, -1); else if (flat > 18) want.addScaledVector(dir, 1);
+      want.y += (P.y + hy - d.pos.y) * 0.5;
+      if (d.cd <= 0.25 && !d.charge && dist < 32 && d.cd > 0) d.charge = 0.25; // eye flashes white just before it fires
+      if (d.cd <= 0 && dist < 32) { d.cd = (2.4 - sm * 0.9) * (0.8 + Math.random() * 0.4); if (!blocked(d.pos, P)) swShoot(d, P, sm); }
+      speed *= 0.8;
+    } else { // diver: climb above you, lock, drop
+      if (d.state === 'fly') { const above = new THREE.Vector3(player.pos.x + d.side * 3, 10, player.pos.z + 2).sub(d.pos); want.copy(above).normalize(); if (above.length() < 2.5 || d.st > 4.5) { d.state = 'lock'; d.st = 0; sfx('disc', 0.5); } }
+      else if (d.state === 'lock') { speed = 0.5; want.set(0, 0, 0); if (d.st > 0.75 - sm * 0.25) { const aimAt = player.pos.clone().addScaledVector(player.vel, 0.45 * sm).setY(player.pos.y + 0.6); d.vel.copy(aimAt.sub(d.pos).normalize().multiplyScalar(19 * Math.min(1.4, sp))); d.state = 'dive'; d.st = 0; } }
+      else { d.mesh.position.copy(d.pos.addScaledVector(d.vel, dt)); d.mesh.lookAt(d.pos.clone().add(d.vel)); d.mesh.rotateX(Math.PI / 2);
+        if (d.pos.y < 0.4 || d.st > 2 || P.distanceTo(d.pos) < 1.1 || (d.chk -= dt) <= 0 && (d.chk = 0.05, blocked(d.pos, d.pos.clone().addScaledVector(d.vel, 0.06)))) swBoom(d, false);
+        continue; }
+    }
+    // dodge: smarter drones juke sideways when you hold your crosshair on them
+    if (sm > 0.25 && d.type !== 'brick' && (d.juke -= dt) <= 0 && dist < 30) { const a = look.angleTo(d.pos.clone().sub(camera.position).normalize()); if (a < 0.06) { d.vel.addScaledVector(side, (5 + 5 * sm) * (Math.random() < 0.5 ? -1 : 1)); d.juke = 1.6 - sm * 0.7; } }
+    // separation + walls: don't stack up, climb over cover
+    for (const o of swarm.list) if (o !== d) { const dx = d.pos.x - o.pos.x, dy = d.pos.y - o.pos.y, dz = d.pos.z - o.pos.z, q = dx * dx + dy * dy + dz * dz, rr = (T.r + o.T.r) * 1.6; if (q < rr * rr && q > 1e-6) { const k = (rr - Math.sqrt(q)) * 2; want.x += dx * k; want.y += dy * k * 0.5; want.z += dz * k; } }
+    if ((d.chk -= dt) <= 0) { d.chk = 0.25; d.climb = blocked(d.pos, d.pos.clone().addScaledVector(want.clone().normalize(), 1.6)) ? 1 : 0; }
+    if (d.climb) want.y += 1.4;
+    if (d.type !== 'spitter' && d.type !== 'diver' && dist > 3) want.y += (P.y + 0.3 - d.pos.y) * 0.1;
+    want.normalize().multiplyScalar(speed);
+    d.vel.lerp(want, Math.min(1, steer * dt));
+    d.pos.addScaledVector(d.vel, dt);
+    d.pos.x = Math.max(-L, Math.min(L, d.pos.x)); d.pos.z = Math.max(-L, Math.min(L, d.pos.z)); d.pos.y = Math.max(0.7, Math.min(14, d.pos.y));
+    d.mesh.position.copy(d.pos); d.mesh.position.y += Math.sin(t * 7 + d.ph) * 0.04;
+    d.mesh.rotation.set(Math.min(0.5, d.vel.length() * 0.04), Math.atan2(dir.x, dir.z), -d.vel.dot(side) * 0.03);
+  }
+  for (let i = swarm.shots.length - 1; i >= 0; i--) { // spitter bolts
+    const s = swarm.shots[i], prev = s.pos.clone(); s.life -= dt; s.pos.addScaledVector(s.vel, dt); s.mesh.position.copy(s.pos);
+    const px = s.pos.x - player.pos.x, pz = s.pos.z - player.pos.z;
+    if (player.hp > 0 && px * px + pz * pz < 0.45 * 0.45 && s.pos.y > player.pos.y && s.pos.y < player.pos.y + 1.9) { const d = { type: 'spitter', pos: prev }; swHurt(d, s.dmg, false); impact(s.pos, 0xff2e93); s.life = 0; }
+    else if (s.pos.y < 0.05 || (s.chk = (s.chk || 0) + 1) % 2 === 0 && blocked(prev, s.pos)) { impact(s.pos, 0xff2e93); s.life = 0; }
+    if (s.life <= 0) { scene.remove(s.mesh); swarm.shots.splice(i, 1); }
+  }
+  updateSwarmHud();
+}
+function swShoot(d, P, sm) {
+  const speed = 20 + swarm.wave * 0.6, aim = P.clone().setY(P.y - 0.25);
+  if (sm > 0.35) aim.addScaledVector(player.vel, (d.pos.distanceTo(P) / speed) * sm); // leads your movement on later waves
+  aim.x += (Math.random() - 0.5) * (1.4 - sm); aim.z += (Math.random() - 0.5) * (1.4 - sm);
+  const mesh = new THREE.Mesh(swGeo.eye, new THREE.MeshBasicMaterial({ color: 0xff2e93 })); mesh.scale.setScalar(0.1);
+  const pos = d.pos.clone(); mesh.position.copy(pos); scene.add(mesh);
+  swarm.shots.push({ pos, vel: aim.sub(pos).normalize().multiplyScalar(speed), mesh, life: 3, dmg: swDmg(d.T) });
+  swarm.byType.spitter.shotsAtYou++; sfx('orb', 0.35);
+}
+function swBoom(d, byYou) { // diver detonation: hurts you if it lands close; shot down in the air it also takes nearby drones with it
+  const p = d.pos.clone(), R = 2.8; swRemove(d);
+  starBurst(p.clone().setY(Math.max(0.5, p.y)), 0xff7a1a, 1.4); boostRing(p, 0xff7a1a); sfx('boom', 1.1); addShake(0.12);
+  const pc = playerAimPoint(), dd = pc.distanceTo(p);
+  if (dd < R && player.hp > 0) swHurt(d, swDmg(d.T) * (byYou ? 0.4 : 1) * (1 - 0.5 * dd / R), true);
+  if (byYou) for (const o of [...swarm.list]) { const k = o.pos.distanceTo(p); if (k < R + o.T.r) droneDamage(o, 60 * (1 - 0.5 * k / R), false, o.pos.clone(), o.pos.clone().sub(p).normalize(), true); }
+}
+function swRemove(d) { const i = swarm.list.indexOf(d); if (i >= 0) swarm.list.splice(i, 1); scene.remove(d.mesh); }
+function droneDamage(d, dmg, head, point, dir, chain) {
+  if (d.hp <= 0 || match.state !== 'playing') return;
+  if (d.T.armor) dmg *= d.T.armor;
+  if (head) dmg *= 1.25;
+  dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1));
+  stats.you.dmg += Math.min(Math.max(d.hp, 0), dmg); if (head) stats.you.heads++; dmgNumber(point, dmg, head);
+  d.hp -= dmg; d.flash = 1; showHit(head); sfx(head ? 'head' : 'hit', 0.7);
+  hitSparks(point, dir, head ? 10 : 6, d.T.armor ? 0xffe0a0 : d.mesh.userData.eye); if (d.T.armor) sfx('clang', 0.5);
+  if (d.type !== 'brick') d.vel.addScaledVector(dir, 2.5);
+  if (d.hp <= 0) droneKill(d, chain);
+}
+function droneKill(d, chain) {
+  const now = swNow(), T = d.T, w = swarm.wave;
+  swarm.combo = now - swarm.lastKill < 2.5 ? swarm.combo + 1 : 1; swarm.lastKill = now; swarm.best = Math.max(swarm.best, swarm.combo);
+  const quick = now - d.born < 4, mult = Math.min(3, 1 + 0.25 * (swarm.combo - 1));
+  const pts = Math.round(T.pts * (1 + 0.1 * (w - 1)) * mult * (quick ? 1.5 : 1) * (DIFF_MUL[match.baseDiff] || 1));
+  swarm.pts += pts; swarm.kills++; if (quick) swarm.quick++; swarm.byType[d.type].kills++; if (swarm.cur) swarm.cur.kills++; stats.you.kills++;
+  beatPop(`+${pts}${swarm.combo > 1 ? ` · x${swarm.combo} COMBO` : ''}${quick ? ' · QUICK' : ''}${chain ? ' · CHAIN' : ''}`);
+  hype(0.15 + Math.min(0.5, swarm.combo * 0.05), 'mint');
+  if (d.type === 'diver') { swBoom(d, true); return; }
+  const p = d.pos.clone(); swRemove(d);
+  starBurst(p, d.mesh.userData.eye, 0.5 + T.r); hitSparks(p, _UP, 10, d.mesh.userData.eye); dustPuff(p.clone().setY(Math.max(0.2, p.y - 0.4)), 3, 0.18); sfx('boom', 0.45);
+  if (d.type === 'brick' && Math.random() < 0.4) dropHeal(p);
+}
+function swarmWaveClear() {
+  const c = swarm.cur; c.done = true; c.time = Math.round((swNow() - c.t0) * 10) / 10;
+  const clean = c.dmgTaken < 1, bonus = Math.round(250 * c.wave * (clean ? 1.5 : 1) * (DIFF_MUL[match.baseDiff] || 1));
+  swarm.pts += bonus; match.you++;
+  swarm.waves.push({ wave: c.wave, time_s: c.time, kills: c.kills, dmg_taken: Math.round(c.dmgTaken), shots: stats.you.shots - c.shots0, hits: stats.you.hits - c.hits0, pts: swarm.pts - c.pts0 });
+  commitRound(true);
+  player.hp = Math.min(pMax(), player.hp + 25); player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1);
+  banner(`WAVE ${c.wave} CLEARED`, `+${bonus}${clean ? ' · CLEAN WAVE' : ''} · +25 HP`); hype(0.8);
+  setTimeout(() => { if (match.state === 'playing' && SW()) banner(''); }, 1500);
+  swarm.breakT = 3;
+}
+// hit tests used by the weapons (rays, projectile sweeps, splash, aim assist)
+function swarmRay(o, d, maxT) {
+  let best = null;
+  for (const x of swarm.list) {
+    const r = x.T.r * 1.2, oc = x.pos.clone().sub(o), tc = oc.dot(d); if (tc < 0) continue;
+    const q = oc.lengthSq() - tc * tc; if (q > r * r) continue;
+    const t = tc - Math.sqrt(r * r - q); if (t > maxT || (best && t > best.t)) continue;
+    best = { t, point: o.clone().addScaledVector(d, Math.max(0, t)), head: q < (x.T.r * 0.35) ** 2, drone: x };
+  }
+  return best;
+}
+function swarmSweep(o, step, hitR) {
+  const len2 = step.lengthSq(); let best = null;
+  for (const x of swarm.list) {
+    const k = len2 > 1e-8 ? Math.max(0, Math.min(1, x.pos.clone().sub(o).dot(step) / len2)) : 1, q = o.clone().addScaledVector(step, k), dd = q.distanceTo(x.pos);
+    if (dd < x.T.r + hitR * 0.5 && (!best || k < best.k)) best = { k, point: q, head: dd < x.T.r * 0.35 };
+  }
+  return best;
+}
+function swarmNearest(p, maxD = Infinity) { let b = null, bd = maxD; for (const x of swarm.list) { const d = x.pos.distanceTo(p) - x.T.r; if (d < bd) { bd = d; b = x; } } return b; }
+function swarmSplash(point, radius, maxDmg, dir) {
+  let any = false, src = point.clone().setY(Math.max(point.y, 0.3));
+  for (const x of [...swarm.list]) { const d = x.pos.distanceTo(point) - x.T.r * 0.5; if (d > radius || blocked(src, x.pos)) continue; any = true; droneDamage(x, maxDmg * (1 - 0.6 * Math.max(0, d) / radius), false, x.pos.clone(), dir); }
+  return any;
+}
+function swarmAssist(dir, maxAng) {
+  const o = aimOrigin(dir); let best = null, ba = maxAng;
+  for (const x of swarm.list) { const to = x.pos.clone().sub(o), d = to.length(); if (d > 60) continue; const a = dir.angleTo(to.clone().normalize()); if (a < ba && !blocked(o, o.clone().addScaledVector(to, (d - 0.4) / d))) { ba = a; best = to; } }
+  return best ? dir.clone().lerp(best.normalize(), 0.75).normalize() : dir;
+}
+function updateSwarmHud() {
+  const el = $('swHud'); if (!el) return;
+  if (!SW()) { el.classList.add('hidden'); return; }
+  const left = swarm.list.length + swarm.queue.length, cmb = swNow() - swarm.lastKill < 2.5 && swarm.combo > 1;
+  el.innerHTML = `<span><em>SCORE</em><b>${swarm.pts.toLocaleString('en-US')}</b></span><span><em>WAVE ${Math.max(1, swarm.wave)}</em><b>${left}</b><small>DRONES LEFT</small></span><span class="${cmb ? 'hot' : ''}"><em>COMBO</em><b>x${cmb ? swarm.combo : 1}</b><small>${swarm.kills} DOWN</small></span>`;
+  el.classList.remove('hidden');
+}
 // game mode: a small pop-up over the lobby's mode button (no separate screen)
 function renderModePop() {
   $('modePop').innerHTML = '<em>GAME MODE</em>' + Object.entries(MODES).map(([id, m]) => `
@@ -5373,6 +5645,7 @@ function crChanged(rebuild = true) {
   if (fighterId === 'custom') { applyLoadout(); if (rebuild) crModel(); }
   crRender();
 }
+const edOn = () => !!(window.__edReady && ed.on);
 function chip(slot, id, label, on, extra = '') { return `<button class="cr-chip ${on ? 'on' : ''}" data-slot="${slot}" data-id="${id}" ${extra}>${label}</button>`; }
 function crRender() {
   const f = F(), preset = crPresetOn(), kind = custom.kind;
@@ -5397,13 +5670,13 @@ function crRender() {
       COL_SLOT[slot].map(([hex, n], i) => chip(slot, i, `<i class="dot" style="background:${hex}"></i>${n}`, (custom[slot] ?? 0) === i)).join('') +
       (slot === 'led' ? '' : `<label class="cr-chip cr-pick ${typeof custom[slot] === 'string' ? 'on' : ''}"><input type="color" data-pick="${slot}" value="${colHex(custom[slot] ?? 0, COL_SLOT[slot])}">PICK ANY COLOR</label>`) + `</div></div>`;
     if (WARD[slot]) { const w = WARD[slot], on = (id) => (w.multi ? (custom[slot] || []).includes(id) : custom[slot] === id);
-      return `<div class="cr-slot"><h4>${w.label}<small>${w.jp}</small></h4><div class="cr-chips">` + w.opts.map((o) => chip(slot, o[0], (w.multi ? (on(o[0]) ? '☑ ' : '☐ ') : '') + o[1], on(o[0]))).join('') + `</div></div>`; }
+      return `<div class="cr-slot"><h4>${w.label}<small>${w.jp}</small></h4><div class="cr-chips">` + (edOn() ? ED_ALL.w[slot] : w.opts).map((o) => { const key = `w:${slot}:${o[0]}`; return edOn() && edOff(key) ? edGhost(key, o[1]) : chip(slot, o[0], (w.multi ? (on(o[0]) ? '☑ ' : '☐ ') : '') + o[1] + (edOn() ? edX(key) : ''), on(o[0])); }).join('') + `</div></div>`; }
     if (slot === 'skin') return `<div class="cr-slot"><h4>${kind === 'Robot' ? 'CHASSIS FINISH' : kind === 'Humanoid' ? 'BIO-MOD TINT' : 'SKIN TONE'}<small>肌</small></h4><div class="cr-chips">` +
       SKINS[kind].map(([hex, n], i) => chip('skin', i, `<i class="dot" style="background:${hex}"></i>${n}`, custom.skin === i)).join('') + `</div></div>`;
     if (slot === 'pal') return `<div class="cr-slot"><h4>GRIMY BASE + ACCENT PALETTE<small>配色</small></h4><div class="cr-pals">` +
       PALETTES.map((p, i) => `<button class="cr-pal ${custom.pal === i ? 'on' : ''}" data-slot="pal" data-id="${i}" title="${p.name}">${p.c.map((c) => `<i style="background:${c}"></i>`).join('')}<small>${p.name}</small></button>`).join('') + `</div></div>`;
     const m = MODS[slot];
-    return `<div class="cr-slot"><h4>${m.label}<small>${m.jp}</small></h4><div class="cr-chips">` + m.opts.filter((o) => o[2].includes(kind)).map((o) => chip(slot, o[0], o[1], custom[slot] === o[0])).join('') + `</div></div>`;
+    return `<div class="cr-slot"><h4>${m.label}<small>${m.jp}</small></h4><div class="cr-chips">` + (edOn() ? ED_ALL.m[slot] : m.opts).filter((o) => o[2].includes(kind)).map((o) => { const key = `m:${slot}:${o[0]}`; return edOn() && edOff(key) ? edGhost(key, o[1]) : chip(slot, o[0], o[1] + (edOn() ? edX(key) : ''), custom[slot] === o[0]); }).join('') + `</div></div>`;
   };
   const tab = CR_TABS.find((t) => t[0] === cr.tab) || CR_TABS[0];
   $('crMods').innerHTML = `<nav class="cr-tabs">${CR_TABS.map(([id, n]) => `<button class="cr-tab ${id === tab[0] ? 'on' : ''}" data-tab="${id}" title="${n}"><svg viewBox="0 0 24 24" aria-hidden="true">${CR_ICON[id]}</svg>${n}</button>`).join('')}</nav>` +
@@ -5417,6 +5690,7 @@ function crRender() {
     if (slot === 'body' && custom.body === 'f' && custom.beard !== 'clean') custom.beard = 'clean';
     uiSound('click'); toCustom(false); crChanged(); b.classList.add('slam');
   });
+  if (edOn()) edWire($('crMods'));
   $('crMods').querySelectorAll('[data-pick]').forEach((inp) => inp.onchange = () => { custom[inp.dataset.pick] = inp.value.toLowerCase(); uiSound('click'); toCustom(false); crChanged(); });
   const wn = (slot) => (WARD[slot].opts.find((o) => o[0] === custom[slot]) || [, '—'])[1];
   $('crRecord').innerHTML = f.custom ? `<em>INTAKE RECORD</em>` + [['BUILD', modName('build', custom.build)], ['HAIR', kind === 'Robot' ? '—' : wn('hair')], ['TOP', wn('shirt')], ['PANTS', wn('pants')], ['SHOES', wn('shoes')], ['CARRY', (custom.props || []).length ? custom.props.map((id) => WARD.props.opts.find((o) => o[0] === id)[1]).join(', ') : 'NOTHING'], ['COLLAR', modName('scar', custom.scar)]].map(([k, v]) => `<span><b>${k}</b>${v}</span>`).join('') : `<em>INTAKE RECORD</em><span>${f.tag}</span>`;
@@ -6133,7 +6407,7 @@ function tick() {
     }
     updatePlayer(dt);
     updateBot(dt);
-    if (!paused) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); }
+    if (!paused) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); }
     updateHud();
   } else {
     // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
@@ -6165,7 +6439,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, swarm, droneDamage, swarmRay, loadHS };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -6312,14 +6586,17 @@ function renderSlots() {
   $('slots').innerHTML = `<section class="sl-left"><h3>${custom.name || 'NO-NAME'} <span>// LOADOUT</span></h3><p class="sl-help">Pick a slot, then pick one item for it. The item goes straight into this convict's loadout.</p>${card('weapon')}${card('nade')}
       <button type="button" class="sl-done" id="slDone">DONE <span>▶</span></button></section>
     <section class="sl-right"><h4>CHOOSE ${d.label}</h4><div class="sl-grid">` +
-    d.ids().map((id) => {
+    (edOn() ? (sl.slot === 'weapon' ? edGear() : ED_ALL.n) : d.ids()).map((id) => {
+      const key = (sl.slot === 'weapon' ? 'g:' : 'n:') + id;
+      if (edOn() && edOff(key)) return `<button type="button" class="sl-opt ed-off" data-ed-restore="${key}"><b>↺ ${d.name(id)}</b><small>REMOVED · CLICK TO RESTORE</small></button>`;
       const on = id === cur, col = sl.slot === 'weapon' ? CAT_COLOR[GEAR[id].cat] : '#' + new THREE.Color(NADES[id].color).getHexString();
       const icon = sl.slot === 'weapon' ? svg(ICON[id]) : `<i class="sl-dot" style="background:${col}"></i>`;
       const sub = sl.slot === 'weapon' ? GEAR[id].cat : NADES[id].desc;
-      return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:${col}"><span class="sl-icon">${icon}</span><b>${d.name(id)}</b><small>${sub}</small><span class="sl-tag">${on ? '✓ IN LOADOUT' : '+ ADD TO LOADOUT'}</span></button>`;
+      return `<button type="button" class="sl-opt ${on ? 'on' : ''}" data-id="${id}" style="--c:${col}"><span class="sl-icon">${icon}</span><b>${d.name(id)}</b><small>${sub}</small><span class="sl-tag">${on ? '✓ IN LOADOUT' : '+ ADD TO LOADOUT'}</span>${edOn() ? edX(key) : ''}</button>`;
     }).join('') + `</div></section>`;
   $('slots').querySelectorAll('.sl-slot').forEach((b) => b.onclick = () => { sl.slot = b.dataset.slot; uiSound('click'); renderSlots(); });
-  $('slots').querySelectorAll('.sl-opt').forEach((b) => b.onclick = () => slotEquip(sl.slot, b.dataset.id));
+  $('slots').querySelectorAll('.sl-opt:not(.ed-off)').forEach((b) => b.onclick = () => slotEquip(sl.slot, b.dataset.id));
+  if (edOn()) edWire($('slots'));
   $('slDone').onclick = () => { uiSound('click'); lbOpen('lobby'); };
 }
 $('hubNew').onclick = hubNew;
@@ -6466,6 +6743,79 @@ function renderNadePick() {
   el.querySelectorAll('button').forEach((b) => b.onclick = () => { setNade(b.dataset.n); uiSound('click'); });
 }
 renderNadePick();
+// ---------- EDITOR MODE (dev): hide customization options from the game; nothing is deleted, everything can be restored ----------
+const ED_KEY = 'deadair.editor';
+const ed = { on: false, hidden: new Set() };
+try { const r = JSON.parse(localStorage.getItem(ED_KEY) || '{}'); ed.on = !!r.on; ed.hidden = new Set(Array.isArray(r.hidden) ? r.hidden : []); } catch (e) { /* storage unavailable */ }
+const ED_ALL = { w: {}, m: {}, g: GEAR_ORDER.filter((id) => !id.startsWith('g_')), n: [...NADE_ORDER] };
+for (const [s, w] of Object.entries(WARD)) ED_ALL.w[s] = [...w.opts];
+for (const [s, m] of Object.entries(MODS)) ED_ALL.m[s] = [...m.opts];
+const edGear = () => [...ED_ALL.g, ...guns.map((g) => g.id).filter((id) => WEAPONS[id])];
+const edOff = (key) => ed.hidden.has(key);
+function edStore() { try { localStorage.setItem(ED_KEY, JSON.stringify({ on: ed.on, hidden: [...ed.hidden] })); } catch (e) { /* storage unavailable */ } }
+function edLabel(key) { // "HAIRSTYLE: TALL MOHAWK" etc.
+  const [k, a, b] = key.split(':');
+  if (k === 'w') { const o = (ED_ALL.w[a] || []).find((x) => x[0] === b); return [WARD[a]?.label || a, o ? o[1] : b]; }
+  if (k === 'm') { const o = (ED_ALL.m[a] || []).find((x) => x[0] === b); return [MODS[a]?.label || a, o ? o[1] : b]; }
+  if (k === 'g') return ['WEAPON', WEAPONS[a]?.name || a];
+  if (k === 'n') return ['THROWABLE', NADES[a]?.name || a];
+  return ['?', key];
+}
+function edCanHide(key) { // never leave a slot empty
+  const [k, a, b] = key.split(':');
+  if (k === 'w') return WARD[a].multi || WARD[a].opts.filter((o) => o[0] !== b).length >= 1;
+  if (k === 'm') { const o = ED_ALL.m[a].find((x) => x[0] === b); return o[2].every((kind) => MODS[a].opts.some((x) => x[0] !== b && x[2].includes(kind))); }
+  if (k === 'g') return GEAR_ORDER.filter((id) => id !== a).length >= 1;
+  if (k === 'n') return NADE_ORDER.filter((id) => id !== a).length >= 1;
+  return false;
+}
+function edApply() { // rebuild the visible option lists, then swap anything a convict was wearing that is now removed
+  for (const s of Object.keys(ED_ALL.w)) WARD[s].opts = ED_ALL.w[s].filter((o) => !edOff(`w:${s}:${o[0]}`));
+  for (const s of Object.keys(ED_ALL.m)) MODS[s].opts = ED_ALL.m[s].filter((o) => !edOff(`m:${s}:${o[0]}`));
+  const g = edGear().filter((id) => !edOff('g:' + id)); GEAR_ORDER.length = 0; GEAR_ORDER.push(...g);
+  const n = ED_ALL.n.filter((id) => !edOff('n:' + id)); NADE_ORDER.length = 0; NADE_ORDER.push(...n);
+  let changed = false;
+  const fixEntry = (c) => { const before = JSON.stringify(c); fixCustom(c); return before !== JSON.stringify(c); };
+  for (const e of roster) {
+    if (e.c && fixEntry(e.c)) changed = true;
+    if (e.w && !GEAR_ORDER.includes(e.w)) { e.w = GEAR_ORDER[0]; changed = true; }
+    if (e.n && !NADE_ORDER.includes(e.n)) { e.n = NADE_ORDER[0]; changed = true; }
+  }
+  if (changed) rosterStore();
+  if (fixEntry(custom)) { FIGHTERS.custom = customFighter(); saveCustom(); if (fighterId === 'custom') applyLoadout(); }
+  if (weaponId && !GEAR_ORDER.includes(weaponId) && !MODE().gungame) setWeapon(GEAR_ORDER[0]);
+  if (!NADE_ORDER.includes(nadeId)) setNade(NADE_ORDER[0]);
+}
+function edSet(key, hide) {
+  if (hide && !edCanHide(key)) { edMsg(`Can't remove ${edLabel(key)[1]}: it's the last option left.`); return; }
+  if (hide) ed.hidden.add(key); else ed.hidden.delete(key);
+  edStore(); edApply(); uiSound('click'); edRefresh();
+  edMsg(hide ? `Removed ${edLabel(key)[1]}. Restore it any time.` : `Restored ${edLabel(key)[1]}.`);
+}
+function edMsg(t) { const el = $('edMsg'); if (el) el.textContent = t; }
+function edRefresh() { // redraw whatever is open
+  document.body.classList.toggle('editor', ed.on);
+  $('edToggle').textContent = 'EDITOR MODE: ' + (ed.on ? 'ON' : 'OFF');
+  const list = [...ed.hidden];
+  $('edRemoved').classList.toggle('hidden', !ed.on && !list.length);
+  $('edRemoved').innerHTML = `<h4>REMOVED ITEMS (${list.length})</h4>` + (list.length ? `<ul>${list.map((k) => { const [s, n] = edLabel(k); return `<li><span><small>${s}</small>${n}</span><button type="button" data-ed-restore="${k}">↺ RESTORE</button></li>`; }).join('')}</ul><button type="button" id="edAll">RESTORE ALL</button>` : `<p>Nothing removed yet. Turn on editor mode, then press ✕ on any option in the convict creator or the loadout picker.</p>`) + `<p id="edMsg"></p>`;
+  $('edRemoved').querySelectorAll('[data-ed-restore]').forEach((b) => b.onclick = () => edSet(b.dataset.edRestore, false));
+  if ($('edAll')) $('edAll').onclick = () => { ed.hidden.clear(); edStore(); edApply(); uiSound('click'); edRefresh(); edMsg('Everything restored.'); };
+  if (cr.open) crRender();
+  if (sl.open) renderSlots();
+  if (lo.open) buildLoadoutList();
+  renderNadePick(); lbRefresh();
+}
+function edWire(root) { // ✕ on a chip hides it, ↺ on a greyed chip restores it
+  root.querySelectorAll('[data-ed-hide]').forEach((x) => x.onclick = (e) => { e.stopPropagation(); e.preventDefault(); edSet(x.dataset.edHide, true); });
+  root.querySelectorAll('[data-ed-restore]').forEach((x) => x.onclick = (e) => { e.stopPropagation(); e.preventDefault(); edSet(x.dataset.edRestore, false); });
+}
+const edX = (key) => (ed.on ? `<span class="ed-x" data-ed-hide="${key}" title="Remove from the game">✕</span>` : '');
+const edGhost = (key, label) => `<button type="button" class="cr-chip ed-off" data-ed-restore="${key}" title="Removed. Click to restore">↺ ${label}</button>`;
+$('edToggle').onclick = () => { ed.on = !ed.on; edStore(); uiSound('click'); edRefresh(); };
+addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.code === 'KeyE') { e.preventDefault(); ed.on = !ed.on; edStore(); edRefresh(); } });
+window.__edReady = true;
+edApply(); edRefresh();
 function nadeMesh(type) {
   const N = NADES[type], g = new THREE.Group();
   if (type === 'molotov') {
@@ -6511,6 +6861,7 @@ function updateNades(dt) {
     }
     // direct hit on a body also counts as impact for the bottle
     if (!n.byBot && !bot.dead && Math.hypot(n.pos.x - bot.pos.x, n.pos.z - bot.pos.z) < 0.5 && n.pos.y > bot.pos.y && n.pos.y < bot.pos.y + 2) impact = true;
+    if (!n.byBot && SW() && swarmNearest(n.pos, 0.25)) impact = true;
     if (n.byBot && Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) < 0.5 && n.pos.y > player.pos.y && n.pos.y < player.pos.y + 2) impact = true;
     const g = groundAt(n.pos.x, n.pos.z, n.pos.y + 0.05, 0.1, 0.3);
     if (n.pos.y < g + 0.09) { n.pos.y = g + 0.09; impact = true; if (N.bounce) { if (n.vel.y < -1.2) sfx('clang', 0.2); n.vel.y = Math.abs(n.vel.y) * N.bounce; n.vel.x *= 0.7; n.vel.z *= 0.7; } }
@@ -6546,6 +6897,7 @@ function detonate(n) {
     }
   } else if (n.type === 'shock') {
     boostRing(p, 0x2bf0ff); boostRing(p.clone().setY(p.y + 0.5), 0x2bf0ff); starBurst(p.clone().setY(Math.max(0.6, p.y)), 0x2bf0ff, 1.2); sfx('zap', 1.2);
+    if (!n.byBot && SW()) swarmSplash(p, 4.5, 25, dir);
     if (!n.byBot && !bot.dead && botCenter().distanceTo(p) < 4.5 && !blocked(p.clone().setY(Math.max(p.y, 0.3)), botCenter())) { damageBot(25, false, botCenter(), dir); bot.stun = Math.max(bot.stun || 0, 1.3); bot.seeTime = 0; }
     if (pl(4.5)) { hurtPlayer(n.byBot ? 25 : 10, p, false); player.shockT = 1.5; }
   } else if (n.type === 'molotov') {

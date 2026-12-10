@@ -903,6 +903,27 @@
     .gl-sl { grid-template-columns: 84px 1fr 18px; font-size: 10px; } #glBudget b { font-size: 18px; } #glBudget small, .gl-hint { display: none; } .gl-btns button { padding: 3px 8px; font-size: 12px; } #glSave { font-size: 15px; } }
   /* JSRF convict pass: free color picker chip in the creator */
   .cr-pick { gap: 6px; } .cr-pick input { width: 22px; height: 16px; padding: 0; border: 1px solid #000; background: none; cursor: pointer; }
+
+  /* DRONE HUNT HUD */
+  #swHud { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; font-family: 'Chakra Petch', sans-serif; z-index: 3; }
+  #swHud.hidden { display: none; }
+  #swHud span { display: flex; flex-direction: column; align-items: center; min-width: 104px; padding: 3px 12px; background: rgba(10,9,16,.78); border: 2px solid #f2ead833; border-top: 3px solid #2bf0ff; color: #f2ead8; line-height: 1.1; }
+  #swHud span.hot { border-top-color: #ffe600; } #swHud span.hot b { color: #ffe600; }
+  #swHud em { font-style: normal; font-size: 10px; opacity: .7; } #swHud b { font-size: 16px; font-weight: 700; } #swHud small { font-size: 10px; color: #2bf0ff; font-weight: 700; }
+  body.dronehunt #score .bot { display: none; }
+  @media (max-height: 520px) { #swHud { top: 34px; } #swHud span { min-width: 80px; padding: 1px 8px; } #swHud b { font-size: 13px; } #swHud small, #swHud em { font-size: 9px; } }
+
+  /* EDITOR MODE (dev): hide/restore customization options */
+  .ed-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px; border-radius: 50%; background: #ff2e55; color: #fff; font: 700 11px/1 'Chakra Petch', sans-serif; cursor: pointer; vertical-align: middle; flex: none; }
+  .ed-x:hover { background: #fff; color: #ff2e55; }
+  .lo-card .ed-x, .sl-opt .ed-x { position: absolute; top: 4px; right: 4px; margin: 0; } .lo-card, .sl-opt { position: relative; }
+  .ed-off { opacity: .45; text-decoration: line-through; border-style: dashed !important; filter: grayscale(1); }
+  .ed-off:hover { opacity: .85; text-decoration: none; }
+  body.editor:not(.ingame)::after { content: 'EDITOR MODE'; position: fixed; left: 10px; bottom: 10px; z-index: 99; padding: 3px 8px; background: #ff2e55; color: #fff; font: 700 11px 'Chakra Petch', sans-serif; letter-spacing: .1em; pointer-events: none; }
+  #edRemoved { margin-top: 8px; padding: 8px 10px; background: rgba(10,9,16,.85); border: 2px solid #ff2e5566; font-family: 'Chakra Petch', sans-serif; color: #f2ead8; max-height: 240px; overflow: auto; }
+  #edRemoved h4 { margin: 0 0 6px; font-size: 13px; color: #ff2e55; } #edRemoved ul { list-style: none; margin: 0 0 6px; padding: 0; }
+  #edRemoved li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #f2ead81a; font-size: 12px; }
+  #edRemoved li small { display: block; font-size: 9px; opacity: .6; } #edRemoved button { font-size: 11px; padding: 2px 8px; width: auto !important; min-width: 0 !important; flex: none; margin: 0 !important; } #edRemoved p { margin: 4px 0 0; font-size: 11px; opacity: .8; }
 </style>
 </head>
 <body>
@@ -996,6 +1017,8 @@
     <button id="trackStats" type="button">WEAPON STATS: TRACKING ON</button>
     <button id="quality" type="button">GRAPHICS: HIGH</button>
     <button id="openStats" type="button">MATCH STATS (BALANCING LOG)</button>
+    <button id="edToggle" type="button">EDITOR MODE: OFF</button>
+    <div id="edRemoved" class="hidden"></div>
     <p id="record" class="ink"></p>
     <div class="controls" id="ctlDesktop">
       <b>WASD</b> move · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
@@ -1014,7 +1037,7 @@
 
 <div id="hud" class="hidden">
   <div id="bug">● LIVE</div>
-  <div id="ggHud" class="hidden"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
+  <div id="ggHud" class="hidden"></div><div id="swHud" class="hidden"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
   <div id="hitDirs"></div>
 <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>
