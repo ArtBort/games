@@ -262,6 +262,7 @@ addBox(-ARENA - 0.5, 0, 1, ARENA * 2, WALL_H, 'wall');
 addBox(ARENA + 0.5, 0, 1, ARENA * 2, WALL_H, 'wall');
 
 // Point-symmetric cover layout (fair for both spawns)
+const _yardMark = { sc: scene.children.length, col: colliders.length, sol: solids.length }; // everything from here to the pillars is the LOCKDOWN YARD layout
 const half = [
   [0, -14, 6, 1, 1.1, 'barrier'],
   [-10, -14, 2.4, 6, 2.6, 'container'],
@@ -352,6 +353,15 @@ for (const sgn of [1, -1]) {
   addProp(tireStack(3), sgn * -20.3, sgn * -20.3, 0.6, 1.0);
   for (const [cx, cz] of [[3.6, -14.8], [-3.6, -14.8], [-15.2, 0]]) { const c = cone(); c.position.set(sgn * cx, 0, sgn * cz); c.rotation.y = Math.random(); scene.add(c); }
 }
+// ---------- ARENA MAPS: each map owns its cover layout (meshes, colliders, bullet solids, climbable structures) ----------
+const mapReg = {};
+function mapCollect(id, mk) {
+  const g = new THREE.Group(); g.userData.mapId = id;
+  for (const k of scene.children.slice(mk.sc)) g.add(k);
+  scene.add(g);
+  mapReg[id] = { group: g, colliders: colliders.slice(mk.col), solids: solids.slice(mk.sol), structs: STRUCTS.slice(mk.st ?? 0) };
+}
+mapCollect('yard', _yardMark);
 // Rounded pillars along the perimeter walls
 for (let u = -ARENA; u <= ARENA; u += 8.8) for (const [px, pz] of [[u, -ARENA - 0.5], [u, ARENA + 0.5], [-ARENA - 0.5, u], [ARENA + 0.5, u]]) {
   if (Math.abs(px) > ARENA && Math.abs(u) < 3) continue; // leave the announcer side clear
@@ -1773,7 +1783,142 @@ scene.add(botMesh);
 const bot = { pos: botMesh.position, hp: MAX_HP, yaw: 0, target: null, seeTime: 0, cd: 0, burst: 0, strafe: 1, strafeT: 0, stuckT: 0, lastPos: new THREE.Vector3(), lastSeen: null, diff: DIFF.normal, dead: false };
 const match = { you: 0, bot: 0, round: 1, state: 'menu', timer: 0 };
 
+// STATIC ARCADE and FURNACE DEPOT: built on the same yard floor, kept apart from the shared street clutter by the walls
+const MAPS = {
+  yard: { name: 'LOCKDOWN YARD', jp: '封鎖ヤード', tag: 'TOWERS · CELL SHACK · CONTAINERS',
+    mood: { bg: 0x07080f, fog: 0x0f1222, hemi: [0x5c6aa8, 0x16131f], sun: 0x9aa8d8, ground: 0xffffff, pools: [[0xb6ff2e, -10, -8], [0x2bf0ff, 9, 9], [0xff2e93, -11, 10], [0xffa21a, 11, -9], [0xffd400, 0, 1], [0xff2e55, 0, -15]] } },
+  arcade: { name: 'STATIC ARCADE', jp: '雑音アーケード', tag: 'CABINET LANES · PRIZE COUNTER · DJ STAGES',
+    mood: { bg: 0x0a0614, fog: 0x1c0b2c, hemi: [0x8a4cc8, 0x1a0f26], sun: 0xc8a0ff, ground: 0xc4b4ea, pools: [[0xff2e93, -9, -6], [0x2bf0ff, 9, 6], [0xb04cff, -12, 12], [0x2bf0ff, 12, -12], [0xff2e93, 0, 0], [0x7a5cff, 0, -16]] } },
+  furnace: { name: 'FURNACE DEPOT', jp: '溶鉱炉デポ', tag: 'BOILERS · PIPE RUNS · CATWALKS',
+    mood: { bg: 0x0e0606, fog: 0x26100a, hemi: [0xb0603a, 0x1e0c0a], sun: 0xffb070, ground: 0xecc8ae, pools: [[0xffa21a, -9, -9], [0xff5a1f, 9, 9], [0xffd400, -12, 8], [0xff2e2e, 12, -8], [0xffa21a, 0, 0], [0xffd400, 0, -16]] } },
+};
+{
+  const yardSet = new Set(mapReg.yard.colliders);
+  const mark = () => ({ sc: scene.children.length, col: colliders.length, sol: solids.length, st: STRUCTS.length });
+  const fits = (x0, x1, z0, z1) => { // keep clear of shared street clutter, the walls and both spawns
+    if (Math.max(Math.abs(x0), Math.abs(x1)) > ARENA - 2.5 || Math.max(Math.abs(z0), Math.abs(z1)) > ARENA - 2.5) return false;
+    if (x1 > -4.5 && x0 < 4.5 && Math.max(Math.abs(z0), Math.abs(z1)) > 21) return false;
+    for (const c of colliders) if (!yardSet.has(c) && !c.mapPiece && x0 < c.maxX + 0.9 && x1 > c.minX - 0.9 && z0 < c.maxZ + 0.9 && z1 > c.minZ - 0.9) return false;
+    return true;
+  };
+  const solid = (mesh, x0, x1, z0, z1, h) => { // a custom-shaped piece with a box collider
+    mesh.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    scene.add(mesh); solids.push(mesh); colliders.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, h, mapPiece: true });
+  };
+  const sym = (fn) => { for (const s of [1, -1]) fn(s); }; // point-symmetric (x,z) -> (-x,-z): fair for both spawns
+  const glowTex = (cols, seed) => canvasTex(32, 24, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#05040a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) { g.fillStyle = cols[(i + seed) % cols.length]; g.fillRect(((i * 7 + seed * 5) % w), ((i * 5 + seed * 3) % h), 2 + (i % 4), 2); } });
+  // ===== STATIC ARCADE: rows of dead arcade cabinets make lanes, a low prize counter in the middle, two DJ stages =====
+  const mA = mark();
+  {
+    const cabBody = toon(0x1c1830), cabTrim = toon(0x2a2440), scr = [0, 1, 2, 3].map((k) => new THREE.MeshBasicMaterial({ map: glowTex(['#ff2e93', '#2bf0ff', '#b04cff', '#ffe03a'], k) }));
+    const marq = [0xff2e93, 0x2bf0ff, 0xb04cff].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+    const cabinet = (k) => { const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(0.95, 2.1, 0.85, 2, 0.05), cabBody); b.position.y = 1.05; outline(b, 0.025); g.add(b);
+      const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.55), scr[k % 4]); sc.position.set(0, 1.45, 0.43); sc.rotation.x = -0.12; g.add(sc);
+      const mq = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.2), marq[k % 3]); mq.position.set(0, 1.98, 0.36); g.add(mq);
+      const bk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.7, 0.02), marq[(k + 1) % 3]); bk.position.set(0, 1.05, -0.435); g.add(bk); // neon seam on the back panel
+      for (const sx of [-1, 1]) { const sd = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.9, 0.06), marq[k % 3]); sd.position.set(sx * 0.48, 1.05, 0.3); g.add(sd); }
+      const cp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.35), cabTrim); cp.position.set(0, 1.02, 0.55); cp.rotation.x = 0.35; g.add(cp);
+      return g; };
+    const row = (cx, cz, n, axis, face) => { // n cabinets side by side around (cx, cz), one collider for the whole row
+      const hx = axis === 'x' ? n / 2 : 0.45, hz = axis === 'x' ? 0.45 : n / 2;
+      if (!fits(cx - hx, cx + hx, cz - hz, cz + hz)) return;
+      const g = new THREE.Group();
+      for (let i = 0; i < n; i++) { const c = cabinet(i + Math.round(Math.abs(cx + cz))), u = -n / 2 + 0.5 + i; if (axis === 'x') c.position.set(u, 0, 0); else c.position.set(0, 0, u); c.rotation.y = face; g.add(c); }
+      g.position.set(cx, 0, cz); solid(g, cx - hx, cx + hx, cz - hz, cz + hz, 2.1);
+    };
+    const tvStack = (x, z) => { if (!fits(x - 0.6, x + 0.6, z - 0.6, z + 0.6)) return; const g = new THREE.Group();
+      for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new RoundedBoxGeometry(1.1 - i * 0.15, 0.7, 1.0 - i * 0.1, 2, 0.06), toon(0x2a2836)); t.position.set(0, 0.35 + i * 0.7, 0); t.rotation.y = (i - 1) * 0.2; outline(t, 0.02); g.add(t);
+        const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.75 - i * 0.12, 0.48), scr[(i + Math.abs(Math.round(x))) % 4]); sc.position.set(0, 0.35 + i * 0.7, 0.51 - i * 0.05); sc.rotation.y = (i - 1) * 0.2; g.add(sc); }
+      g.position.set(x, 0, z); solid(g, x - 0.6, x + 0.6, z - 0.6, z + 0.6, 2.1); };
+    const counter = (x, z, w, d) => { if (!fits(x - w / 2, x + w / 2, z - d / 2, z + d / 2)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(w, 1.05, d, 2, 0.05), toon(0x3a2a52)); b.position.y = 0.525; outline(b, 0.03); g.add(b);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.06, d + 0.02), new THREE.MeshBasicMaterial({ color: 0x2bf0ff })); strip.position.y = 1.03; g.add(strip);
+      g.position.set(x, 0, z); solid(g, x - w / 2, x + w / 2, z - d / 2, z + d / 2, 1.05); };
+    const stage = (x, z, w, d) => { if (!fits(x - w / 2, x + w / 2, z - d / 2, z + d / 2)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(w, 0.5, d, 2, 0.05), toon(0x241c34)); b.position.y = 0.25; outline(b, 0.03); g.add(b);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.05, d + 0.04), new THREE.MeshBasicMaterial({ color: 0xff2e93 })); led.position.y = 0.5; g.add(led);
+      const deck = new THREE.Mesh(new RoundedBoxGeometry(1.6, 1.0, 0.8, 2, 0.05), toon(0x14101e)); deck.position.set(0, 1.0, -d / 2 + 0.6); g.add(deck);
+      g.position.set(x, 0, z); solid(g, x - w / 2, x + w / 2, z - d / 2, z + d / 2, 0.5);
+      colliders.push({ minX: x - 0.8, maxX: x + 0.8, minZ: z - d / 2 + 0.2, maxZ: z - d / 2 + 1.0, h: 1.5, mapPiece: true }); };
+    sym((s) => {
+      row(s * -14.5, s * -10.5, 7, 'x', s > 0 ? Math.PI : 0);
+      row(s * 8, s * -12.5, 6, 'x', s > 0 ? Math.PI : 0);
+      row(s * 15.5, s * -1, 6, 'z', s > 0 ? -Math.PI / 2 : Math.PI / 2);
+      row(s * -8.5, s * 1, 5, 'z', s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      row(s * -1, s * -18.5, 4, 'x', s > 0 ? Math.PI : 0);
+      tvStack(s * -4, s * -7); tvStack(s * 10, s * -7); tvStack(s * -21, s * -4); tvStack(s * 20, s * -19);
+      counter(s * 3.5, s * -2.5, 4, 1); counter(s * 6, s * 0.8, 1, 3.5);
+      stage(s * -15, s * -19, 6, 4);
+    });
+  }
+  mapCollect('arcade', mA);
+  // ===== FURNACE DEPOT: boiler tanks, waist-high pipe runs, a big furnace in the middle and two climbable catwalks =====
+  const mF = mark();
+  {
+    const rust = toon(0x6a4436), band = toon(0x2a1a16), pipeM = toon(0x7a5a46), glow = new THREE.MeshBasicMaterial({ color: 0xff7a1a }), ember = new THREE.MeshBasicMaterial({ color: 0xffd400 });
+    const boiler = (x, z) => { if (!fits(x - 1.35, x + 1.35, z - 1.35, z + 1.35)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 3.4, 28), rust); b.position.y = 1.7; outline(b, 0.03); g.add(b);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(1.3, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), rust); cap.position.y = 3.4; cap.scale.y = 0.45; g.add(cap);
+      for (const y of [0.5, 1.7, 2.9]) { const r = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.06, 6, 32).rotateX(Math.PI / 2), band); r.position.y = y; g.add(r); }
+      const gauge = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), ember); gauge.position.set(0, 2.2, 1.33); g.add(gauge);
+      g.position.set(x, 0, z); solid(g, x - 1.3, x + 1.3, z - 1.3, z + 1.3, 3.6); };
+    const pipe = (x0, x1, z0, z1) => { const lx = x1 - x0, lz = z1 - z0, alongX = Math.abs(lx) > Math.abs(lz), len = Math.max(Math.abs(lx), Math.abs(lz)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      const bx0 = alongX ? Math.min(x0, x1) : cx - 0.45, bx1 = alongX ? Math.max(x0, x1) : cx + 0.45, bz0 = alongX ? cz - 0.45 : Math.min(z0, z1), bz1 = alongX ? cz + 0.45 : Math.max(z0, z1);
+      if (!fits(bx0, bx1, bz0, bz1)) return; const g = new THREE.Group();
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, len, 18), pipeM); t.rotation[alongX ? 'z' : 'x'] = Math.PI / 2; t.position.y = 0.72; outline(t, 0.025); g.add(t);
+      for (let u = -len / 2 + 0.6; u <= len / 2 - 0.5; u += 2.2) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), band); st.position.set(alongX ? u : 0, 0.25, alongX ? 0 : u); g.add(st);
+        const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.1, 18), band); fl.rotation[alongX ? 'z' : 'x'] = Math.PI / 2; fl.position.set(alongX ? u : 0, 0.72, alongX ? 0 : u); g.add(fl); }
+      g.position.set(cx, 0, cz); solid(g, bx0, bx1, bz0, bz1, 1.12); };
+    // the furnace: one block in the centre (already point-symmetric), glowing mouths on both faces
+    if (fits(-2, 2, -1.6, 1.6)) { const g = new THREE.Group(); const b = new THREE.Mesh(new RoundedBoxGeometry(4, 3, 3.2, 2, 0.08), toon(0x3a2a26)); b.position.y = 1.5; outline(b, 0.035); g.add(b);
+      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), glow); m.position.set(0, 0.9, s * 1.61); m.rotation.y = s > 0 ? 0 : Math.PI; g.add(m);
+        for (let k = -2; k <= 2; k++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), band); bar.position.set(k * 0.3, 0.9, s * 1.63); g.add(bar); } }
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 3, 16), band); stack.position.set(0, 4.4, 0); g.add(stack);
+      solid(g, -2, 2, -1.6, 1.6, 3); }
+    sym((s) => {
+      boiler(s * -9, s * -10); boiler(s * 13, s * -16); boiler(s * -21, s * -15);
+      pipe(s * -17, s * -5, s * -15, s * -15); pipe(s * 4, s * 15, s * -6, s * -6); pipe(s * 20, s * 20, s * -2, s * -11); pipe(s * -14, s * -14, s * -3, s * 6);
+      for (const [x, z] of [[-4, -7], [7, -11], [-17, -5], [17, -21], [6, -19]]) if (fits(s * x - 0.7, s * x + 0.7, s * z - 0.7, s * z + 0.7)) addBox(s * x, s * z, 1.4, 1.4, 1.4, 'crate');
+      // CATWALK: 2.2 m platform on the flank, stairs down toward the middle (bots climb it via STRUCTS)
+      const px = s * 9, pz = s * 2, top = 2.2;
+      if (fits(Math.min(px - 1.4, px + 1.4), Math.max(px - 1.4, px + 1.4), Math.min(pz - 4, pz + 4) - 3.5, Math.max(pz - 4, pz + 4))) {
+        addBox(px, pz, 2.8, 8, top, 'dock');
+        for (const sz of [-1, 1]) addBox(px + s * 1.35, pz + sz * 2, 0.15, 3.5, top + 0.95, 'rail', top);
+        const path = stairs(px, pz - s * 4, 0, -s, 1.6, 3, top); path.push(new THREE.Vector3(px, top, pz));
+        STRUCTS.push({ minX: px - 1.4, maxX: px + 1.4, minZ: pz - 4, maxZ: pz + 4, top, path });
+      }
+    });
+  }
+  mapCollect('furnace', mF);
+  for (const id of Object.keys(mapReg)) for (const c of mapReg[id].colliders) c.mapPiece = true;
+}
+let curMap = 'yard';
+const _mapCols = new Set(), _mapSols = new Set(), _mapSts = new Set();
+for (const r of Object.values(mapReg)) { r.colliders.forEach((c) => _mapCols.add(c)); r.solids.forEach((c) => _mapSols.add(c)); r.structs.forEach((c) => _mapSts.add(c)); }
+function setMap(id) {
+  if (!mapReg[id]) id = 'yard'; curMap = id;
+  const keep = (arr, set, add) => { const base = arr.filter((x) => !set.has(x)); arr.length = 0; arr.push(...base, ...add); };
+  keep(colliders, _mapCols, mapReg[id].colliders); keep(solids, _mapSols, mapReg[id].solids); keep(STRUCTS, _mapSts, mapReg[id].structs);
+  for (const [k, r] of Object.entries(mapReg)) r.group.visible = k === id;
+  const M = MAPS[id].mood;
+  scene.background.set(M.bg); scene.fog.color.set(M.fog);
+  const hemi = scene.children.find((o) => o.isHemisphereLight); if (hemi) { hemi.color.set(M.hemi[0]); hemi.groundColor.set(M.hemi[1]); }
+  sun.color.set(M.sun); ground.material.color.set(M.ground);
+  stadium.spots.forEach((sp, i) => { const [col, x, z] = M.pools[(i * (IS_TOUCH ? 2 : 1)) % M.pools.length]; sp.spot.color.set(col); sp.beam.material.color.set(col); sp.lens.material.color.set(col); sp.fixed?.set(x, 0, z); });
+  rebuildWaypoints();
+}
+function pickMap() { // random every match, never the same one twice in a row
+  let last = null; try { last = localStorage.getItem('deadair.lastMap'); } catch (e) { /* storage unavailable */ }
+  const ids = Object.keys(MAPS).filter((k) => k !== last), id = ids[(Math.random() * ids.length) | 0];
+  try { localStorage.setItem('deadair.lastMap', id); } catch (e) { /* storage unavailable */ }
+  return id;
+}
+ground.userData.dynamic = true; // tinted per map
 const waypoints = [];
+function rebuildWaypoints() {
+waypoints.length = 0;
 for (let x = -ARENA + 1.5; x <= ARENA - 1.5; x += 2) for (let z = -ARENA + 1.5; z <= ARENA - 1.5; z += 2) {
   const p = new THREE.Vector3(x, 0, z), q = p.clone(); resolveCircle(q, 0.9);
   if (q.distanceToSquared(p) < 1e-6) waypoints.push(p);
@@ -1782,6 +1927,8 @@ for (const S of STRUCTS) for (let x = S.minX + 0.6; x <= S.maxX - 0.5; x += 1.2)
   const p = new THREE.Vector3(x, S.top, z), q = p.clone(); resolveCircle(q, 0.5, 0.05);
   if (q.distanceToSquared(p) < 1e-6 && groundAt(x, z, S.top + 0.01) >= S.top - 0.01) { p.st = S; waypoints.push(p); }
 }
+}
+setMap('yard');
 
 function resetRound() {
   const flip = match.round % 2 === 0; // swap sides each round
@@ -1879,6 +2026,11 @@ function ggArmPlayer() {
   updateGG();
 }
 function ggRestore() { if (match.ggSaved !== undefined) { weaponId = match.ggSaved; match.ggSaved = undefined; applyLoadout(); } }
+function mapToast() {
+  const el = $('mapToast'), M = MAPS[match.map || curMap]; if (!el || !M) return;
+  el.innerHTML = `<small>TONIGHT'S ARENA</small><b>${M.name}</b><span>${M.tag}</span>`; el.classList.remove('hidden');
+  clearTimeout(mapToast.t); mapToast.t = setTimeout(() => el.classList.add('hidden'), 4200);
+}
 function updateGG() {
   const el = $('ggHud'); if (!el) return;
   if (!MODE().gungame || match.state === 'menu') { el.classList.add('hidden'); return; }
@@ -1915,7 +2067,8 @@ function startMatch(diff, mode = 'duel') {
   bot.diff = DIFF[diff] || DIFF.normal; match.baseDiff = DIFF[diff] ? diff : 'normal'; match.nextWave = false;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
-  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0; mlogStart();
+  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0;
+  if (!match.keepMap) { match.map = pickMap(); setMap(match.map); } match.keepMap = false; mapToast(); mlogStart();
   ggRestore(); if (MODES[match.mode].gungame) { match.ggSaved = weaponId; ggArmPlayer(); dressBot(GG[0]); }
   updateGG();
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
@@ -2075,6 +2228,7 @@ function showPostMatch() {
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
+  setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
   if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
   match.state = 'menu'; ggRestore(); updateGG(); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
@@ -5608,7 +5762,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -5827,15 +5981,17 @@ function isDynamic(o) {
   return false;
 }
 function mergeStatic() {
+  for (const r of Object.values(mapReg)) r.group.visible = true; // merge every map, each into its own group
   scene.updateMatrixWorld(true);
   const groups = new Map();
+  const mapOf = (o) => { for (let q = o; q; q = q.parent) if (q.userData.mapId) return q.userData.mapId; return ''; };
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.layers.mask !== 1) return;
     const g = o.geometry, pos = g && g.attributes.position;
     if (!pos || pos.isInterleavedBufferAttribute || !g.attributes.normal || o.material.vertexColors || o.morphTargetInfluences) return;
     const was = _snap.get(o); if (!was || !was.equals(o.matrixWorld) || isDynamic(o)) return; // moved since load, or flagged
     const animated = _matSnap.get(o.material) !== matState(o.material); // material changed since load: keep it to itself
-    const key = (animated ? o.material.uuid : matSig(o.material)) + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+    const key = mapOf(o) + '#' + (animated ? o.material.uuid : matSig(o.material)) + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
     (groups.get(key) || groups.set(key, []).get(key)).push(o);
   });
   const nm = new THREE.Matrix3(), v = new THREE.Vector3();
@@ -5861,9 +6017,10 @@ function mergeStatic() {
     if (U) geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
     geo.setIndex(new THREE.BufferAttribute(I, 1)); geo.computeBoundingSphere(); geo.computeBoundingBox();
     const m = new THREE.Mesh(geo, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
-    m.raycast = () => {}; m.matrixAutoUpdate = false; m.userData.merged = true; scene.add(m);
+    m.raycast = () => {}; m.matrixAutoUpdate = false; m.userData.merged = true; const mid = mapOf(list[0]); (mid ? mapReg[mid].group : scene).add(m);
     PERF.merged += list.length;
   }
+  for (const [k, r] of Object.entries(mapReg)) r.group.visible = k === curMap;
 }
 // QUALITY: LOW / MEDIUM / HIGH (resolution, shadows, extra lights). Phones default to MEDIUM.
 const QUALITY = { low: { pr: 0.75, shadows: false, lights: false }, medium: { pr: 1, shadows: true, lights: true }, high: { pr: 2, shadows: true, lights: true } };

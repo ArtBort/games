@@ -856,6 +856,11 @@
   #statsView table { width: 100%; border-collapse: collapse; font-size: 13px; } #statsView th { text-align: left; font-size: 10px; opacity: .6; font-weight: 400; padding: 3px 6px; border-bottom: 1px solid #f2ead833; }
   #statsView td { padding: 4px 6px; border-bottom: 1px solid #f2ead814; } #statsView td b { color: var(--u-sun, #ffe03a); } #statsView p, #statsView li { font-size: 12px; margin: 2px 0; opacity: .85; } #statsView ul { margin: 0; padding-left: 18px; }
   @media (max-height: 520px), (max-width: 820px) { #statsView { position: fixed; inset: 36px 0 0 0; transform: none; width: auto; max-height: none; z-index: 91; border: none; padding: 8px 12px; } #statsView table { font-size: 11px; } }
+
+  /* map name at match start */
+  #mapToast { position: absolute; top: auto; bottom: 17%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; padding: 8px 26px; background: rgba(10,9,16,.82); border-top: 3px solid #ffe03a; border-bottom: 3px solid #ffe03a; color: #f2ead8; pointer-events: none; z-index: 9; text-align: center; }
+  #mapToast.hidden { display: none; }
+  #mapToast small { font-family: 'Chakra Petch', sans-serif; font-size: 11px; letter-spacing: .12em; opacity: .7; } #mapToast b { font-family: 'Permanent Marker', cursive; font-weight: 400; font-size: clamp(24px, 3.4vw, 40px); line-height: 1.1; } #mapToast span { font-family: 'Chakra Petch', sans-serif; font-size: 12px; color: #ffe03a; }
 </style>
 </head>
 <body>
@@ -961,7 +966,7 @@
 
 <div id="hud" class="hidden">
   <div id="bug">● LIVE</div>
-  <div id="ggHud" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
+  <div id="ggHud" class="hidden"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
   <div id="hitDirs"></div>
 <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>
