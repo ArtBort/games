@@ -1915,7 +1915,7 @@ function startMatch(diff, mode = 'duel') {
   bot.diff = DIFF[diff] || DIFF.normal; match.baseDiff = DIFF[diff] ? diff : 'normal'; match.nextWave = false;
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
-  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0;
+  match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0; mlogStart();
   ggRestore(); if (MODES[match.mode].gungame) { match.ggSaved = weaponId; ggArmPlayer(); dressBot(GG[0]); }
   updateGG();
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
@@ -1936,6 +1936,7 @@ function saveWStats(r) { try { localStorage.setItem(WSTAT_KEY, JSON.stringify(r)
 function wRec(r, key, w) { r[key] = r[key] || {}; return (r[key][w] = r[key][w] || { shots: 0, hits: 0, dmg: 0, heads: 0, kills: 0, deaths: 0, rounds: 0, roundsWon: 0, matches: 0, matchWins: 0 }); }
 function commitRound(won) {
   const snap = match.snap || blank(), cur = stats.you; match.snap = { ...cur };
+  { const d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (cur[k] || 0) - (snap[k] || 0)); mlogWeapon(wid(), d, won); }
   if (!trackStats) return;
   const r = loadWStats(), x = wRec(r, profKey(), wid());
   for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) x[k] += Math.max(0, (cur[k] || 0) - (snap[k] || 0));
@@ -1980,7 +1981,82 @@ function renderHS(mode = hsCur.mode || modeId) {
 }
 function openHS() { renderHS(modeId); $('hiscores').classList.remove('hidden'); }
 function closeHS() { $('hiscores').classList.add('hidden'); }
-function commitMatch(won) { if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
+// ---------- MATCH LOG for balancing: one record per match in localStorage (deadair.matchlog), export as JSONL / CSV ----------
+const MLOG_KEY = 'deadair.matchlog', MLOG_MAX = 1000, PICK_KEY = 'deadair.picks';
+const mlog = { issues: [] };
+function mlogLoad() { try { const a = JSON.parse(localStorage.getItem(MLOG_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function mlogIssue(msg) { if (match.state === 'menu' || !match.mlog) return; const m = String(msg).slice(0, 160); if (!match.mlog.issues.includes(m) && match.mlog.issues.length < 10) match.mlog.issues.push(m); }
+addEventListener('error', (e) => mlogIssue('error: ' + (e.message || e.error?.message || 'unknown')));
+addEventListener('unhandledrejection', (e) => mlogIssue('promise: ' + (e.reason?.message || e.reason || 'unknown')));
+function mlogStart() { match.mlog = { t0: performance.now(), date: new Date().toISOString(), w: {}, nades: {}, issues: [], done: false }; }
+function mlogWeapon(w, d, won) { // per-weapon deltas, filled from commitRound
+  const L = match.mlog; if (!L) return; const x = (L.w[w] = L.w[w] || { kills: 0, shots: 0, hits: 0, dmg: 0, heads: 0, rounds: 0, roundsWon: 0 });
+  for (const k of ['kills', 'shots', 'hits', 'dmg', 'heads']) x[k] += d[k] || 0; x.rounds++; if (won) x.roundsWon++;
+}
+function pickCount(kind, id) { try { const r = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); r[kind + ':' + id] = (r[kind + ':' + id] || 0) + 1; localStorage.setItem(PICK_KEY, JSON.stringify(r)); } catch (e) { /* storage unavailable */ } }
+function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
+  const L = match.mlog; if (!L || L.done) return; L.done = true;
+  try {
+    const len = Math.round((performance.now() - L.t0) / 100) / 10, m = MODE();
+    const weapons = {}; for (const [w, x] of Object.entries(L.w)) weapons[w] = { ...x, dmg: Math.round(x.dmg), acc: x.shots ? Math.round(1000 * x.hits / x.shots) / 10 : 0 };
+    if (!weapons[wid()]) weapons[wid()] = { kills: 0, shots: 0, hits: 0, dmg: 0, heads: 0, rounds: 0, roundsWon: 0, acc: 0 };
+    const issues = [...L.issues];
+    if (result === 'abandoned') issues.push('left before the match ended');
+    else if (len < 8) issues.push(`very short match (${len} s)`);
+    if (!Object.values(weapons).some((x) => x.shots > 0)) issues.push('no shots fired');
+    if (nadesReady && !Object.keys(L.nades).length) issues.push(`throwable never used (${NADES[nadeId].name})`);
+    if (Object.values(weapons).some((x) => !Number.isFinite(x.dmg) || x.hits > x.shots)) issues.push('odd weapon numbers (NaN or hits > shots)');
+    if (result !== 'abandoned' && !m.waves && !m.gungame && match.you === match.bot) issues.push('ended level');
+    const rec = { v: 1, date: L.date, mode: match.mode, map: match.map || 'yard', length_s: len, result, winner: result === 'abandoned' ? 'none' : result === 'win' ? 'you' : 'rival',
+      score: `${match.you}-${match.bot}`, diff: match.baseDiff || 'normal',
+      you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), throwable: nadeId },
+      rival: { name: rival.name, kind: rival.kind, mine: !!rival.mine },
+      weapons, throwables: L.nades, rival_totals: { shots: stats.bot.shots || 0, hits: stats.bot.hits || 0, dmg: Math.round(stats.bot.dmg || 0), kills: stats.bot.kills || 0 },
+      picked: m.gungame ? {} : { weapon: wid(), throwable: nadeId }, issues };
+    const all = mlogLoad(); all.push(rec); while (all.length > MLOG_MAX) all.shift();
+    localStorage.setItem(MLOG_KEY, JSON.stringify(all));
+    if (!m.gungame) { pickCount('w', wid()); } pickCount('n', nadeId);
+  } catch (e) { /* logging must never break the game */ }
+}
+addEventListener('pagehide', () => { if (match.mlog && !match.mlog.done && ['countdown', 'playing', 'roundEnd'].includes(match.state)) mlogFinish('abandoned'); });
+function mlogCSV(all) {
+  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'issues'];
+  const q = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const rows = [cols.join(',')];
+  for (const r of all) for (const [w, x] of Object.entries(r.weapons || { '': {} }))
+    rows.push([r.date, r.mode, r.map, r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
+      Object.entries(r.throwables || {}).map(([k, n]) => `${k}:${n}`).join(' '), (r.issues || []).join(' | ')].map(q).join(','));
+  return rows.join('\n');
+}
+function mlogDownload(kind) {
+  const all = mlogLoad(), txt = kind === 'csv' ? mlogCSV(all) : all.map((r) => JSON.stringify(r)).join('\n');
+  const name = `deadair-matchlog-${new Date().toISOString().slice(0, 10)}.${kind === 'csv' ? 'csv' : 'jsonl'}`;
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: kind === 'csv' ? 'text/csv' : 'application/x-ndjson' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { /* blocked */ }
+  navigator.clipboard?.writeText(txt).catch(() => {});
+  $('stMsg').textContent = `Saved ${name} (${all.length} matches). Also copied to the clipboard.`;
+}
+function renderStatsView() {
+  const all = mlogLoad(), W = {}, M = {}, N = {}; let picks = {}; try { picks = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); } catch (e) { /* none */ }
+  for (const r of all) {
+    const mm = (M[r.mode] = M[r.mode] || { n: 0, w: 0, ab: 0 }); mm.n++; if (r.result === 'win') mm.w++; if (r.result === 'abandoned') mm.ab++;
+    for (const [w, x] of Object.entries(r.weapons || {})) { const t = (W[w] = W[w] || { matches: 0, kills: 0, shots: 0, hits: 0, dmg: 0 }); t.matches++; for (const k of ['kills', 'shots', 'hits', 'dmg']) t[k] += x[k] || 0; }
+    for (const [n, c] of Object.entries(r.throwables || {})) N[n] = (N[n] || 0) + c;
+  }
+  const pct = (a, b) => (b ? Math.round(100 * a / b) + '%' : '—');
+  const wname = (w) => WEAPONS[w]?.name || w;
+  const unusedW = GEAR_ORDER.filter((w) => !(W[w]?.shots)), unusedN = NADE_ORDER.filter((n) => !N[n]);
+  const recent = all.slice(-30).reverse().filter((r) => (r.issues || []).length).slice(0, 8);
+  $('stBody').innerHTML = !all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' :
+    `<h4>WIN RATE PER MODE</h4><table><thead><tr><th>MODE</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th><th>LEFT EARLY</th></tr></thead><tbody>` +
+    Object.entries(M).map(([k, x]) => `<tr><td>${MODES[k]?.name || k}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pct(x.w, x.n - x.ab)}</b></td><td>${x.ab}</td></tr>`).join('') + `</tbody></table>
+    <h4>TOTALS PER WEAPON</h4><table><thead><tr><th>WEAPON</th><th>MATCHES</th><th>PICKED</th><th>KILLS</th><th>SHOTS</th><th>HITS</th><th>ACC</th><th>DAMAGE</th></tr></thead><tbody>` +
+    Object.entries(W).sort((a, b) => b[1].kills - a[1].kills).map(([w, x]) => `<tr><td>${wname(w)}</td><td>${x.matches}</td><td>${picks['w:' + w] || 0}</td><td><b>${x.kills}</b></td><td>${x.shots}</td><td>${x.hits}</td><td>${pct(x.hits, x.shots)}</td><td>${Math.round(x.dmg)}</td></tr>`).join('') + `</tbody></table>
+    <h4>THROWABLES</h4><p>${NADE_ORDER.map((n) => `${NADES[n].name}: ${N[n] || 0} thrown, picked ${picks['n:' + n] || 0}×`).join(' · ')}</p>
+    <h4>NEVER USED</h4><p>${[...unusedW.map(wname), ...unusedN.map((n) => NADES[n].name)].join(', ') || 'Everything has been used at least once.'}</p>
+    <h4>LOOKS BROKEN (LAST 30 MATCHES)</h4>${recent.length ? '<ul>' + recent.map((r) => `<li>${r.date.slice(0, 16).replace('T', ' ')} · ${MODES[r.mode]?.name || r.mode}: ${r.issues.join('; ')}</li>`).join('') + '</ul>' : '<p>Nothing odd logged.</p>'}`;
+  $('stCount').textContent = `${all.length} MATCHES LOGGED`;
+}
+function commitMatch(won) { mlogFinish(won ? 'win' : 'loss'); if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
 // After the final round: REMATCH, CHANGE WEAPONS or MAIN MENU (the board stays up until you pick)
 function showPostMatch() {
   match.post = true; banner(''); setPaused(false); player.mouseDown = false; touch.mx = touch.my = 0;
@@ -1999,6 +2075,7 @@ function showPostMatch() {
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
+  if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
   match.state = 'menu'; ggRestore(); updateGG(); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
@@ -5689,6 +5766,11 @@ function renderSlots() {
   $('slDone').onclick = () => { uiSound('click'); lbOpen('lobby'); };
 }
 $('hubNew').onclick = hubNew;
+$('openStats').onclick = () => { lbOpen('stats'); lbTab('settings'); };
+$('stJson').onclick = () => mlogDownload('jsonl'); $('stCsv').onclick = () => mlogDownload('csv');
+$('stBack').onclick = () => lbOpen('settings');
+$('stClear').onclick = () => { if ($('stClear').dataset.c !== '1') { $('stClear').dataset.c = '1'; $('stClear').textContent = 'CONFIRM CLEAR?'; setTimeout(() => { $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; }, 3000); return; }
+  try { localStorage.removeItem(MLOG_KEY); localStorage.removeItem(PICK_KEY); } catch (e) { /* storage unavailable */ } $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; renderStatsView(); };
 document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
 // one tab system: the bar is always on top, any tab jumps straight to any other, ✕ / Esc / BACK all return to the lobby
 let lbCur = 'lobby';
@@ -5701,14 +5783,14 @@ function lbCloseAll() {
   if (cr.open) { saveCustom(); closeCreator(); }
   if (lo.open) closeLoadout(false);
   if (rs.open) closeRoster();
-  closeModes(); closeHS(); $('settings').classList.add('hidden');
+  closeModes(); closeHS(); $('statsView').classList.add('hidden'); $('settings').classList.add('hidden');
 }
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
   if (t === 'weapons') { lo.browse = true; document.body.classList.add('wbrowse'); $('loadout').querySelector('.lo-head h2').innerHTML = 'ARSENAL <span>//</span> ALL WEAPONS'; openLoadout(); }
   else if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
-  else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); else if (t === 'scores') openHS(); }
+  else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); else if (t === 'scores') openHS(); else if (t === 'stats') { renderStatsView(); $('statsView').classList.remove('hidden'); } }
   lbTab(t);
 }
 function showLobby() {
@@ -5843,7 +5925,7 @@ function launchNade(type, from, vel, byBot) {
 }
 function throwNade() {
   if (!canShoot() || player.hp <= 0 || !(player.nades > 0) || player.reload > 0 || match.state !== 'playing') return;
-  player.nades--; updateHud();
+  player.nades--; updateHud(); if (match.mlog) match.mlog.nades[nadeId] = (match.mlog.nades[nadeId] || 0) + 1;
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const from = new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z).addScaledVector(dir, 0.5);
   const vel = dir.clone().multiplyScalar(17).add(new THREE.Vector3(0, 3.5, 0)).add(new THREE.Vector3(player.vel.x * 0.5, 0, player.vel.z * 0.5));
