@@ -681,6 +681,57 @@
   body:not(.ingame) #loadout, body:not(.ingame) #creator, body:not(.ingame) #modes, body:not(.ingame) #roster, body:not(.ingame) #menu { animation: none !important; transition: none !important; }
   body:not(.ingame) .rs-msg.on { opacity: 1 !important; }
   body:not(.ingame) #wfeed, body:not(.ingame) #tvfx { display: none !important; }
+  /* ---------- UNIFIED MENU SYSTEM: 2 fonts, 1 palette, 2 button styles, 1 panel style ----------
+     Display: Permanent Marker (titles, names, tabs, buttons) · Body: Chakra Petch (everything else)
+     Colours: ink #0e0d13 · panel #1a1922 · cream #f2ead8 · pink #ff2e55 (primary) · yellow #ffe03a (selected) */
+  :root { --u-disp: 'Permanent Marker', 'Chakra Petch', sans-serif; --u-body: 'Chakra Petch', system-ui, sans-serif;
+          --u-ink: #0e0d13; --u-panel: #1a1922; --u-cream: #f2ead8; --u-line: rgba(242,234,216,.22); --u-pink: #ff2e55; --u-sun: #ffe03a; }
+  :is(#menu, #modes, #creator, #loadout, #roster, #lbBar) :is(*, *::before, *::after) { font-family: var(--u-body) !important; font-style: normal !important; letter-spacing: .02em !important; -webkit-text-stroke: 0 !important; }
+  /* display face */
+  :is(#menu, #modes, #creator, #loadout, #roster, #lbBar) :is(h2, h3, h4, button, .lo-name, .md-name, .lo-cname, .mg-card b, .cv, .cr-kind-b b, .lb-id b, #lbModeName, .rs-card h4, .pf h3, .lo-stamp, .cr-lbl, .lb-logo) { font-family: var(--u-disp) !important; font-weight: 400 !important; }
+  .lb-logo { font-family: 'Rubik Dirt', var(--u-disp) !important; }
+  /* no tilts, skews or torn edges: everything sits straight */
+  :is(#menu, #modes, #creator, #loadout, #roster, #lbBar) :is(h2, h3, h4, button, .lo-name, .md-name, .lo-stats, .lo-perks, .lo-preview, .cr-dossier, .cr-mods, .cr-stage, .md-card, .lo-card, .rs-card, .lo-badge, .cr-chip, .cr-pal, .cr-tab, .cv, .lo-ptype, #lbModeBtn, .lb-id b, .lo-nades) {
+    transform: none !important; clip-path: none !important; }
+  /* the one panel style */
+  :is(.lo-stats, .lo-perks, .lo-preview, .cr-dossier, .cr-mods, .cr-stage, .md-card, .rs-card, .lo-card, #settings, .pf) {
+    background: var(--u-panel) !important; background-image: none !important; color: var(--u-cream) !important; border: 2px solid var(--u-line) !important; border-radius: 4px !important; box-shadow: 3px 3px 0 #000 !important; outline: none !important; }
+  .lo-card.on, .md-card:hover, .md-card:focus-visible { border-color: var(--u-sun) !important; }
+  .lo-badge { background: var(--u-ink) !important; color: var(--u-cream) !important; border: 2px solid var(--u-line) !important; outline: none !important; border-radius: 4px !important; }
+  .lo-badge b { color: var(--u-sun) !important; }
+  /* headings */
+  :is(#modes, #creator, #loadout, #roster) h2 { background: none !important; box-shadow: none !important; color: var(--u-cream) !important; text-shadow: none !important; font-size: clamp(22px, 2.6vw, 34px) !important; padding: 0 !important; }
+  :is(#modes, #creator, #loadout, #roster) h2 span { color: var(--u-pink) !important; }
+  :is(.lo-stats, .lo-perks, .cr-dossier, .cr-mods, .pf) :is(h3, h4) { color: var(--u-sun) !important; background: none !important; font-size: 15px !important; text-shadow: none !important; box-shadow: none !important; padding: 0 !important; }
+  .cr-lbl { color: var(--u-sun) !important; font-size: 12px !important; }
+  .lo-stats, .lo-stats *, .lo-perks *, .cr-dossier *, .cr-mods * { color: var(--u-cream); }
+  /* the two button styles */
+  :is(#menu, #modes, #creator, #loadout, #roster) button:not(.lo-card):not(.md-card):not(.rs-card) {
+    background: var(--u-panel) !important; color: var(--u-cream) !important; border: 2px solid var(--u-line) !important; border-radius: 4px !important;
+    box-shadow: 2px 2px 0 #000 !important; text-shadow: none !important; background-image: none !important; }
+  :is(#menu, #modes, #creator, #loadout, #roster) button:not(.lo-card):not(.md-card):not(.rs-card):hover { border-color: var(--u-sun) !important; color: #fff !important; }
+  :is(#menu, #modes, #creator, #loadout, #roster) button:not(.lo-card):not(.md-card):not(.rs-card):is(.on, [aria-pressed="true"]) { background: var(--u-sun) !important; color: var(--u-ink) !important; border-color: var(--u-sun) !important; }
+  :is(#menu, #modes, #creator, #loadout, #roster) :is(#playBot, #loEquip, #crNext, #rsImport, .rs-import) { background: var(--u-pink) !important; color: #fff !important; border-color: var(--u-pink) !important; box-shadow: 3px 3px 0 #000 !important; }
+  :is(#menu, #modes, #creator, #loadout, #roster) :is(#playBot, #loEquip, #crNext):hover { background: #ff4a6c !important; }
+  #loEquip span, #crNext span { color: #fff !important; }
+  #menu #lbModeBtn { background: var(--u-panel) !important; color: var(--u-cream) !important; border: 2px solid var(--u-line) !important; border-left: 6px solid var(--mc, var(--u-pink)) !important; }
+  #lbModeBtn small, #lbModeBtn span { color: rgba(242,234,216,.7) !important; } #lbModeName { color: var(--u-cream) !important; }
+  #menu #lbWpn { background: var(--u-panel) !important; color: var(--u-sun) !important; text-decoration: none !important; }
+  /* tabs: same face, yellow underline for the open one */
+  #lbBar .lb-tabs button { font-family: var(--u-disp) !important; background: transparent !important; color: rgba(242,234,216,.65) !important; border: none !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important; box-shadow: none !important; }
+  #lbBar .lb-tabs button.on { color: var(--u-cream) !important; border-bottom-color: var(--u-sun) !important; background: transparent !important; transform: none !important; }
+  #lbBar .lb-tabs button:hover { color: var(--u-cream) !important; }
+  #lbClose { font-family: var(--u-disp) !important; background: var(--u-panel) !important; color: var(--u-cream) !important; border: 2px solid var(--u-line) !important; }
+  /* labels and small print: one size, one colour */
+  :is(.md-tag, .lo-tag, .lo-crime, .lo-id, .mg-id, .rs-card small, #lbKind, #lbTag, .lo-nades em, .md-diff em, #lbDiff em) { font-size: 12px !important; color: rgba(242,234,216,.7) !important; background: none !important; border: none !important; }
+  /* Japanese sub-labels add noise in menus: hidden (logo keeps its kana) */
+  :is(#modes, #creator, #loadout, #roster) :is(small[lang], .md-name small, .lo-name small, .lo-card small, .lo-cname small, .lo-stats h3 small, .lo-perks h3 small, .cr-lbl small, .cr-dossier h3 small, .cr-slot h4 small, .lo-ptype small) { display: none !important; }
+  .md-ch { background: var(--c) !important; color: var(--u-ink) !important; border: none !important; font-size: 12px !important; }
+  .md-name { color: var(--u-cream) !important; text-shadow: none !important; }
+  .lb-id b { color: var(--u-cream) !important; text-shadow: 2px 2px 0 #000 !important; }
+  .pf-head span { display: none !important; }
+  :is(#menu, #modes, #creator, #loadout, #roster) button:not(.lo-card):not(.md-card):not(.rs-card):is(.on, [aria-pressed="true"]) * { color: var(--u-ink) !important; }
+  #loEquip { white-space: nowrap; }
 </style>
 </head>
 <body>
