@@ -5146,7 +5146,8 @@ const MODES = {
   tourney: { name: 'PARDON TOURNAMENT', jp: '恩赦トーナメント', ch: '03', tag: 'QUARTER → SEMI → GRAND FINAL', color: '#2bf0ff', clock: 90, sd: 20, hp: MAX_HP, tourney: true,
     desc: 'Three best-of-3 bouts in a row, each rival tougher than the last. Lose once and you are out. Win the Grand Final for the pardon.' },
 };
-MODES.gungame = { name: 'GUN GAME', jp: 'ガンゲーム', ch: '04', tag: '9 WEAPONS · FIRST THROUGH WINS', color: '#c6ff2e', clock: Infinity, sd: 0, hp: MAX_HP, gungame: true,
+delete MODES.tourney; // removed at Bort's request (2026-12-10); tournament code paths stay dormant
+MODES.gungame = { name: 'GUN GAME', jp: 'ガンゲーム', ch: '03', tag: '9 WEAPONS · FIRST THROUGH WINS', color: '#c6ff2e', clock: Infinity, sd: 0, hp: MAX_HP, gungame: true,
   desc: 'Same gun for both. Every kill moves you up to the next weapon. First to land a kill with the last one wins. Loadouts are ignored.' };
 const GG = ['rifle', 'smg', 'plasma', 'slinger', 'splatter', 'jump', 'capsule', 'flash', 'rail']; // fixed Gun Game ladder
 const STAGES = ['QUARTERFINAL', 'SEMIFINAL', 'GRAND FINAL'];
