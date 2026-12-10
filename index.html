@@ -6,7 +6,7 @@
 <title>DEAD AIR — 1v1 Arena</title>
 <meta name="claude:search" content="DEAD AIR, a 3D 1v1 arena shooter played in the browser: a death-row bloodsport dressed up as a loud, hyper-saturated Y2K TV game show, drawn in a cel-shaded street style with thick black outlines. Pick one of four original convict fighters and one of six improvised weapons (a vinyl-disc launcher, a paint sprayer, a flash camera, a capsule-toy cannon, a boombox and jumper cables) on a prisoner-intake loadout screen with a spinning 3D preview, stats, perks and sponsor stickers, then duel a rival bot inside a roofed stadium with a crowd, camera drones, an announcer and a jumbotron that shows who is winning. Rounds have a clock and a sudden-death mode that closes the arena; best of three. First or third person, mouse and keyboard or touch controls on phones.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,600;1,700&family=Noto+Sans+JP:wght@700;900&family=Russo+One&family=Rubik+Dirt&family=Gloria+Hallelujah&family=Permanent+Marker&family=Special+Elite&family=Black+Ops+One&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,600;1,700&family=Noto+Sans+JP:wght@700;900&family=Russo+One&family=Rubik+Dirt&family=Permanent+Marker&family=Special+Elite&family=Black+Ops+One&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
   /* VOICE: loud, playful street crew. IDEA: a spray-painted arena poster. PICTURE: the live 3D arena itself.
      COLOUR: hot pink, mint, sun yellow on deep ink. TYPE: Bangers. LAYOUT: full-screen game, HUD in corners. */
@@ -676,51 +676,9 @@
     .cr-dossier { overflow-x: hidden; } .cr-kinds, .cr-crimes { gap: 3px !important; }
     #loadout .lo-name { font-size: 26px !important; }
   }
-  /* ---------- ZINE PASS: a punk kid's school notebook (Gloria Hallelujah = OFL) ---------- */
-  .zine { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-  .zine .zd { position: absolute; display: block; opacity: .62; filter: drop-shadow(2px 2px 0 #000); }
-  .zine .zd svg { width: 100%; height: 100%; display: block; overflow: visible; }
-  .zine .zd.wide svg { preserveAspectRatio: none; }
-  .zine .zn { position: absolute; font-family: 'Gloria Hallelujah', 'Permanent Marker', cursive; font-size: 19px; line-height: 1.05; white-space: pre; text-shadow: 2px 2px 0 #000; opacity: .92; }
-  #menu > :not(.zine), #modes > :not(.zine), #creator > :not(.zine), #loadout > :not(.zine), #roster > :not(.zine) { z-index: 1; }
-  /* notebook paper behind every menu screen: dark page, faint ruled lines, red margin */
-  #modes, #creator, #loadout, #roster {
-    background-color: #15131b !important;
-    background-image: linear-gradient(90deg, transparent 46px, rgba(255,46,85,.28) 46px, rgba(255,46,85,.28) 48px, transparent 48px),
-      repeating-linear-gradient(180deg, transparent 0 27px, rgba(120,150,255,.09) 27px 28px) !important; }
-  /* tab bar: marker words, the open tab circled in pink scribble */
-  #lbBar { background: #0c0b10 !important; border-bottom: 2px dashed #f2ead833; box-shadow: none !important; }
-  #lbBar .lb-tabs button { position: relative; font-family: 'Permanent Marker', cursive !important; background: transparent !important; color: #f2ead8aa !important; border: none !important; transform: none !important; }
-  #lbBar .lb-tabs button.on { color: #fff !important; background: transparent !important; transform: rotate(-2deg) !important; }
-  #lbBar .lb-tabs button:hover { color: #ffe03a !important; background: transparent !important; }
-  .zring { position: absolute; inset: -4px -8px; display: none; pointer-events: none; } .zring svg { width: 100%; height: 100%; overflow: visible; }
-  #lbBar .lb-tabs button.on .zring { display: block; }
-  #lbClose { font-family: 'Permanent Marker', cursive !important; background: transparent !important; color: #ff2e55 !important; border: 2px solid #ff2e55 !important; border-radius: 40% 55% 45% 60% / 60% 40% 55% 45%; transform: rotate(3deg); }
-  .lb-logo { font-family: 'Rubik Dirt', Impact, sans-serif !important; }
-  /* PLAY = a big die-cut sticker slapped on with tape */
-  #menu .lb-play #playBot { clip-path: none !important; background: #ff2e55 !important; color: #fff !important; border: 5px solid #f2ead8 !important; border-radius: 14px 22px 12px 26px !important;
-    box-shadow: 5px 6px 0 #000 !important; transform: rotate(-3deg) !important; font-family: 'Permanent Marker', cursive !important; letter-spacing: 2px; filter: url(#wob); }
-  #menu .lb-play #playBot:hover { transform: rotate(-1deg) scale(1.04) !important; background: #ff4a6c !important; color: #fff !important; }
-  #menu .lb-play::before { content: ''; position: absolute; right: 18px; top: 26px; width: 64px; height: 20px; background: rgba(242,234,216,.6); transform: rotate(18deg); z-index: 3; pointer-events: none; }
-  /* mode card = a torn notebook scrap */
-  #menu #lbModeBtn { clip-path: polygon(0 6%, 8% 0, 30% 4%, 55% 0, 80% 5%, 100% 1%, 98% 50%, 100% 97%, 70% 100%, 40% 96%, 12% 100%, 1% 92%) !important; border-left: none !important;
-    background: #f2ead8 repeating-linear-gradient(180deg, transparent 0 13px, rgba(80,110,220,.22) 13px 14px) !important; transform: rotate(-1.5deg); }
-  #lbModeBtn small { font-family: 'Gloria Hallelujah', cursive !important; color: #ff2e55; opacity: 1 !important; }
-  #menu #lbWpn { font-family: 'Gloria Hallelujah', cursive !important; background: transparent !important; border: none !important; color: #ffe03a !important; text-decoration: underline wavy #ff2e55; text-underline-offset: 5px; }
-  #menu #lbDiff button { font-family: 'Permanent Marker', cursive !important; border-radius: 50% 45% 55% 40% / 45% 55% 40% 50% !important; }
-  .lb-id b { font-family: 'Permanent Marker', cursive !important; transform: rotate(-2deg); }
-  .lb-id span#lbKind { font-family: 'Gloria Hallelujah', cursive !important; }
-  /* hand-drawn wobble on the chunky menu buttons */
-  #loEquip, #crNext, #loBack, #crBack, #mdBack, .md-card, #lbModeBtn { filter: url(#wob); }
-  @media (max-height: 520px), (max-width: 820px) {
-    .zine .pz { display: none; } .zine .zn { font-size: 14px; } .zine .zd { transform-origin: center; scale: .65; }
-    #menu .lb-play::before { right: 8px; top: 18px; width: 44px; height: 14px; }
-    .zine .n-poison { left: 14px !important; bottom: 92px !important; } .zine .n-go { right: 26px !important; bottom: 96px !important; font-size: 17px !important; }
-  }
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wob"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter></svg>
 <div id="modes" class="hidden" role="dialog" aria-label="Choose a game mode">
   <div class="lo-bg"><span class="lo-kana">チャンネル</span><div class="lo-cd"></div></div>
   <header class="md-head"><h2>DEAD AIR <span>//</span> CHANNEL SELECT</h2><div class="lo-sub"><span class="lo-rec">● REC</span> デッド・エアー · 生放送 · TUNE IN TO A MODE</div></header>
@@ -858,7 +816,6 @@
 </div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script src="js/zine.js" defer></script>
 <script type="module" src="js/game.js"></script>
 </body>
 </html>
