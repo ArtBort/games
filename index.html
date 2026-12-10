@@ -838,6 +838,14 @@
     #slots h3 { font-size: 16px; } .sl-help { display: none; } .sl-slot { padding: 5px 8px; gap: 3px; } .sl-eq b { font-size: 14px; } .sl-eq small { font-size: 9px; } .sl-icon { width: 44px; height: 22px; }
     .sl-left { gap: 6px; } .sl-done { font-size: 16px; padding: 4px 16px; } .sl-right { padding: 6px; } #slots h4 { font-size: 13px; margin-bottom: 4px; }
     .sl-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 5px; } .sl-opt { padding: 4px 6px; } .sl-opt b { font-size: 12px; } .sl-opt small { display: none; } }
+
+  /* GUN GAME ladder HUD: both players' current weapon and how many are left */
+  #ggHud { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; font-family: 'Chakra Petch', sans-serif; z-index: 3; }
+  #ggHud.hidden { display: none; }
+  #ggHud span { display: flex; flex-direction: column; align-items: center; min-width: 150px; padding: 3px 12px; background: rgba(10,9,16,.78); border: 2px solid #f2ead833; border-top: 3px solid #20e3b2; color: #f2ead8; line-height: 1.1; }
+  #ggHud span.bot { border-top-color: #ff2e93; }
+  #ggHud em { font-style: normal; font-size: 10px; opacity: .7; } #ggHud b { font-size: 15px; font-weight: 700; } #ggHud small { font-size: 11px; color: #c6ff2e; font-weight: 700; }
+  @media (max-height: 520px) { #ggHud { top: 34px; } #ggHud span { min-width: 110px; padding: 1px 8px; } #ggHud b { font-size: 12px; } #ggHud small, #ggHud em { font-size: 9px; } }
 </style>
 </head>
 <body>
@@ -910,7 +918,7 @@
   <div class="lb-id"><span id="lbTag"></span><b id="lbName"></b><span id="lbKind"></span></div>
   <div class="lb-mode">
     <div id="modePop" class="mode-pop" role="menu" aria-label="Game modes" hidden></div>
-    <button type="button" id="lbModeBtn" aria-haspopup="menu" aria-expanded="false"><small>GAME MODE <span id="lbModePips" class="mp-pips"></span> 3 MODES ▴</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
+    <button type="button" id="lbModeBtn" aria-haspopup="menu" aria-expanded="false"><small>GAME MODE <span id="lbModePips" class="mp-pips"></span> <span id="lbModeCount">4</span> MODES ▴</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
     <div id="lbDiff"><em>RIVAL</em><button type="button" data-d="easy">EASY</button><button type="button" data-d="normal">NORMAL</button><button type="button" data-d="hard">HARD</button></div>
   </div>
   <div class="lb-play">
@@ -941,7 +949,7 @@
 
 <div id="hud" class="hidden">
   <div id="bug">● LIVE</div>
-  <div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
+  <div id="ggHud" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
   <div id="hitDirs"></div>
 <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker" class="ink">POW</div>

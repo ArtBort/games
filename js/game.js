@@ -1730,7 +1730,7 @@ function updateHud() {
   $('health').classList.toggle('low', hpPct <= 0.25 && player.hp > 0);
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
-  $('roundLbl').textContent = `${MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
+  $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -1861,14 +1861,38 @@ function rollRival() {
   }
   w = w || pick(GEAR_ORDER);
   Object.assign(rival, { name, tag: rival.mine ? `YOUR CONVICT · ${f.tag}` : f.tag, css: f.css, kind: f.kind });
+  rival.f = f; if (MODE().gungame) w = GG[Math.min(GG.length - 1, match.bot || 0)];
+  dressBot(w);
+  $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
+}
+function dressBot(w) { // (re)build the rival's body holding weapon w
+  const f = rival.f; if (!f) return;
   const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0xffc0e0 });
   botMesh.clear(); while (r.children.length) botMesh.add(r.children[0]);
   for (const k of Object.keys(botMesh.userData)) delete botMesh.userData[k]; Object.assign(botMesh.userData, r.userData);
   bot.anim = {};
-  $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
 }
-function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight
-  rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
+// GUN GAME: the game hands out the weapons; the convict's own loadout is put back after the match
+function ggArmPlayer() {
+  weaponId = GG[Math.min(GG.length - 1, match.you)]; applyLoadout();
+  Object.assign(player, { ammo: magSize(), reload: 0, cd: 0.25, orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0 });
+  updateGG();
+}
+function ggRestore() { if (match.ggSaved !== undefined) { weaponId = match.ggSaved; match.ggSaved = undefined; applyLoadout(); } }
+function updateGG() {
+  const el = $('ggHud'); if (!el) return;
+  if (!MODE().gungame || match.state === 'menu') { el.classList.add('hidden'); return; }
+  const row = (who, n) => { const i = Math.min(GG.length - 1, n), left = GG.length - n; return `<span class="${who}"><em>${who === 'you' ? 'YOU' : rival.name}</em><b>${WEAPONS[GG[i]].name}</b><small>${left <= 0 ? 'DONE' : left === 1 ? 'LAST WEAPON' : `${left} LEFT`}</small></span>`; };
+  el.innerHTML = row('you', match.you) + row('bot', match.bot); el.classList.remove('hidden');
+}
+function ggRespawnPlayer() { // you dropped: back in at the spawn farthest from the rival, same weapon
+  let best = SPAWNS[0], bd = -1; for (const sp of SPAWNS) { const d = Math.hypot(sp.x - bot.pos.x, sp.z - bot.pos.z); if (d > bd) { bd = d; best = sp; } }
+  player.pos.set(best.x, 0, best.z); player.vel.set(0, 0, 0); player.yaw = best.yaw; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
+  player.hp = pMax(); player.hurtT = 0; Object.assign(player, { ammo: magSize(), reload: 0, cd: 0.4 });
+  resetPose(playerMesh);
+}
+function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight (GUN GAME: same rival respawns)
+  if (!MODE().gungame) rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
   const pAim = playerAimPoint(); let best = null, bs = Infinity;
   for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
   bot.pos.set(best ? best.x : -player.pos.x, best ? best.y : 0, best ? best.z : -player.pos.z);
@@ -1876,6 +1900,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   Object.assign(bot, { baseY: bot.pos.y, vy: 0, hop: 0, hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: MAG, reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
+  if (MODE().gungame) { bot.diff = DIFF[match.baseDiff || 'normal']; return; }
   banner(rival.name, `WAVE ${match.round} · ${rival.tag}`); hype(0.5, 'pink'); sfx('boom', 0.8);
   setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
 }
@@ -1891,6 +1916,8 @@ function startMatch(diff, mode = 'duel') {
   stats.you = blank(); stats.bot = blank(); stats.diff = DIFF[diff] ? diff : 'normal';
   setBoard(false);
   match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0;
+  ggRestore(); if (MODES[match.mode].gungame) { match.ggSaved = weaponId; ggArmPlayer(); dressBot(GG[0]); }
+  updateGG();
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
@@ -1939,6 +1966,7 @@ function scoreMatch(won) { // called once when a duel, a waves run or a tourname
     const pts = tour.pts; tour.pts = 0;
     return recordHS('tourney', pts, won ? 'CHAMPION' : `OUT IN ${STAGES[tour.stage]}`);
   }
+  if (m.gungame) return recordHS('gungame', matchPoints(won), `${won ? 'WON' : 'LOST'} ${match.you}–${match.bot} vs ${rival.name}`);
   return recordHS('duel', matchPoints(won), `${won ? 'WON' : 'LOST'} ${match.you}–${match.bot} vs ${rival.name}`);
 }
 const hsCur = { mode: null };
@@ -1971,7 +1999,7 @@ function showPostMatch() {
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
-  match.state = 'menu'; match.post = false; banner(''); stopVoice(); clearProjs();
+  match.state = 'menu'; ggRestore(); updateGG(); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
@@ -1983,6 +2011,20 @@ function endRound(playerWon) {
   commitRound(playerWon);
   if (playerWon) match.you++; else match.bot++;
   updateHud();
+  if (MODE().gungame) { // GUN GAME: the killer moves up the ladder; no rounds, both sides drop straight back in
+    if (match.you >= GG.length || match.bot >= GG.length) {
+      const won = match.you > match.bot; commitMatch(won); scoreMatch(won);
+      match.state = 'matchEnd'; match.timer = 3; match.post = false; $('postMatch').classList.add('hidden');
+      banner(won ? 'PARDON GRANTED' : 'DEAD AIR', `GUN GAME · ${won ? 'YOU' : rival.name} RAN THE LADDER · ${match.you} – ${match.bot}`); setBoard(true); updateGG();
+      if (!won) setTimeout(() => channelSwitch(() => {}, true), 900);
+      hype(1, won ? 'mint' : 'pink'); wardenSay(won ? 'pg_win' : 'da_lose', { urgent: true });
+      return;
+    }
+    if (playerWon) { ggArmPlayer(); match.respawnT = 1.6; match.round++; banner(`UP: ${WEAPONS[GG[match.you]].name}`, `${GG.length - match.you} TO GO`); }
+    else { dressBot(GG[match.bot]); bot.ammo = MAG; ggRespawnPlayer(); banner('YOU DROPPED', `${rival.name} MOVES UP: ${WEAPONS[GG[match.bot]].name}`); }
+    setTimeout(() => { if (match.state === 'playing' && MODE().gungame) banner(''); }, 1400);
+    updateGG(); return;
+  }
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
     if (playerWon) { // no break: the next convict drops in while you keep playing
       dropHeal(bot.pos); match.respawnT = 1.6; match.round++; player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1);
@@ -4580,6 +4622,9 @@ const MODES = {
   tourney: { name: 'PARDON TOURNAMENT', jp: '恩赦トーナメント', ch: '03', tag: 'QUARTER → SEMI → GRAND FINAL', color: '#2bf0ff', clock: 90, sd: 20, hp: MAX_HP, tourney: true,
     desc: 'Three best-of-3 bouts in a row, each rival tougher than the last. Lose once and you are out. Win the Grand Final for the pardon.' },
 };
+MODES.gungame = { name: 'GUN GAME', jp: 'ガンゲーム', ch: '04', tag: '9 WEAPONS · FIRST THROUGH WINS', color: '#c6ff2e', clock: Infinity, sd: 0, hp: MAX_HP, gungame: true,
+  desc: 'Same gun for both. Every kill moves you up to the next weapon. First to land a kill with the last one wins. Loadouts are ignored.' };
+const GG = ['rifle', 'smg', 'plasma', 'slinger', 'splatter', 'jump', 'capsule', 'flash', 'rail']; // fixed Gun Game ladder
 const STAGES = ['QUARTERFINAL', 'SEMIFINAL', 'GRAND FINAL'];
 const tour = { stage: 0, beaten: [] };
 const stepDiff = (d, n) => { const L = ['easy', 'normal', 'hard']; return L[Math.min(2, Math.max(0, L.indexOf(d) + n))]; };
@@ -4587,6 +4632,7 @@ const MODE_ICON = {
   duel: '<circle cx="18" cy="20" r="11"/><circle cx="46" cy="20" r="11"/><text x="32" y="26" text-anchor="middle" class="a" font-size="16" font-weight="900">VS</text>',
   waves: '<path d="M2 30 Q10 14 18 30 T34 30 T50 30 T62 30" class="w"/><path d="M2 20 Q10 4 18 20 T34 20 T50 20 T62 20" class="w"/><circle cx="54" cy="8" r="5" class="a"/>',
   tourney: '<path d="M4 6h10v8h10v12H14v8H4M60 6H50v8H40v12h10v8h10" class="w"/><rect x="26" y="14" width="12" height="16" class="a"/>',
+  gungame: '<path d="M6 32h10V22h10V12h10V4h10" class="w"/><path d="M48 2l10 4-10 4z" class="a"/>',
 };
 let modeId = 'duel', diffId = 'normal';
 try { if (DIFF[localStorage.getItem('dustline.diff')]) diffId = localStorage.getItem('dustline.diff'); } catch (e) { /* storage unavailable */ }
@@ -5485,7 +5531,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { rollRival, rival, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -5501,7 +5547,7 @@ function lbInit() {
 function lbRefresh() {
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
-  $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModePips').innerHTML = Object.keys(MODES).map((id) => `<i class="${id === modeId ? 'on' : ''}"></i>`).join(''); $('lbModeBtn').style.setProperty('--mc', m.color);
+  $('lbModeCount').textContent = Object.keys(MODES).length; $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModePips').innerHTML = Object.keys(MODES).map((id) => `<i class="${id === modeId ? 'on' : ''}"></i>`).join(''); $('lbModeBtn').style.setProperty('--mc', m.color);
   $('lbWpn').textContent = `WEAPON: ${w.name} · ${typeof nadesReady !== 'undefined' && nadesReady ? NADES[nadeId].name : ''} ✎`;
   document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
   const key = fighterId + '|' + wid() + '|' + JSON.stringify(fighterId === 'custom' ? custom : '');
