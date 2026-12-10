@@ -1923,6 +1923,12 @@ const MAPS = {
     mood: { bg: 0x0a0614, fog: 0x1c0b2c, hemi: [0x8a4cc8, 0x1a0f26], sun: 0xc8a0ff, ground: 0xc4b4ea, pools: [[0xff2e93, -9, -6], [0x2bf0ff, 9, 6], [0xb04cff, -12, 12], [0x2bf0ff, 12, -12], [0xff2e93, 0, 0], [0x7a5cff, 0, -16]] } },
   furnace: { name: 'FURNACE DEPOT', jp: '溶鉱炉デポ', tag: 'BOILERS · PIPE RUNS · CATWALKS',
     mood: { bg: 0x0e0606, fog: 0x26100a, hemi: [0xb0603a, 0x1e0c0a], sun: 0xffb070, ground: 0xecc8ae, pools: [[0xffa21a, -9, -9], [0xff5a1f, 9, 9], [0xffd400, -12, 8], [0xff2e2e, 12, -8], [0xffa21a, 0, 0], [0xffd400, 0, -16]] } },
+  crossing: { name: 'NEON CROSSING', jp: 'ネオン交差点', tag: 'TOWER BLOCKS · FOUR-WAY JUNCTION · PARKED CARS', city: true,
+    mood: { bg: 0x05060c, fog: 0x0e1426, hemi: [0x4a5a98, 0x100e18], sun: 0x8fa0d8, ground: 0x8c8ca4, pools: [[0xff2e93, 0, -8], [0x2bf0ff, 0, 8], [0xffe03a, -9, 0], [0xb04cff, 9, 0], [0xff2e93, 15, -15], [0x2bf0ff, -15, 15]] } },
+  alleys: { name: 'BACK ALLEYS', jp: '路地裏', tag: 'NARROW LANES · DUMPSTERS · FIRE ESCAPES', city: true,
+    mood: { bg: 0x050509, fog: 0x12101c, hemi: [0x5a4a88, 0x0e0c14], sun: 0x9a8ac8, ground: 0x84809a, pools: [[0xff7a1a, -11, -11], [0x2bf0ff, 11, 11], [0xff2e93, 0, 0], [0x3aff7a, 20, -10], [0xff7a1a, -20, 10], [0xb04cff, 0, -16]] } },
+  market: { name: 'MARKET STREET', jp: '商店街', tag: 'STALLS · SIDE STREETS · FOUNTAIN PLAZA', city: true,
+    mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },
 };
 {
   const yardSet = new Set(mapReg.yard.colliders);
@@ -2024,6 +2030,143 @@ const MAPS = {
     });
   }
   mapCollect('furnace', mF);
+  // ===== CITY MAPS: tight downtown streets between tall blocks (original procedural facades, no real places or brands) =====
+  {
+    for (const id of Object.keys(mapReg)) for (const c of mapReg[id].colliders) c.mapPiece = true; // other maps' pieces never block these lots
+    let cur = []; // pieces already placed in the city map being built (fits() ignores map pieces)
+    const fitsC = (x0, x1, z0, z1, m = 0.7) => { if (!fits(x0, x1, z0, z1) || cur.some((r) => x0 < r[1] + m && x1 > r[0] - m && z0 < r[3] + m && z1 > r[2] - m)) return false; cur.push([x0, x1, z0, z1]); return true; };
+    let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const FACADE = { // wall colour, window frame, lit-window colours
+      brick: ['#3a1f22', '#24141a', ['#ffcf7a', '#ffb15a', '#ff8f6a']], concrete: ['#2c2d36', '#1b1c24', ['#cfe6ff', '#ffd98a', '#9fd8ff']],
+      glass: ['#141a2c', '#0c1020', ['#7fd8ff', '#b48cff', '#2bf0ff']], tile: ['#2a3330', '#18201e', ['#b6ff9a', '#ffe08a', '#ff9ad0']],
+    };
+    const facadeTex = {}; // per style: colour map + glow map (lit windows only), 4 windows x 6 floors per tile
+    for (const [k, [wall, frame, lit]] of Object.entries(FACADE)) {
+      const wins = []; for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) wins.push(rnd() < 0.34 ? lit[(rnd() * lit.length) | 0] : null);
+      const draw = (glow) => (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = glow ? '#000' : wall; g.fillRect(0, 0, w, h);
+        if (!glow) { g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 1); }
+        wins.forEach((col, i) => { const c = i % 4, r = (i / 4) | 0, x = 6 + c * 30, y = 8 + r * 41;
+          if (!glow) { g.fillStyle = frame; g.fillRect(x - 2, y - 2, 22, 30); }
+          g.fillStyle = col ? col : glow ? '#000' : '#0b0d16'; g.fillRect(x, y, 18, 26);
+          if (col && !glow) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, y + 13, 18, 2); } }); };
+      facadeTex[k] = { map: canvasTex(128, 256, draw(false)), glow: canvasTex(128, 256, draw(true)) };
+    }
+    const facadeMat = (style, w, h) => { const T = facadeTex[style], m = T.map.clone(), e = T.glow.clone(); m.needsUpdate = e.needsUpdate = true;
+      m.repeat.set(Math.max(1, Math.round(w / 6)), Math.max(1, Math.round(h / 9))); e.repeat.copy(m.repeat);
+      const mat = toon(0xffffff, m); mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = e; mat.emissiveIntensity = 0.85; return mat; };
+    const SHOPS = ['RAMEN', 'PAWN', 'ARCADE', '24H', 'KARAOKE', 'TATTOO', 'LAUNDRY', 'NOODLE', 'BAR', 'HOTEL', 'PHONES', 'RECORDS', 'DELI', 'REPAIR', 'CAFE', 'VIDEO'];
+    const NEON = ['#ff2e93', '#2bf0ff', '#ffe03a', '#b04cff', '#3aff7a', '#ff7a1a'];
+    const signTex = SHOPS.map((word, i) => canvasTex(128, 40, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0a0812'; g.fillRect(0, 0, w, h);
+      const col = NEON[i % NEON.length]; g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(3, 3, w - 6, h - 6);
+      g.fillStyle = col; g.font = '700 22px "Russo One", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, w / 2, h / 2 + 1); }));
+    const shopTex = canvasTex(64, 32, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#1a1424'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#ffcf8a'; g.fillRect(4, 6, 24, 22); g.fillRect(36, 6, 24, 22); g.fillStyle = 'rgba(20,16,30,.55)'; g.fillRect(4, 18, 56, 3); g.fillStyle = '#2a1f38'; g.fillRect(30, 4, 4, 26); });
+    const roofM = toon(0x1d1b26), trimM = toon(0x3a3846), metalM = toon(0x4a4e5a), ironM = toon(0x24222c);
+    const glowM = (c) => new THREE.MeshBasicMaterial({ color: c });
+    const lots = [];
+    const tower = (x0, x1, z0, z1, h, style) => { // one city block building, any lot that does not fit is skipped
+      if (!fitsC(x0, x1, z0, z1)) { lots.push(['skip', x0, x1, z0, z1]); return; }
+      const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), facadeMat(style, Math.max(w, d), h)); b.position.y = h / 2; outline(b, 0.05); g.add(b);
+      const par = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.5, d + 0.3), trimM); par.position.y = h + 0.1; g.add(par);
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2, w * 0.3), 1, Math.min(1.6, d * 0.3)), metalM); ac.position.set(-w * 0.2, h + 0.8, d * 0.15); g.add(ac);
+      if (rnd() < 0.6) { const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.6, 14), ironM); tk.position.set(w * 0.22, h + 1.6, -d * 0.18); g.add(tk);
+        for (const [lx, lz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.08), ironM); leg.position.set(w * 0.22 + lx, h + 0.45, -d * 0.18 + lz); g.add(leg); } }
+      // street level: lit shopfront + a neon sign on every face that looks onto a street
+      for (const [nx, nz, len] of [[1, 0, d], [-1, 0, d], [0, 1, w], [0, -1, w]]) {
+        const fx = nx * (w / 2 + 0.02), fz = nz * (d / 2 + 0.02), rotY = nx ? nx * Math.PI / 2 : nz > 0 ? 0 : Math.PI;
+        const st = shopTex.clone(); st.needsUpdate = true; st.repeat.set(Math.max(1, Math.round(len / 4)), 1);
+        const shop = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.6, 2.6), new THREE.MeshBasicMaterial({ map: st })); shop.position.set(fx, 1.5, fz); shop.rotation.y = rotY; g.add(shop);
+        const aw = new THREE.Mesh(new THREE.BoxGeometry(len - 0.4, 0.12, 0.9), glowM(NEON[(rnd() * NEON.length) | 0])); aw.position.set(fx + nx * 0.45, 3.05, fz + nz * 0.45); aw.rotation.y = nx ? Math.PI / 2 : 0; g.add(aw);
+        if (rnd() < 0.8) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshBasicMaterial({ map: signTex[(rnd() * signTex.length) | 0] })); sg.position.set(fx + nx * 0.03, 3.8, fz + nz * 0.03); sg.rotation.y = rotY; g.add(sg); }
+        if (rnd() < 0.45 && h > 9) { // vertical blade sign sticking out over the street
+          const bl = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.2, 1), glowM(NEON[(rnd() * NEON.length) | 0])); const u = (rnd() - 0.5) * (len - 2);
+          bl.position.set(fx + nx * 0.6 + (nz ? u : 0), 6 + rnd() * 3, fz + nz * 0.6 + (nx ? u : 0)); bl.rotation.y = nx ? 0 : Math.PI / 2; g.add(bl); }
+        if (rnd() < 0.4 && len > 5) { // fire escape: landings + zig-zag ladders up the face
+          const u = (rnd() - 0.5) * (len - 4);
+          for (let y = 4.2; y < h - 1; y += 3) { const ln = new THREE.Mesh(new THREE.BoxGeometry(nx ? 1 : 2.4, 0.08, nx ? 2.4 : 1), ironM); ln.position.set(fx + nx * 0.5 + (nz ? u : 0), y, fz + nz * 0.5 + (nx ? u : 0)); g.add(ln);
+            const rl = new THREE.Mesh(new THREE.BoxGeometry(nx ? 0.05 : 2.4, 0.9, nx ? 2.4 : 0.05), ironM); rl.position.set(fx + nx * 1 + (nz ? u : 0), y + 0.45, fz + nz * 1 + (nx ? u : 0)); g.add(rl); }
+        }
+      }
+      g.position.set(cx, 0, cz); solid(g, x0, x1, z0, z1, h); lots.push(['ok', x0, x1, z0, z1]);
+    };
+    const CARS = [0x6a2232, 0x22406a, 0xc8b25a, 0x2a2a30, 0xd8d8dc, 0x2f5a3a];
+    const car = (x, z, alongZ) => { const w = alongZ ? 1.9 : 4.3, d = alongZ ? 4.3 : 1.9; if (!fitsC(x - w / 2, x + w / 2, z - d / 2, z + d / 2)) return;
+      const g = new THREE.Group(), col = CARS[(rnd() * CARS.length) | 0];
+      const body = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.75, 4.3, 2, 0.18), toon(col)); body.position.y = 0.62; outline(body, 0.03); g.add(body);
+      const cab = new THREE.Mesh(new RoundedBoxGeometry(1.7, 0.6, 2.2, 2, 0.15), toon(0x14161f)); cab.position.set(0, 1.25, -0.2); outline(cab, 0.025); g.add(cab);
+      for (const sx of [-1, 1]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), glowM(0xfff2c0)); hl.position.set(sx * 0.6, 0.72, 2.16); g.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.05), glowM(0xff2e3a)); tl.position.set(sx * 0.6, 0.75, -2.16); g.add(tl);
+        for (const wz of [-1.35, 1.35]) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.25, 14).rotateZ(Math.PI / 2), ironM); wh.position.set(sx * 0.9, 0.34, wz); g.add(wh); } }
+      g.rotation.y = alongZ ? (rnd() < 0.5 ? 0 : Math.PI) : (rnd() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+      g.position.set(x, 0, z); solid(g, x - w / 2, x + w / 2, z - d / 2, z + d / 2, 1.5); };
+    const dumpster = (x, z) => { if (!fitsC(x - 1, x + 1, z - 0.65, z + 0.65)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(2, 1.25, 1.3, 2, 0.06), toon(0x2f5a3a)); b.position.y = 0.63; outline(b, 0.03); g.add(b);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.08, 1.35), toon(0x1e3a26)); lid.position.y = 1.29; lid.rotation.x = 0.08; g.add(lid);
+      g.position.set(x, 0, z); solid(g, x - 1, x + 1, z - 0.65, z + 0.65, 1.3); };
+    const kiosk = (x, z) => { if (!fitsC(x - 1, x + 1, z - 1, z + 1)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(2, 2.3, 2, 2, 0.06), toon(0x3a2f52)); b.position.y = 1.15; outline(b, 0.03); g.add(b);
+      const rf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.15, 2.4), glowM(NEON[(rnd() * NEON.length) | 0])); rf.position.y = 2.38; g.add(rf);
+      for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), new THREE.MeshBasicMaterial({ map: signTex[(rnd() * signTex.length) | 0] })); sg.position.set(Math.sin(r) * 1.01, 1.9, Math.cos(r) * 1.01); sg.rotation.y = r; g.add(sg); }
+      g.position.set(x, 0, z); solid(g, x - 1, x + 1, z - 1, z + 1, 2.4); };
+    const planter = (x, z, w = 1.6, d = 1.6) => { if (!fitsC(x - w / 2, x + w / 2, z - d / 2, z + d / 2)) return; const g = new THREE.Group();
+      const b = new THREE.Mesh(new RoundedBoxGeometry(w, 0.9, d, 2, 0.06), toon(0x6c6876)); b.position.y = 0.45; outline(b, 0.03); g.add(b);
+      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(Math.min(w, d) * 0.45, 1), toon(0x1f4a32)); bush.position.y = 1.15; bush.scale.set(w / Math.min(w, d), 0.7, d / Math.min(w, d)); g.add(bush);
+      g.position.set(x, 0, z); solid(g, x - w / 2, x + w / 2, z - d / 2, z + d / 2, 0.95); };
+    const stall = (x, z) => { if (!fitsC(x - 1.2, x + 1.2, z - 0.9, z + 0.9)) return; const g = new THREE.Group(); // market stall: counter + striped awning
+      const b = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.1, 1.8, 2, 0.05), toon(0x5a3a2a)); b.position.y = 0.55; outline(b, 0.03); g.add(b);
+      const aw = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 2.2), glowM(NEON[(rnd() * NEON.length) | 0])); aw.position.y = 2.4; aw.rotation.x = 0.12; g.add(aw);
+      for (const [px, pz] of [[-1.25, -0.95], [1.25, -0.95], [-1.25, 0.95], [1.25, 0.95]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.4, 0.07), ironM); p.position.set(px, 1.2, pz); g.add(p); }
+      g.position.set(x, 0, z); solid(g, x - 1.2, x + 1.2, z - 0.9, z + 0.9, 1.15); };
+    const lampPost = (x, z) => { if (!fitsC(x - 0.2, x + 0.2, z - 0.2, z + 0.2, 0.3)) return; const g = new THREE.Group(); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.5, 8), ironM); p.position.y = 2.75; g.add(p);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), ironM); arm.position.set(0.55, 5.45, 0); g.add(arm);
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.25), glowM(0xffe2a8)); l.position.set(1.05, 5.38, 0); g.add(l);
+      g.position.set(x, 0, z); g.rotation.y = Math.atan2(-x, -z) + Math.PI / 2; scene.add(g); colliders.push({ minX: x - 0.15, maxX: x + 0.15, minZ: z - 0.15, maxZ: z + 0.15, h: 5.5, mapPiece: true }); };
+    const roadPaint = new THREE.MeshBasicMaterial({ color: 0xd8d2b8, transparent: true, opacity: 0.55, depthWrite: false });
+    const walkM = toon(0x34323e);
+    const dashes = (x0, x1, z0, z1) => { const alongZ = Math.abs(z1 - z0) > Math.abs(x1 - x0), len = alongZ ? Math.abs(z1 - z0) : Math.abs(x1 - x0);
+      for (let u = 1; u < len - 1; u += 3) { const m = new THREE.Mesh(new THREE.PlaneGeometry(alongZ ? 0.15 : 1.4, alongZ ? 1.4 : 0.15), roadPaint); m.rotation.x = -Math.PI / 2;
+        m.position.set(alongZ ? x0 : Math.min(x0, x1) + u, 0.025, alongZ ? Math.min(z0, z1) + u : z0); scene.add(m); } };
+    const crosswalk = (x, z, alongX, len) => { for (let u = -len / 2 + 0.4; u <= len / 2 - 0.4; u += 0.9) { const m = new THREE.Mesh(new THREE.PlaneGeometry(alongX ? 0.45 : 2.6, alongX ? 2.6 : 0.45), roadPaint);
+      m.rotation.x = -Math.PI / 2; m.position.set(alongX ? x + u : x, 0.026, alongX ? z : z + u); scene.add(m); } };
+    const sidewalk = (x0, x1, z0, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 2.4, 0.06, z1 - z0 + 2.4), walkM); m.position.set((x0 + x1) / 2, 0.03, (z0 + z1) / 2); m.receiveShadow = true; scene.add(m); };
+    const city = (id, spec) => { const mk = mark(); seed = spec.seed; cur = [];
+      sym((s) => { for (const [x0, x1, z0, z1, h, st] of spec.towers) { const a = [s * x0, s * x1].sort((p, q) => p - q), b = [s * z0, s * z1].sort((p, q) => p - q); tower(a[0], a[1], b[0], b[1], h, st); } });
+      for (const L of lots) if (L[0] === 'ok') sidewalk(L[1], L[2], L[3], L[4]);
+      sym((s) => spec.props(s));
+      if (spec.center) spec.center();
+      mapCollect(id, mk); mapReg[id].lots = lots.splice(0); };
+    // NEON CROSSING: four-way junction, tower blocks on every corner, alleys behind them
+    city('crossing', { seed: 11,
+      towers: [[5.5, 13, 6.5, 14, 15, 'brick'], [16.5, 27.4, 12.5, 19, 17, 'glass'], [6, 12.5, 18, 27.4, 12, 'concrete'], [16.5, 27.4, 22.5, 27.4, 9, 'tile'],
+        [-13, -5.5, 6.5, 13, 13, 'concrete'], [-27.4, -17, 9, 16, 16, 'brick'], [-27.4, -19, 20, 27.4, 10, 'glass'], [-14, -6.5, 17, 23, 9, 'tile']],
+      props: (s) => { car(s * 2.9, s * -11, true); car(s * -2.9, s * -17.5, true); car(s * 11, s * 3.1, false); car(s * -17, s * -3.1, false); car(s * 23, s * -3, false);
+        dumpster(s * 14.8, s * -9); dumpster(s * -15.2, s * -19.5); kiosk(s * 8, s * -3.2); planter(s * -9, s * 3, 2.4, 1.2); planter(s * 20.5, s * 3.4, 2.4, 1.2);
+        for (const [x, z] of [[5.2, -5.2], [-5.2, -5.2], [5.2, -19], [-14.5, 5.3]]) lampPost(s * x, s * z);
+        dashes(0, 0, s * -6.5, s * -26); dashes(s * -6.5, s * -27, 0, 0); crosswalk(0, s * -6, true, 10); crosswalk(s * -6, 0, false, 10); },
+      center: () => planter(0, 0, 2.2, 2.2) });
+    // BACK ALLEYS: packed blocks, 3-4 m lanes that zig-zag, one small courtyard in the middle
+    city('alleys', { seed: 23,
+      towers: [[4.5, 10, 3.5, 10, 14, 'brick'], [13.5, 18.5, 1.5, 9, 16, 'concrete'], [23, 27.4, 1.5, 12, 11, 'tile'], [4.5, 9.5, 13.5, 20, 12, 'glass'], [13, 19, 12.5, 18, 15, 'brick'],
+        [22.5, 27.4, 15.5, 22, 17, 'concrete'], [9, 15, 22, 27.4, 10, 'tile'], [-9.5, -4.5, 3.5, 9, 13, 'concrete'], [-17, -13, 2, 8, 16, 'glass'], [-27.4, -21, 8.5, 14, 12, 'brick'],
+        [-10, -4.5, 12.5, 18.5, 15, 'tile'], [-18, -13.5, 12, 19, 11, 'brick'], [-27.4, -21.5, 17.5, 24, 16, 'glass'], [-17.5, -8.5, 22.5, 27.4, 9, 'concrete']],
+      props: (s) => { dumpster(s * 11.8, s * -6); dumpster(s * -20.5, s * -3.5); dumpster(s * 3, s * -16); car(s * -11.5, s * -0.5, false); car(s * 21, s * -13.2, false);
+        planter(s * 7, s * -12.4, 1.4, 1.4); kiosk(s * -2.5, s * -11);
+        for (const [x, z] of [[11.6, -11], [-11.6, -11], [20.5, -9.5]]) lampPost(s * x, s * z);
+        for (const [x, z] of [[2.5, -24], [-6, -21], [16, -21]]) if (fitsC(s * x - 0.7, s * x + 0.7, s * z - 0.7, s * z + 0.7)) addBox(s * x, s * z, 1.4, 1.4, 1.3, 'crate'); },
+      center: () => { planter(0, 0, 1.6, 1.6); } });
+    // MARKET STREET: a covered shopping street down the middle with stalls, side streets and a plaza at the heart
+    city('market', { seed: 37,
+      towers: [[4.5, 12, 4, 9, 12, 'tile'], [4.5, 12, 13, 20, 16, 'brick'], [5, 11.5, 23.5, 27.4, 9, 'concrete'], [16, 27.4, 13, 19, 14, 'glass'], [16, 27.4, 22.5, 27.4, 11, 'brick'],
+        [-12, -4.5, 4, 9, 11, 'concrete'], [-12, -4.5, 13, 20, 15, 'glass'], [-27.4, -16, 13, 20, 17, 'tile'], [-27.4, -19.5, 3.5, 9, 10, 'brick'], [-11.5, -5, 23.5, 27.4, 9, 'tile']],
+      props: (s) => { stall(s * 2, s * -6); stall(s * -2, s * -11); stall(s * 2, s * -15.5); stall(s * -2, s * -20); stall(s * 9, s * -11); stall(s * -18, s * -11);
+        car(s * 14, s * -1.8, false); car(s * -22, s * -1.8, false); kiosk(s * 14, s * -22); dumpster(s * 14, s * -14.5); planter(s * 20, s * -10.5, 2.4, 1.2);
+        for (const [x, z] of [[4, -11], [-4, -24], [14, -6]]) lampPost(s * x, s * z); dashes(s * -13, s * -27, s * -11, s * -11); },
+      center: () => { // plaza fountain: round, waist-high
+        if (fitsC(-1.6, 1.6, -1.6, 1.6)) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.7, 0.85, 24), toon(0x6c6876)); b.position.y = 0.42; outline(b, 0.03); g.add(b);
+          const w = new THREE.Mesh(new THREE.CircleGeometry(1.45, 24), glowM(0x2bb8ff)); w.rotation.x = -Math.PI / 2; w.position.y = 0.8; g.add(w);
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.6, 10), toon(0x8d8a94)); p.position.y = 1.2; g.add(p); solid(g, -1.6, 1.6, -1.6, 1.6, 0.9); } } });
+  }
   for (const id of Object.keys(mapReg)) for (const c of mapReg[id].colliders) c.mapPiece = true;
 }
 let curMap = 'yard';
