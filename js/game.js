@@ -1486,6 +1486,7 @@ function loadWarden() {
 }
 // Play a Warden line and cut the feed in for its length. Rate-limited to one cut-in per 6 s unless urgent.
 function wardenSay(id, { urgent = false } = {}) {
+  if (['countdown', 'playing', 'roundEnd'].includes(match.state)) return false; // silent from the start of a match until it ends
   const now = performance.now() / 1000;
   if (!urgent && (now - warden.last < 6 || caster.playing)) return false;
   const buf = clipBuf[id]; warden.last = now;
@@ -1859,7 +1860,7 @@ function startMatch(diff, mode = 'duel') {
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
   if (!actx) { try { actx = new AudioContext(); } catch (e) { /* no audio */ } }
-  actx?.resume?.(); loadVoice();
+  actx?.resume?.(); loadVoice(); stopVoice(); warden.on = 0; caster.talk = 0;
   resetRound();
 }
 // ---------- Background weapon stats, per player preset (saved convict or preset fighter) ----------
@@ -4629,7 +4630,7 @@ function crInit() {
     toCustom(false); crChanged(false);
   });
   $('crName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('crName').blur(); });
-  $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); wardenSay('in_random', { urgent: true }); toCustom(false); crChanged(); $('crName').value = custom.name; };
+  $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); toCustom(false); crChanged(); $('crName').value = custom.name; };
   $('crRand').onclick = () => { custom.name = randomCallsign(); $('crName').value = custom.name; uiSound('scratch'); toCustom(false); crChanged(false); $('crName').classList.remove('pop'); void $('crName').offsetWidth; $('crName').classList.add('pop'); };
   $('crMugBtn').onclick = () => { cr.mug = !cr.mug; uiSound('static'); if (cr.mug) { const k = Math.round(cr.rotT / (Math.PI * 2)); cr.rotT = k * Math.PI * 2; } crRender(); };
   $('crBack').onclick = () => { if (hub.fresh) return hubFreshEnd(false); uiSound('click'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
