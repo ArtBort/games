@@ -963,6 +963,7 @@ function faceTex(iris, F = FACES.youth, o = {}) {
 const faceCache = {};
 // Salvaged look for every weapon: bolted plates, a pressure tank, taped grip and a glowing high-voltage coil
 function salvage(mk, b) {
+  if (b.raw) return; // junk guns from the Gun Lab already wear their own scrap
   const tz = b.tip.z, ty = b.tip.y;
   for (let k = 0; k < 3; k++) mk(new THREE.TorusGeometry(0.042, 0.011, 6, 16), 0x2bf0ff, 0, ty, tz * 0.72 + k * 0.035, { glow: true }); // HV coil
   mk(new THREE.CylinderGeometry(0.032, 0.032, 0.16, 12).rotateX(Math.PI / 2), 0x6b4a3a, 0.075, ty - 0.06, tz * 0.4);                // pressure tank
@@ -2152,7 +2153,8 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
   try {
     const len = Math.round((performance.now() - L.t0) / 100) / 10, m = MODE();
     const weapons = {}; for (const [w, x] of Object.entries(L.w)) weapons[w] = { ...x, dmg: Math.round(x.dmg), acc: x.shots ? Math.round(1000 * x.hits / x.shots) / 10 : 0 };
-    if (!weapons[wid()]) weapons[wid()] = { kills: 0, shots: 0, hits: 0, dmg: 0, heads: 0, rounds: 0, roundsWon: 0, acc: 0 };
+    for (const w of Object.keys(weapons)) { weapons[w].name = WEAPONS[w]?.name || w; const cg = guns.find((x) => x.id === w); if (cg) { weapons[w].custom = true; weapons[w].build = { type: cg.type, ...cg.stats, parts: cg.parts }; } }
+    if (!weapons[wid()]) weapons[wid()] = { kills: 0, shots: 0, hits: 0, dmg: 0, heads: 0, rounds: 0, roundsWon: 0, acc: 0, name: W().name, ...(W().custom ? { custom: true } : {}) };
     const issues = [...L.issues];
     if (result === 'abandoned') issues.push('left before the match ended');
     else if (len < 8) issues.push(`very short match (${len} s)`);
@@ -2162,7 +2164,7 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
     if (result !== 'abandoned' && !m.waves && !m.gungame && match.you === match.bot) issues.push('ended level');
     const rec = { v: 1, date: L.date, mode: match.mode, map: match.map || 'yard', length_s: len, result, winner: result === 'abandoned' ? 'none' : result === 'win' ? 'you' : 'rival',
       score: `${match.you}-${match.bot}`, diff: match.baseDiff || 'normal',
-      you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), throwable: nadeId },
+      you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), weapon_name: m.gungame ? 'GUN GAME' : W().name, throwable: nadeId },
       rival: { name: rival.name, kind: rival.kind, mine: !!rival.mine },
       weapons, throwables: L.nades, rival_totals: { shots: stats.bot.shots || 0, hits: stats.bot.hits || 0, dmg: Math.round(stats.bot.dmg || 0), kills: stats.bot.kills || 0 },
       picked: m.gungame ? {} : { weapon: wid(), throwable: nadeId }, issues };
@@ -2173,11 +2175,11 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
 }
 addEventListener('pagehide', () => { if (match.mlog && !match.mlog.done && ['countdown', 'playing', 'roundEnd'].includes(match.state)) mlogFinish('abandoned'); });
 function mlogCSV(all) {
-  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'issues'];
+  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'weapon_name', 'custom', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'issues'];
   const q = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const rows = [cols.join(',')];
   for (const r of all) for (const [w, x] of Object.entries(r.weapons || { '': {} }))
-    rows.push([r.date, r.mode, r.map, r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
+    rows.push([r.date, r.mode, r.map, r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.name || w, x.custom ? 'yes' : '', x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
       Object.entries(r.throwables || {}).map(([k, n]) => `${k}:${n}`).join(' '), (r.issues || []).join(' | ')].map(q).join(','));
   return rows.join('\n');
 }
@@ -2196,7 +2198,8 @@ function renderStatsView() {
     for (const [n, c] of Object.entries(r.throwables || {})) N[n] = (N[n] || 0) + c;
   }
   const pct = (a, b) => (b ? Math.round(100 * a / b) + '%' : '—');
-  const wname = (w) => WEAPONS[w]?.name || w;
+  const names = {}; for (const r of all) for (const [w, x] of Object.entries(r.weapons || {})) if (x.name) names[w] = x.name;
+  const wname = (w) => (WEAPONS[w]?.name || names[w] || w) + (w.startsWith('g_') ? ' (homemade)' : '');
   const unusedW = GEAR_ORDER.filter((w) => !(W[w]?.shots)), unusedN = NADE_ORDER.filter((n) => !N[n]);
   const recent = all.slice(-30).reverse().filter((r) => (r.issues || []).length).slice(0, 8);
   $('stBody').innerHTML = !all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' :
@@ -4019,6 +4022,7 @@ function applyLoadout() {
     m.position.set(x, y, z); if (!o.glass) outline(m, 0.006); viewGun.add(m); return m;
   };
   const built = model(mkView); salvage(mkView, built);
+  if (W().custom) { for (const ch of viewGun.children) if (ch !== flash && ch !== flashMesh) { ch.position.multiplyScalar(0.72); ch.scale.multiplyScalar(0.72); } built.tip = built.tip.clone().multiplyScalar(0.72); } // junk bodies are bulky: keep them out of the way in first person
   viewGun.userData.mag = built.mag; built.mag.userData.home = built.mag.position.clone();
   viewTip = built.tip; viewCapsule = built.capsule || null;
   flash.position.copy(built.tip); flashMesh.position.copy(built.tip);
@@ -4307,7 +4311,7 @@ function fireAuto(w, muzzle, dir) {
   const o = aimOrigin(dir); ray.set(o, dir); ray.far = A.range;
   const wall = ray.intersectObjects(solids, true)[0], bh = rayBot(o, dir, wall ? wall.distance : A.range);
   const end = bh ? bh.point : wall ? wall.point : o.clone().addScaledVector(dir, A.range);
-  tracer(muzzle, end, A.col);
+  if (A.beam) beamFx(muzzle, end, A.col); else tracer(muzzle, end, A.col);
   if (bh) { stats.you.hits++; damageBot((bh.head ? A.head : A.body) * falloff(A, bh.t), bh.head, bh.point, dir); }
   else if (wall) { impact(wall.point, A.col); const n = hitNormal(wall); decal(wall.point, n, 0x0a0616, 0.035, 5); }
 }
@@ -4646,7 +4650,7 @@ function buildLoadoutList() {
     return `<button class="lo-card" data-i="${i}" style="--c:${CAT_COLOR[g.cat]};--tilt:${i % 2 ? 2.5 : -2}deg">
       <span class="lo-icon">${svg(ICON[id])}</span>
       <span class="lo-cname">${WEAPONS[id].name}<small>${g.jp}</small></span>
-      <span class="lo-cat">${g.cat}</span><span class="lo-stamp-mini ${g.sponsor ? '' : 'cb'}">${g.sponsor ? 'SPONSORED' : 'CONTRABAND'}</span></button>`;
+      <span class="lo-cat">${g.cat}</span><span class="lo-stamp-mini ${g.sponsor ? '' : 'cb'}">${g.custom ? 'HOMEMADE' : g.sponsor ? 'SPONSORED' : 'CONTRABAND'}</span></button>`;
   }).join('');
   $('loList').querySelectorAll('.lo-card').forEach((b) => b.onclick = () => selectGear(+b.dataset.i));
 }
@@ -4657,7 +4661,8 @@ function selectGear(i, quiet = false) {
   root.querySelectorAll('.lo-card').forEach((c, k) => { c.classList.toggle('on', k === lo.sel); if (k === lo.sel) { c.classList.remove('slam'); void c.offsetWidth; c.classList.add('slam'); c.scrollIntoView({ block: 'nearest' }); } });
   $('loName').innerHTML = `${w.name}<small>${g.jp}</small>`;
   $('loTag').textContent = `${g.cat} // ${g.serial}`;
-  $('loSponsor').innerHTML = `SPONSORED BY<b>${g.sponsor[0]}</b><small>${g.sponsor[1]}</small>`;
+  $('loSponsor').innerHTML = g.sponsor ? `SPONSORED BY<b>${g.sponsor[0]}</b><small>${g.sponsor[1]}</small>` : `HOMEMADE<b>CELL BLOCK</b><small>自作</small>`;
+  document.body.classList.toggle('wcustom', !!w.custom);
   $('loSponsor').classList.remove('pop'); void $('loSponsor').offsetWidth; $('loSponsor').classList.add('pop');
   $('loStamp').classList.remove('on');
   $('loSerial').textContent = g.serial;
@@ -4730,13 +4735,13 @@ function buildPreviewFx(id) {
     tick = (t) => { const k = (t % 2) / 0.7, u = Math.min(1, k); glob.visible = k < 1; glob.position.set(X0 + (X1 - X0) * u, Y + 0.05 + Math.sin(u * Math.PI) * 0.3 - u * 0.12, 0);
       pud.visible = k >= 1; pud.position.set(X1, Y - 0.08, 0); pud.scale.setScalar(Math.min(1, (k - 1) * 4)); pud.material.opacity = 0.5 + Math.sin(t * 9) * 0.2;
       bub.forEach((b, i) => { const ph = (t * 1.4 + i / 5) % 1; b.visible = k >= 1.1; b.position.set(X1 + (i - 2) * 0.04, Y - 0.08 + ph * 0.15, 0); b.material.opacity = 1 - ph; }); };
-  } else if (AUTO_GUNS[id]) { // a stream of rounds / bolts hitting the target
-    const n = 6, rounds = [...Array(n)].map(() => add(new THREE.Mesh(id === 'plasma' ? new THREE.SphereGeometry(0.018, 8, 6) : new THREE.PlaneGeometry(0.09, 0.008), bm(col))));
+  } else if (AUTO_GUNS[id] && !AUTO_GUNS[id].beam) { // a stream of rounds / bolts hitting the target
+    const n = 6, rounds = [...Array(n)].map(() => add(new THREE.Mesh(id === 'plasma' || AUTO_GUNS[id].bolt ? new THREE.SphereGeometry(0.018, 8, 6) : new THREE.PlaneGeometry(0.09, 0.008), bm(col))));
     const flare = add(new THREE.Mesh(starShape(6, 0.05, 0.02), bm(0xffffff)));
-    const rate = id === 'smg' ? 0.066 : id === 'plasma' ? 0.085 : 0.1, travel = id === 'plasma' ? 0.22 : 0.08;
+    const rate = WEAPONS[id].custom ? Math.max(0.07, Math.min(0.4, WEAPONS[id].gap)) : id === 'smg' ? 0.066 : id === 'plasma' ? 0.085 : 0.1, travel = id === 'plasma' || AUTO_GUNS[id].bolt ? 0.22 : 0.08;
     tick = (t) => { rounds.forEach((r, i) => { const k = ((t - i * rate) % (rate * n)) / travel; r.visible = k >= 0 && k < 1; r.position.set(X0 + (X1 - X0) * k, Y + (Math.sin(i * 7) * 0.015), 0); });
       const ph = (t % rate) / rate; flare.visible = ph < 0.4; flare.position.set(X1, Y, 0); flare.rotation.z = t * 20; target.material.color.setHex(ph < 0.5 ? col : 0xffffff); };
-  } else if (id === 'rail') { // coil glow, instant bolt, afterimage hangs then fades
+  } else if (id === 'rail' || AUTO_GUNS[id]?.beam) { // coil glow, instant bolt, afterimage hangs then fades
     const glow = add(new THREE.Mesh(new THREE.CircleGeometry(0.04, 16), bm(0x9ff8ff)));
     const core = add(new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, 0.006), bm(0xffffff))), sheath = add(new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, 0.026), bm(col, 0.6)));
     const flare = add(new THREE.Mesh(starShape(8, 0.1, 0.035), bm(0x9ff8ff)));
@@ -4804,7 +4809,8 @@ function loTick() {
   $('loCallouts').innerHTML = lines;
 }
 function openLoadout() {
-  if (!lo.rdr) { initPreview(); buildLoadoutList(); }
+  if (!lo.rdr) initPreview();
+  buildLoadoutList(); // rebuilt each time: saved junk guns come and go
   hud.menu.classList.add('hidden'); $('loadout').classList.remove('hidden');
   $('loBug').textContent = `● LIVE // MODE: ${MODES[modeId].name}`;
   $('loBug').style.setProperty('--c', MODES[modeId].color);
@@ -4843,6 +4849,293 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') $('loBack').click();
 });
 addEventListener('resize', () => { if (lo.open) sizePreview(); });
+
+// ---------- GUN LAB: build your own junk gun ----------
+// Saved guns live in localStorage deadair.guns. Each one registers as a full weapon (WEAPONS/GEAR/ICON/HANDLING/AUTO_GUNS),
+// so it shows in the WEAPONS tab, the convict loadout slots, matches and the match log. Parts only change the look;
+// the stat sliders share one points budget, so nothing can be maxed across the board.
+CAT_COLOR.SALVAGE = '#ffb35a';
+const GUN_KEY = 'deadair.guns', GUN_MAX = 12, GUN_BUDGET = 26;
+const GPAINT = { rust: [0x7a4a32, 'RUST'], army: [0x4f5a3c, 'ARMY'], chalk: [0xbdb5a0, 'CHALK'], navy: [0x2e3a55, 'NAVY'], cherry: [0x7c2b35, 'CHERRY'], black: [0x2a2a30, 'BLACKTOP'] };
+const GACC = { orange: [0xff5a1f, 'ORANGE'], pink: [0xff2e93, 'PINK'], mint: [0x7dffc4, 'MINT'], sun: [0xffe03a, 'SUN'], cyan: [0x2bf0ff, 'CYAN'] };
+const gcz = (r1, r2, h, s = 14) => new THREE.CylinderGeometry(r1, r2, h, s).rotateX(Math.PI / 2); // cylinder along the barrel axis
+const gcy = (r1, r2, h, s = 14) => new THREE.CylinderGeometry(r1, r2, h, s);
+const gbx = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+// bodies carry the snap points every other part attaches to: front (barrel), top (sight), bot (mag/grip), back (stock)
+const JUNK = {
+  body: {
+    can: ['SPRAY CAN', { front: -0.33, top: 0.05, bot: -0.05, back: 0.03, w: 0.05 }, (mk, P) => {
+      mk(gcz(0.05, 0.05, 0.3, 18), P.paint, 0, 0, -0.12); mk(gcz(0.05, 0.036, 0.04, 18), 0xb8bcc4, 0, 0, -0.29);
+      mk(gcz(0.014, 0.014, 0.03, 8), 0xe8e2d0, 0, 0, -0.325); mk(gcz(0.052, 0.052, 0.07, 18), P.acc, 0, 0, -0.08); }],
+    toolbox: ['TOOLBOX', { front: -0.32, top: 0.093, bot: -0.05, back: 0.04, w: 0.052 }, (mk, P) => {
+      mk(gbx(0.1, 0.1, 0.36), P.paint, 0, 0, -0.14); mk(gbx(0.104, 0.012, 0.364), 0x14101e, 0, 0.02, -0.14);
+      for (const z of [-0.06, -0.22]) mk(gbx(0.014, 0.036, 0.014), 0x9aa3ad, 0, 0.066, z);
+      mk(gbx(0.018, 0.012, 0.18), 0x26262b, 0, 0.087, -0.14); mk(gbx(0.03, 0.022, 0.01), P.acc, 0, 0.0, -0.322); }],
+    tin: ['PAINT TIN', { front: -0.22, top: 0.075, bot: -0.075, back: 0.0, w: 0.075 }, (mk, P) => {
+      mk(gcz(0.075, 0.075, 0.2, 20), P.paint, 0, 0, -0.11);
+      for (const z of [-0.01, -0.21]) mk(new THREE.TorusGeometry(0.075, 0.007, 6, 20), 0x9aa3ad, 0, 0, z);
+      for (const [x, h] of [[-0.03, 0.05], [0.02, 0.08], [0.05, 0.035]]) mk(gbx(0.014, h, 0.012), P.acc, x, 0.07 - h / 2, -0.215); }],
+    lunch: ['LUNCHBOX', { front: -0.29, top: 0.05, bot: -0.05, back: 0.0, w: 0.06 }, (mk, P) => {
+      mk(gbx(0.12, 0.1, 0.28), P.paint, 0, 0, -0.145); mk(gbx(0.124, 0.014, 0.284), P.acc, 0, 0.01, -0.145);
+      mk(gbx(0.03, 0.03, 0.012), 0x9aa3ad, 0, 0.01, -0.29); }],
+    vhs: ['VHS DECK', { front: -0.33, top: 0.032, bot: -0.032, back: 0.04, w: 0.08 }, (mk, P) => {
+      mk(gbx(0.16, 0.064, 0.36), 0x26262b, 0, 0, -0.14); mk(gbx(0.164, 0.03, 0.01), P.paint, 0, 0, -0.322);
+      mk(gbx(0.09, 0.008, 0.012), 0x0a0616, 0, 0.004, -0.327); mk(gbx(0.03, 0.01, 0.006), P.acc, 0.05, -0.008, -0.327, { glow: true }); }],
+  },
+  barrel: {
+    pipe: ['COPPER PIPE', 0.42, (mk, f) => { mk(gcz(0.022, 0.022, 0.4, 12), 0xb8733a, 0, 0, f - 0.2); mk(gcz(0.03, 0.03, 0.04, 12), 0x8a5a2a, 0, 0, f - 0.02); mk(gcz(0.028, 0.028, 0.03, 12), 0x8a5a2a, 0, 0, f - 0.39); }],
+    drain: ['DRAIN PIPE', 0.31, (mk, f) => { mk(gcz(0.04, 0.04, 0.3, 16), 0xa8aca8, 0, 0, f - 0.15); mk(gcz(0.048, 0.048, 0.05, 16), 0x8a8e88, 0, 0, f - 0.03); mk(gcz(0.032, 0.032, 0.004, 16), 0x0a0616, 0, 0, f - 0.302); }],
+    pump: ['BIKE PUMP', 0.4, (mk, f, P) => { mk(gcz(0.026, 0.026, 0.33, 14), 0x3b4e78, 0, 0, f - 0.165); mk(gcz(0.03, 0.03, 0.03, 14), P.acc, 0, 0, f - 0.05); mk(gcz(0.008, 0.013, 0.07, 8), 0x14101e, 0, 0, f - 0.365); }],
+    torch: ['FLASHLIGHT', 0.29, (mk, f) => { mk(gcz(0.026, 0.026, 0.2, 14), 0x3a3f4b, 0, 0, f - 0.1); mk(gcz(0.044, 0.028, 0.08, 16), 0x9aa3ad, 0, 0, f - 0.24); mk(gcz(0.038, 0.038, 0.005, 16), 0xfff2c0, 0, 0, f - 0.283, { glow: true }); }],
+    bottle: ['BOTTLE NECK', 0.34, (mk, f) => { mk(gcz(0.04, 0.04, 0.18, 16), 0x2f6a3a, 0, 0, f - 0.09); mk(gcz(0.016, 0.04, 0.07, 16), 0x2f6a3a, 0, 0, f - 0.215); mk(gcz(0.016, 0.016, 0.08, 12), 0x2f6a3a, 0, 0, f - 0.29); mk(gcz(0.02, 0.02, 0.012, 12), 0xc8a24a, 0, 0, f - 0.33); }],
+    twin: ['TWIN PIPES', 0.38, (mk, f) => { for (const x of [-0.022, 0.022]) mk(gcz(0.016, 0.016, 0.36, 10), 0x9aa3ad, x, 0, f - 0.18); for (const z of [0.06, 0.3]) mk(gbx(0.08, 0.02, 0.02), 0x14101e, 0, 0, f - z); }],
+  },
+  mag: {
+    soda: ['SODA CAN', (mk, y, z) => { const m = mk(gcy(0.033, 0.033, 0.12, 14), 0xa83232, 0, y - 0.06, z); mk(gcy(0.03, 0.03, 0.008, 14), 0xb8bcc4, 0, y - 0.124, z); mk(gcy(0.034, 0.034, 0.03, 14), 0xe8e2d0, 0, y - 0.06, z); return m; }],
+    tape: ['TAPE ROLL', (mk, y, z) => { const m = mk(new THREE.TorusGeometry(0.04, 0.018, 8, 18).rotateY(Math.PI / 2), 0xb8b0a0, 0, y - 0.058, z); mk(gbx(0.03, 0.06, 0.003), 0xb8b0a0, 0, y - 0.11, z + 0.04); return m; }],
+    battery: ['BATTERY PACK', (mk, y, z, P) => { const m = mk(gbx(0.06, 0.11, 0.08), 0x3b4e78, 0, y - 0.055, z); mk(gbx(0.062, 0.02, 0.082), P.acc, 0, y - 0.08, z); return m; }],
+    jar: ['GLOW JAR', (mk, y, z, P) => { const m = mk(gcy(0.036, 0.036, 0.1, 14), 0xffffff, 0, y - 0.055, z, { glass: true }); mk(gcy(0.029, 0.029, 0.07, 12), P.acc, 0, y - 0.065, z, { glow: true }); mk(gcy(0.038, 0.038, 0.014, 14), 0x9aa3ad, 0, y - 0.004, z); return m; }],
+    drum: ['CAN DRUM', (mk, y, z, P) => { const m = mk(gcy(0.065, 0.065, 0.045, 18).rotateZ(Math.PI / 2), 0x3a3f4b, 0, y - 0.065, z); mk(new THREE.TorusGeometry(0.066, 0.006, 6, 18).rotateY(Math.PI / 2), P.acc, 0.024, y - 0.065, z); return m; }],
+  },
+  grip: {
+    wrench: ['WRENCH', (mk, y, z) => { mk(gbx(0.03, 0.15, 0.018), 0x9aa3ad, 0, y - 0.07, z).rotation.x = 0.3; mk(gbx(0.06, 0.03, 0.02), 0x9aa3ad, 0, y - 0.14, z + 0.04).rotation.x = 0.3; }],
+    bike: ['BIKE GRIP', (mk, y, z, P) => { mk(gcy(0.021, 0.021, 0.13, 12), 0x26262b, 0, y - 0.06, z).rotation.x = 0.3; mk(gcy(0.024, 0.024, 0.016, 12), P.acc, 0, y - 0.125, z + 0.02).rotation.x = 0.3; }],
+    stick: ['TAPED STICK', (mk, y, z) => { mk(gbx(0.04, 0.13, 0.05), 0x6a5a3a, 0, y - 0.06, z).rotation.x = 0.3; for (let k = 0; k < 3; k++) mk(gbx(0.044, 0.012, 0.054), 0xe8e2d0, 0, y - 0.03 - k * 0.035, z + k * 0.011).rotation.x = 0.3; }],
+  },
+  stock: {
+    none: ['NO STOCK', () => {}],
+    broom: ['BROOM HANDLE', (mk, z) => { mk(gcz(0.014, 0.014, 0.3, 10), 0xc8a26a, 0, -0.01, z + 0.15); mk(gbx(0.08, 0.07, 0.05), 0x8a6a3a, 0, -0.01, z + 0.31); for (let k = -2; k <= 2; k++) mk(gbx(0.01, 0.02, 0.05), 0xd8c27a, k * 0.016, -0.055, z + 0.31); }],
+    chair: ['CHAIR LEG', (mk, z) => { mk(gcz(0.024, 0.016, 0.26, 12), 0x5a3a28, 0, -0.02, z + 0.13); mk(gcz(0.02, 0.02, 0.03, 12), 0x14101e, 0, -0.02, z + 0.275); }],
+    hanger: ['COAT HANGER', (mk, z) => { mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, 0.02, z + 0.12); mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, -0.07, z + 0.12); mk(gbx(0.01, 0.1, 0.01), 0x9aa3ad, 0, -0.025, z + 0.24); }],
+  },
+  sight: {
+    none: ['NO SIGHT', () => {}],
+    cap: ['BOTTLE CAP', (mk, y, z, P) => { mk(gbx(0.006, 0.03, 0.006), 0x9aa3ad, 0, y + 0.015, z - 0.08); mk(gcy(0.018, 0.018, 0.008, 12).rotateX(Math.PI / 2), P.acc, 0, y + 0.036, z - 0.08); mk(gbx(0.03, 0.02, 0.008), 0x9aa3ad, 0, y + 0.01, z + 0.1); }],
+    roll: ['CARDBOARD SCOPE', (mk, y, z, P) => { mk(gcz(0.028, 0.028, 0.12, 14), 0xc8a26a, 0, y + 0.04, z); mk(gcz(0.024, 0.024, 0.003, 14), P.acc, 0, y + 0.04, z - 0.061, { glass: true }); mk(gbx(0.02, 0.016, 0.06), 0x26262b, 0, y + 0.008, z); }],
+    laser: ['LASER POINTER', (mk, y, z) => { mk(gcz(0.009, 0.009, 0.14, 10), 0x9aa3ad, 0, y + 0.012, z - 0.02); mk(new THREE.SphereGeometry(0.008, 8, 6), 0xff2e55, 0, y + 0.012, z - 0.092, { glow: true }); }],
+  },
+  deco: {
+    tape: ['DUCT TAPE', (mk, A) => { for (const k of [0.3, 0.68]) mk(gbx(A.w * 2 + 0.01, A.top - A.bot + 0.01, 0.028), 0x9aa3ad, 0, (A.top + A.bot) / 2, A.back + (A.front - A.back) * k); }],
+    zip: ['ZIP TIES', (mk, A) => { for (const k of [0.03, 0.09, 0.15]) mk(new THREE.TorusGeometry(0.03, 0.004, 4, 12), 0x14101e, 0, 0, A.front - k); }],
+    chain: ['CHAIN', (mk, A) => { for (let k = 0; k < 6; k++) { const t = k / 5, l = mk(new THREE.TorusGeometry(0.014, 0.004, 4, 10), 0x8a8e98, A.w + 0.004, A.bot - 0.02 - Math.sin(t * Math.PI) * 0.05, A.back + (A.front - A.back) * (0.1 + t * 0.8)); l.rotation.y = k % 2 ? Math.PI / 2 : 0; } }],
+    bolts: ['BOLTS', (mk, A) => { for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) mk(new THREE.SphereGeometry(0.009, 6, 4), 0x8a8e98, sx * (A.w + 0.002), A.top * 0.5, A.back + (A.front - A.back) * (0.15 + k * 0.22)); }],
+    nails: ['NAILS', (mk, A) => { for (let k = 0; k < 4; k++) { const n = mk(gcy(0.004, 0.004, 0.06, 5), 0xb8bcc4, (k % 2 ? 1 : -1) * A.w * 0.5, A.top + 0.02, A.front + 0.03 + k * 0.025); n.rotation.z = (k % 2 ? -1 : 1) * 0.3; } }],
+    stickers: ['STICKERS', (mk, A) => { for (const sx of [-1, 1]) [['icon', 0.04, 0.4], ['num', 0.04, 0.7], ['tape', 0.07, 0.15]].forEach(([kind, w, k]) => {
+      const st = mk(new THREE.PlaneGeometry(w, kind === 'tape' ? 0.018 : w), 0xffffff, sx * (A.w + 0.006), (A.top + A.bot) / 2, A.back + (A.front - A.back) * k, { glass: true });
+      st.material = new THREE.MeshBasicMaterial({ map: stickerTex(kind), transparent: true, alphaTest: 0.1, color: 0xcfcfcf, side: THREE.DoubleSide }); st.rotation.y = sx * Math.PI / 2; }); }],
+  },
+};
+const GSLOTS = [['body', 'BODY'], ['barrel', 'BARREL'], ['mag', 'MAG'], ['grip', 'GRIP'], ['stock', 'STOCK'], ['sight', 'SIGHT'], ['deco', 'EXTRAS'], ['paint', 'PAINT']];
+const GSTAT = [['dmg', 'DAMAGE'], ['rof', 'FIRE RATE'], ['range', 'RANGE'], ['acc', 'ACCURACY'], ['mag', 'MAG SIZE'], ['reload', 'RELOAD SPEED']];
+const GTYPES = {
+  slug: { name: 'SCRAP SLUGS', jp: 'スクラップ弾', cost: 0, desc: 'Instant hitscan rounds' },
+  bolt: { name: 'PLASMA BOLTS', jp: 'プラズマ弾', cost: 0, desc: 'Glowing bolts at 70 m/s, +10% damage, lead your target' },
+  beam: { name: 'ARC BEAM', jp: 'アーク光線', cost: 3, desc: 'Instant beam that barely loses damage with range' },
+};
+const gLvCost = (L) => (L - 1) + Math.max(0, L - 5); // levels past 5 cost double
+const gunCost = (g) => GSTAT.reduce((s, [k]) => s + gLvCost(g.stats[k]), 0) + GTYPES[g.type].cost;
+function gunNumbers(g) {
+  const s = g.stats, body = Math.round((8 + 3.6 * (s.dmg - 1)) * (g.type === 'bolt' ? 1.1 : 1)), rps = 1.8 + 1.1 * (s.rof - 1);
+  const f0 = 8 + 4 * (s.range - 1), range = 25 + 5 * (s.range - 1), hip = 0.05 * Math.pow(0.72, s.acc - 1);
+  return { body, head: Math.round(body * 1.5), rps, rpm: Math.round(rps * 60), gap: 1 / rps, range, fall: [f0, Math.min(range, f0 * 2), g.type === 'beam' ? 0.85 : 0.4 + 0.04 * (s.range - 1)],
+    hip, ads: hip * 0.35, move: hip * 0.5, bloom: hip * 0.25, bloomMax: hip * 1.5 + 0.008,
+    mag: 4 + Math.round(Math.pow((s.mag - 1) / 9, 1.3) * 56), reload: Math.round((3.2 - 0.25 * (s.reload - 1)) * 100) / 100, dps: Math.round(body * rps) };
+}
+function gunLayout(p) { // snap points for this body
+  const A = JUNK.body[p.body][1], len = JUNK.barrel[p.barrel][1];
+  return { ...A, tip: A.front - len, magZ: A.back + (A.front - A.back) * 0.62, gripZ: A.back + (A.front - A.back) * 0.12, mid: (A.front + A.back) / 2 };
+}
+function gunModel(p) {
+  return (mk) => {
+    const P = { paint: GPAINT[p.paint][0], acc: GACC[p.acc][0] }, L = gunLayout(p);
+    JUNK.body[p.body][2](mk, P);
+    JUNK.barrel[p.barrel][2](mk, L.front, P);
+    const mag = JUNK.mag[p.mag][1](mk, L.bot, L.magZ, P);
+    JUNK.grip[p.grip][1](mk, L.bot, L.gripZ, P);
+    JUNK.stock[p.stock][1](mk, L.back, P);
+    JUNK.sight[p.sight][1](mk, L.top, L.mid, P);
+    for (const d of p.deco) JUNK.deco[d]?.[1](mk, L, P);
+    return { mag, tip: new THREE.Vector3(0, 0, L.tip), raw: true };
+  };
+}
+function gunIcon(p) { // little flat silhouette for lists, assembled from the same parts
+  const B = { can: '<rect x="16" y="13" width="28" height="13" rx="6"/>', toolbox: '<rect x="16" y="13" width="28" height="13"/><rect x="24" y="8" width="12" height="3"/>', tin: '<rect x="20" y="10" width="20" height="18" rx="3"/>',
+    lunch: '<rect x="18" y="12" width="26" height="14" rx="2"/>', vhs: '<rect x="14" y="15" width="32" height="9"/>' }[p.body];
+  const br = { pipe: '<rect x="44" y="17" width="18" height="4"/>', drain: '<rect x="44" y="14" width="14" height="10"/>', pump: '<rect x="44" y="16" width="18" height="6"/>', torch: '<rect x="44" y="16" width="10" height="6"/><rect x="54" y="13" width="7" height="12" class="a"/>',
+    bottle: '<rect x="44" y="14" width="9" height="10"/><rect x="53" y="17" width="9" height="4"/>', twin: '<rect x="44" y="14" width="18" height="3"/><rect x="44" y="21" width="18" height="3"/>' }[p.barrel];
+  const mg = { soda: '<rect x="33" y="26" width="7" height="11" class="a"/>', tape: '<circle cx="36" cy="31" r="6" class="a"/>', battery: '<rect x="31" y="26" width="9" height="11" class="a"/>', jar: '<rect x="32" y="26" width="8" height="10" rx="2" class="a"/>', drum: '<circle cx="36" cy="33" r="7" class="a"/>' }[p.mag];
+  const st = { none: '', broom: '<rect x="2" y="17" width="14" height="3"/><rect x="0" y="13" width="4" height="11"/>', chair: '<rect x="3" y="17" width="13" height="5"/>', hanger: '<polygon points="2,14 16,14 16,16 4,16 4,24 16,24 16,26 2,26"/>' }[p.stock];
+  const sg = { none: '', cap: '<rect x="38" y="9" width="4" height="4" class="a"/>', roll: '<rect x="24" y="7" width="14" height="5"/>', laser: '<rect x="28" y="10" width="14" height="2" class="a"/>' }[p.sight];
+  return st + B + br + '<rect x="20" y="26" width="6" height="11"/>' + mg + sg;
+}
+function gunFix(g) { // keep loaded / edited guns valid and inside the budget
+  const pick1 = (slot, v) => (JUNK[slot][v] ? v : Object.keys(JUNK[slot])[0]);
+  const p = g.parts = g.parts || {};
+  for (const slot of ['body', 'barrel', 'mag', 'grip', 'stock', 'sight']) p[slot] = pick1(slot, p[slot]);
+  p.deco = (Array.isArray(p.deco) ? p.deco : []).filter((d) => JUNK.deco[d]).slice(0, 6);
+  if (!GPAINT[p.paint]) p.paint = 'rust'; if (!GACC[p.acc]) p.acc = 'orange';
+  if (!GTYPES[g.type]) g.type = 'slug';
+  g.stats = g.stats || {}; for (const [k] of GSTAT) g.stats[k] = Math.max(1, Math.min(10, Math.round(+g.stats[k] || 3)));
+  while (gunCost(g) > GUN_BUDGET) { const k = GSTAT.map(([x]) => x).sort((a, b) => g.stats[b] - g.stats[a])[0]; if (g.stats[k] <= 1) { g.type = 'slug'; break; } g.stats[k]--; }
+  g.name = String(g.name || 'JUNK GUN').toUpperCase().replace(/[^A-Z0-9 .\-!#'&]/g, '').trim().slice(0, 18) || 'JUNK GUN';
+  return g;
+}
+function gunRegister(g) {
+  const n = gunNumbers(g), p = g.parts, id = g.id, col = GACC[p.acc][0], T = GTYPES[g.type], L = gunLayout(p), s = g.stats;
+  const pname = (slot) => JUNK[slot][p[slot]][0];
+  WEAPONS[id] = { name: g.name, mag: n.mag, reload: n.reload, gap: n.gap, custom: true, model: gunModel(p),
+    hint: `${T.name}: ${n.body} body / ${n.head} head · ${n.rpm} rpm · ${n.mag} rounds · ${n.reload} s reload. Homemade in the cell block.` };
+  AUTO_GUNS[id] = { body: n.body, head: n.head, range: n.range, fall: n.fall, hip: n.hip, ads: n.ads, move: n.move, bloom: n.bloom, bloomMax: n.bloomMax, col,
+    snd: g.type === 'slug' ? (n.body >= 24 ? 'rifle' : 'smg') : 'plasma', bolt: g.type === 'bolt' ? 70 : 0, beam: g.type === 'beam' };
+  HANDLING[id] = { kick: 0.004 + n.body * 0.00025, shake: 0.012 + n.body * 0.0006, move: 0.98 - s.dmg * 0.012 };
+  ICON[id] = gunIcon(p); PV_COL[id] = col; PLAYER_REACH[id] = n.range >= 50 ? 'long' : n.range >= 35 ? 'mid' : 'close';
+  const parts = [pname('body'), pname('barrel'), pname('mag'), pname('grip'), p.stock !== 'none' && pname('stock'), p.sight !== 'none' && pname('sight')].filter(Boolean).map((x) => x.toLowerCase());
+  GEAR[id] = { cat: 'SALVAGE', jp: '自作銃', serial: 'HM-' + id.slice(2, 8).toUpperCase(), custom: true, hype: 3, syn: [],
+    stats: [Math.ceil(s.dmg / 2), Math.ceil(s.rof / 2), Math.ceil(s.range / 2), Math.ceil((s.acc + s.reload) / 4)],
+    proj: [T.name, T.jp, `${T.desc} · ${n.rpm} rpm · ${n.range} m`],
+    desc: `Homemade in the cell block from a ${parts.slice(0, -1).join(', ')} and a ${parts[parts.length - 1]}. Nobody approved it. It fires anyway.`,
+    perks: [['bomb', 'HOMEMADE', `${n.body} body, ${n.head} head per hit. About ${n.dps} damage a second.`], ['next', 'TRIGGER', `${n.rpm} rounds a minute, ${n.mag}-round mag, ${n.reload} s reload.`], ['eye', T.name, T.desc + '.']],
+    calls: [[[0, 0, L.tip + 0.04], pname('barrel'), 'バレル'], [[0, L.bot - 0.05, L.magZ], pname('mag'), 'マガジン'], [[0, 0, L.mid], pname('body'), 'ボディ']] };
+  if (!GEAR_ORDER.includes(id)) GEAR_ORDER.push(id);
+}
+function gunUnregister(id) {
+  for (const t of [WEAPONS, AUTO_GUNS, HANDLING, ICON, PV_COL, PLAYER_REACH, GEAR]) delete t[id];
+  const i = GEAR_ORDER.indexOf(id); if (i >= 0) GEAR_ORDER.splice(i, 1);
+}
+let guns = [];
+function gunsLoad() {
+  try { const a = JSON.parse(localStorage.getItem(GUN_KEY) || '[]'); guns = Array.isArray(a) ? a.filter((g) => g && /^g_[a-z0-9]+$/.test(g.id)).slice(0, GUN_MAX) : []; } catch (e) { guns = []; }
+  guns.forEach((g) => { gunFix(g); gunRegister(g); });
+}
+function gunsStore() { try { localStorage.setItem(GUN_KEY, JSON.stringify(guns)); } catch (e) { /* storage unavailable */ } }
+const gpick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
+function gunRandomParts() {
+  const p = {}; for (const slot of ['body', 'barrel', 'mag', 'grip', 'stock', 'sight']) p[slot] = gpick(JUNK[slot]);
+  p.deco = Object.keys(JUNK.deco).filter(() => Math.random() < 0.35); p.paint = gpick(GPAINT); p.acc = gpick(GACC); return p;
+}
+function gunNew() { return gunFix({ id: null, name: 'JUNK GUN', type: 'slug', parts: gunRandomParts(), stats: { dmg: 5, rof: 5, range: 5, acc: 5, mag: 5, reload: 5 } }); }
+gunsLoad();
+try { const sw = localStorage.getItem('dustline.weapon'); if (!weaponId && sw && WEAPONS[sw]) { weaponId = sw; applyLoadout(); } } catch (e) { /* storage unavailable */ }
+// ARC BEAM shot: a solid core + colored sheath that flashes and fades
+function beamFx(a, b, col) {
+  const len = a.distanceTo(b); if (len < 0.01) return;
+  const mid = a.clone().lerp(b, 0.5);
+  for (const [r, c, o] of [[0.035, col, 0.55], [0.012, 0xffffff, 1]]) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6, 1, true).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.position.copy(mid); m.lookAt(b); scene.add(m); fx.push({ obj: m, life: 0.09, max: 0.09 });
+  }
+}
+
+// GUN LAB screen: parts on the left, live 3D model in the middle, stat sliders on a points budget on the right
+const gl = { open: false, rdr: null, scene: null, cam: null, holder: null, model: null, tab: 'body', g: null, editing: null, t: 0, yaw: 0, drag: null };
+function glInit() {
+  gl.rdr = new THREE.WebGLRenderer({ canvas: $('glCanvas'), antialias: true, alpha: true }); gl.rdr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  gl.scene = new THREE.Scene(); gl.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.5, 2, 2); gl.scene.add(key);
+  gl.cam = new THREE.PerspectiveCamera(30, 1, 0.01, 20); gl.cam.position.set(0, 0.3, 1.7); gl.cam.lookAt(0, 0, 0);
+  gl.holder = new THREE.Group(); gl.scene.add(gl.holder);
+  const cv = $('glCanvas');
+  cv.addEventListener('pointerdown', (e) => { gl.drag = { x: e.clientX, yaw: gl.yaw }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (gl.drag) gl.yaw = gl.drag.yaw + (e.clientX - gl.drag.x) * 0.01; });
+  cv.addEventListener('pointerup', () => { gl.drag = null; });
+}
+function glModel() {
+  if (gl.model) { gl.holder.remove(gl.model); gl.model.traverse((o) => { o.geometry?.dispose(); }); }
+  const grp = new THREE.Group();
+  const built = gunModel(gl.g.parts)((geo, col, x, y, z, o = {}) => {
+    const m = new THREE.Mesh(geo, o.glass ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false }) : o.glow ? new THREE.MeshBasicMaterial({ color: col }) : charMat(col, 0xffffff));
+    m.position.set(x, y, z); if (!o.glass) outline(m, 0.008); grp.add(m); return m;
+  });
+  void built;
+  const box = new THREE.Box3().setFromObject(grp), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  grp.position.sub(c); gl.model = new THREE.Group(); gl.model.add(grp); gl.model.scale.setScalar(0.85 / Math.max(size.x, size.y, size.z)); gl.holder.add(gl.model);
+}
+function glSize() { const c = $('glCanvas'), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return; gl.rdr.setSize(w, h, false); gl.cam.aspect = w / h; gl.cam.updateProjectionMatrix(); }
+function glTick() {
+  if (!gl.open) return; requestAnimationFrame(glTick);
+  gl.t += 1 / 60; if (!gl.drag) gl.yaw += 0.006;
+  gl.holder.rotation.set(0.18, gl.yaw + Math.PI / 2, 0);
+  gl.rdr.render(gl.scene, gl.cam);
+}
+function glOpen(id) {
+  if (match.state !== 'menu') return;
+  const src = guns.find((x) => x.id === id);
+  gl.editing = src ? src.id : null; gl.g = src ? JSON.parse(JSON.stringify(src)) : gunNew(); gl.tab = 'body';
+  if (lo.open) closeLoadout(false);
+  $('gunlab').classList.remove('hidden'); gl.open = true;
+  if (!gl.rdr) glInit(); glSize(); $('glName').value = gl.g.name; $('glMsg').textContent = '';
+  $('glDelete').hidden = !gl.editing; $('glTitle').textContent = gl.editing ? 'EDIT GUN' : 'BUILD GUN';
+  glRenderParts(); glRenderTune(); glModel(); glTick();
+}
+function glClose(back = true) {
+  gl.open = false; $('gunlab').classList.add('hidden');
+  if (back) lbOpen('weapons');
+}
+function glRenderParts() {
+  const p = gl.g.parts;
+  $('glTabs').innerHTML = GSLOTS.map(([s, n]) => `<button type="button" data-s="${s}" class="${gl.tab === s ? 'on' : ''}">${n}</button>`).join('');
+  let opts;
+  if (gl.tab === 'paint') opts = '<h4>PAINT</h4>' + Object.entries(GPAINT).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.paint === k ? 'on' : ''}" data-k="paint" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i>${n}</button>`).join('') +
+    '<h4>ACCENT + SHOT COLOR</h4>' + Object.entries(GACC).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.acc === k ? 'on' : ''}" data-k="acc" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i>${n}</button>`).join('');
+  else if (gl.tab === 'deco') opts = '<h4>EXTRAS <small>pick any</small></h4>' + Object.entries(JUNK.deco).map(([k, [n]]) => `<button type="button" class="gl-opt ${p.deco.includes(k) ? 'on' : ''}" data-k="deco" data-v="${k}">${p.deco.includes(k) ? '✓ ' : '+ '}${n}</button>`).join('');
+  else opts = `<h4>${GSLOTS.find((x) => x[0] === gl.tab)[1]}</h4>` + Object.entries(JUNK[gl.tab]).map(([k, [n]]) => `<button type="button" class="gl-opt ${p[gl.tab] === k ? 'on' : ''}" data-k="${gl.tab}" data-v="${k}">${n}</button>`).join('');
+  $('glOpts').innerHTML = opts;
+  $('glTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { gl.tab = b.dataset.s; uiSound('click'); glRenderParts(); });
+  $('glOpts').querySelectorAll('.gl-opt').forEach((b) => b.onclick = () => {
+    const k = b.dataset.k, v = b.dataset.v;
+    if (k === 'deco') p.deco = p.deco.includes(v) ? p.deco.filter((x) => x !== v) : [...p.deco, v]; else p[k] = v;
+    uiSound('click'); glRenderParts(); glModel(); glRenderNums();
+  });
+}
+function glRenderTune() {
+  const g = gl.g;
+  $('glType').innerHTML = '<em>SHOT TYPE</em>' + Object.entries(GTYPES).map(([k, t]) => `<button type="button" class="${g.type === k ? 'on' : ''}" data-t="${k}" title="${t.desc}">${t.name}${t.cost ? ` <small>${t.cost} PTS</small>` : ''}</button>`).join('');
+  $('glType').querySelectorAll('button').forEach((b) => b.onclick = () => {
+    const t = b.dataset.t, was = g.type; g.type = t;
+    if (gunCost(g) > GUN_BUDGET) { g.type = was; $('glMsg').textContent = `Not enough points for ${GTYPES[t].name}. Lower a slider first.`; uiSound('click'); return; }
+    $('glMsg').textContent = ''; uiSound('click'); glRenderTune();
+  });
+  $('glSliders').innerHTML = GSTAT.map(([k, n]) => `<label class="gl-sl"><span>${n}</span><input type="range" min="1" max="10" step="1" value="${g.stats[k]}" data-k="${k}"><b>${g.stats[k]}</b></label>`).join('');
+  $('glSliders').querySelectorAll('input').forEach((inp) => inp.oninput = () => {
+    const k = inp.dataset.k, want = +inp.value, was = g.stats[k]; g.stats[k] = want;
+    while (gunCost(g) > GUN_BUDGET && g.stats[k] > was) g.stats[k]--; // can't spend points you don't have
+    if (g.stats[k] < want) $('glMsg').textContent = 'Out of points: lower another stat to push this one higher.'; else $('glMsg').textContent = '';
+    inp.value = g.stats[k]; inp.nextElementSibling.textContent = g.stats[k]; glRenderBudget(); glRenderNums();
+  });
+  glRenderBudget(); glRenderNums();
+}
+function glRenderBudget() {
+  const used = gunCost(gl.g), left = GUN_BUDGET - used;
+  $('glBudget').innerHTML = `<em>POINTS LEFT</em><b class="${left ? '' : 'zero'}">${left}</b><span class="gl-pips">${[...Array(GUN_BUDGET)].map((_, i) => `<i class="${i < used ? 'u' : ''}"></i>`).join('')}</span><small>Every stat starts at 1. Levels past 5 cost 2 points each.</small>`;
+}
+function glRenderNums() {
+  const n = gunNumbers(gl.g), deg = (r) => (r * 180 / Math.PI).toFixed(1);
+  $('glNums').innerHTML = `<span><em>DAMAGE</em><b>${n.body}</b><small>HEAD ${n.head}</small></span><span><em>FIRE RATE</em><b>${n.rpm}</b><small>RPM</small></span><span><em>DPS</em><b>${n.dps}</b><small>PER SEC</small></span>` +
+    `<span><em>RANGE</em><b>${n.fall[0]}–${n.range}</b><small>M</small></span><span><em>SPREAD</em><b>${deg(n.hip)}°</b><small>HIP</small></span><span><em>MAG</em><b>${n.mag}</b><small>ROUNDS</small></span><span><em>RELOAD</em><b>${n.reload}</b><small>SEC</small></span>`;
+}
+function glSave() {
+  const g = gl.g; g.name = $('glName').value; gunFix(g);
+  if (!gl.editing) { if (guns.length >= GUN_MAX) { $('glMsg').textContent = `The bench holds ${GUN_MAX} guns. Delete one first.`; return; } g.id = 'g_' + Date.now().toString(36); guns.push(g); }
+  else { const i = guns.findIndex((x) => x.id === gl.editing); g.id = gl.editing; guns[i] = g; }
+  gunRegister(g); gunsStore(); uiSound('click');
+  if (wid() === g.id) applyLoadout(); // refresh the equipped copy
+  glClose(false); lbOpen('weapons'); selectGear(Math.max(0, GEAR_ORDER.indexOf(g.id)), true);
+}
+function glDelete() {
+  const b = $('glDelete'); if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'CONFIRM DELETE?'; setTimeout(() => { b.dataset.c = ''; b.textContent = 'DELETE'; }, 3000); return; }
+  b.dataset.c = ''; b.textContent = 'DELETE';
+  const id = gl.editing; guns = guns.filter((x) => x.id !== id); gunsStore();
+  let touched = false; for (const e of roster) if (e.w === id) { e.w = 'rifle'; touched = true; } if (touched) rosterStore();
+  if (weaponId === id) setWeapon('rifle');
+  gunUnregister(id); glClose();
+}
+$('glCancel').onclick = () => { uiSound('click'); glClose(); };
+$('glSave').onclick = glSave; $('glDelete').onclick = glDelete;
+$('glRandom').onclick = () => { gl.g.parts = gunRandomParts(); uiSound('click'); glRenderParts(); glModel(); };
+$('loBuild').onclick = () => { uiSound('click'); glOpen(null); };
+$('loEditGun').onclick = () => { uiSound('click'); glOpen(GEAR_ORDER[lo.sel]); };
+addEventListener('keydown', (e) => { if (gl.open && e.code === 'Escape' && document.activeElement !== $('glName')) { e.stopImmediatePropagation(); glClose(); } }, true);
+addEventListener('resize', () => { if (gl.open) glSize(); });
 
 // ---------- Mode select (channel select) ----------
 const MODES = {
@@ -5762,7 +6055,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -5936,6 +6229,7 @@ function lbCloseAll() {
   hubClose();
   if (cr.open) { saveCustom(); closeCreator(); }
   if (lo.open) closeLoadout(false);
+  if (gl.open) glClose(false);
   if (rs.open) closeRoster();
   closeModes(); closeHS(); $('statsView').classList.add('hidden'); $('settings').classList.add('hidden');
 }
