@@ -754,6 +754,25 @@ function ceilingAt(x, z, y) { // lowest floating underside above the head
   for (const c of colliders) { const y0 = c.y0 || 0; if (y0 > 0 && y0 >= y + 0.5 && y0 < top && x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) top = y0; }
   return top;
 }
+// ---- parkour probes (box colliders + arena edge): the nearest wall beside you, and a ledge you can pull up onto ----
+function wallNear(pos, dist = 0.32) {
+  let best = null, bd = PLAYER_R + dist;
+  for (const c of colliders) {
+    if (c.h < pos.y + 0.9 || (c.y0 || 0) > pos.y + 1.2) continue; // must be a real wall at chest height
+    const cx = Math.max(c.minX, Math.min(pos.x, c.maxX)), cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ)), dx = pos.x - cx, dz = pos.z - cz, d = Math.hypot(dx, dz);
+    if (d < bd && d > 1e-4) { bd = d; best = { nx: dx / d, nz: dz / d, c }; }
+  }
+  const L = ARENA - 0.4; // the arena's outer walls count too
+  for (const [v, nx, nz] of [[L - pos.x, -1, 0], [pos.x + L, 1, 0], [L - pos.z, 0, -1], [pos.z + L, 0, 1]]) if (v < bd) { bd = v; best = { nx, nz, c: null }; }
+  return best;
+}
+function ledgeAhead(pos, dx, dz, maxUp) { // top of the box just in front of you, if it is a climbable height
+  const x = pos.x + dx * (PLAYER_R + 0.35), z = pos.z + dz * (PLAYER_R + 0.35);
+  const top = groundAt(x, z, pos.y, 0.05, maxUp);
+  if (top <= pos.y + MANTLE * 0.9 || top > pos.y + maxUp) return null;
+  if (ceilingAt(x, z, top) < top + BODY_H) return null; // no headroom up there
+  return { top, x: pos.x + dx * (PLAYER_R + 0.45), z: pos.z + dz * (PLAYER_R + 0.45) };
+}
 function resolveCircle(pos, r, reach = STEP_UP) {
   for (const c of colliders) {
     if (pos.y >= c.h - reach || pos.y + BODY_H <= (c.y0 || 0)) continue; // over it (or can step up) / under it
@@ -2469,18 +2488,31 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (!locked && match.state !== 'menu' && !match.post && !IS_TOUCH) setPaused(true);
 });
-const MOVE = { walk: 5.6, sprint: 8.4, crouch: 2.8, ads: 3.8, jump: 6.8, grav: 18, slide: 11.5, slideT: 0.75, slideCd: 0.6, coyote: 0.12, buffer: 0.15 };
+const MOVE = { walk: 5.6, sprint: 8.4, crouch: 2.8, ads: 3.8, jump: 6.8, grav: 18, slide: 11.5, slideT: 0.75, slideCd: 0.6, coyote: 0.12, buffer: 0.15,
+  slideJump: 1.12, landSlide: 1.08, slideBuf: 0.35, wallJumpUp: 6.6, wallJumpOut: 6.5, wallJumps: 2, climbUp: 1.9, climbT: 0.32 }; // parkour tuning
 function jump() { player.jumpBuf = MOVE.buffer; }
 function tryJump() {
-  if (!(player.jumpBuf > 0) || !(player.coyote > 0) || match.state === 'menu' || player.hp <= 0) return;
+  if (!(player.jumpBuf > 0) || match.state === 'menu' || player.hp <= 0 || player.climb) return;
+  if (!(player.coyote > 0)) { // WALL JUMP: in the air next to a wall, kick off it (twice before you land)
+    const w = (player.wallJumps || 0) < MOVE.wallJumps && wallNear(player.pos);
+    if (!w || player.wallCd > 0) return;
+    player.jumpBuf = 0; player.wallJumps = (player.wallJumps || 0) + 1; player.wallCd = 0.25;
+    const run = Math.hypot(player.vel.x, player.vel.z), into = player.vel.x * w.nx + player.vel.z * w.nz;
+    player.vel.x -= Math.min(0, into) * w.nx; player.vel.z -= Math.min(0, into) * w.nz; // cancel the push into the wall, keep the run along it
+    player.vel.x += w.nx * MOVE.wallJumpOut; player.vel.z += w.nz * MOVE.wallJumpOut;
+    const sp = Math.hypot(player.vel.x, player.vel.z), cap = Math.max(run, MOVE.sprint) * 1.15; if (sp > cap) { player.vel.x *= cap / sp; player.vel.z *= cap / sp; }
+    player.vy = MOVE.wallJumpUp; player.runJump = true; boostRing(player.pos, 0xffe03a); dustPuff(new THREE.Vector3(player.pos.x - w.nx * PLAYER_R, player.pos.y + 1, player.pos.z - w.nz * PLAYER_R), 4, 0.14); sfx('hop'); addShake(0.03);
+    return;
+  }
   player.jumpBuf = 0; player.coyote = 0;
   player.vy = MOVE.jump * (player.slide > 0 ? 0.92 : 1); boostRing(player.pos); sfx('hop');
   const run = Math.hypot(player.vel.x, player.vel.z); if (run > MOVE.walk + 0.5) { player.vel.x *= 1.12; player.vel.z *= 1.12; player.runJump = true; } // running jump: carry the speed further
-  if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(1.05); } // slide-jump keeps the speed
+  if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(MOVE.slideJump); player.runJump = true; beatPop('SLIDE JUMP'); } // slide-jump: keeps the slide speed plus a kick
 }
 // slide: crouch while running = drop into a fast slide; otherwise it's a normal crouch toggle
 function slideOrCrouch() {
   const flat = Math.hypot(player.vel.x, player.vel.z);
+  if (player.air && match.state !== 'menu' && player.hp > 0) { player.slideBuf = MOVE.slideBuf + (player.vy > 0 ? 0.4 : 0); return; } // JUMP-SLIDE: press slide in the air, you hit the ground sliding
   if (flat > MOVE.walk * 0.8 && !player.air && !(player.slideCd > 0) && !(player.slide > 0) && match.state !== 'menu' && player.hp > 0) {
     player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd;
     player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize();
@@ -2756,7 +2788,16 @@ function updatePlayer(dt) {
   wish.multiplyScalar(speed);
   if (!canMove || player.hp <= 0) wish.set(0, 0, 0);
   const grounded = player.pos.y <= (player.ground || 0) + 0.001;
-  player.slideCd = Math.max(0, (player.slideCd || 0) - dt); player.jumpBuf = Math.max(0, (player.jumpBuf || 0) - dt);
+  player.slideCd = Math.max(0, (player.slideCd || 0) - dt); player.jumpBuf = Math.max(0, (player.jumpBuf || 0) - dt); player.wallCd = Math.max(0, (player.wallCd || 0) - dt); player.slideBuf = Math.max(0, (player.slideBuf || 0) - dt);
+  if (grounded) player.wallJumps = 0;
+  if (player.climb) { // CLIMB: pull up onto the ledge, then step onto it
+    const k = player.climb; k.t += dt; const u = Math.min(1, k.t / MOVE.climbT);
+    player.pos.y = k.y0 + (k.top - k.y0) * Math.min(1, u * 1.25); if (u > 0.6) { const s = (u - 0.6) / 0.4; player.pos.x = k.x0 + (k.x - k.x0) * s; player.pos.z = k.z0 + (k.z - k.z0) * s; }
+    player.vel.set(0, 0, 0); player.vy = 0;
+    if (u >= 1) { player.climb = null; player.ground = k.top; const f = new THREE.Vector3(k.x - k.x0, 0, k.z - k.z0).normalize(); player.vel.copy(f).multiplyScalar(MOVE.walk * 0.8); }
+    player.camY = player.camY == null ? player.pos.y : player.camY + (player.pos.y - player.camY) * Math.min(1, dt * 16);
+    camera.position.set(player.pos.x, player.camY + player.eye, player.pos.z); camera.rotation.set(player.pitch, player.yaw, 0); return;
+  }
   player.coyote = grounded ? MOVE.coyote : Math.max(0, (player.coyote || 0) - dt);
   if (player.slide > 0) { // slide: momentum bleeds off, a little steering
     player.slide -= dt;
@@ -2771,6 +2812,10 @@ function updatePlayer(dt) {
   }
   if (grounded) player.runJump = false;
   tryJump();
+  if (player.air && fwd > 0 && canMove && player.hp > 0 && !(player.slide > 0) && player.vy < 4) { // auto ledge grab: push forward into a wall in the air
+    const dx = -Math.sin(player.yaw), dz = -Math.cos(player.yaw), L = ledgeAhead(player.pos, dx, dz, MOVE.climbUp);
+    if (L && wallNear(player.pos, 0.25)) { player.climb = { t: 0, y0: player.pos.y, top: L.top, x0: player.pos.x, z0: player.pos.z, x: L.x, z: L.z }; player.slide = 0; sfx('hop', 0.6); dustPuff(new THREE.Vector3(L.x, L.top, L.z), 3, 0.12); }
+  }
   player.pos.addScaledVector(player.vel, dt);
   const reach = grounded ? STEP_UP : MANTLE; // on foot: walk up steps; in the air: grab and mantle ledges
   resolveCircle(player.pos, PLAYER_R, reach);
@@ -2780,6 +2825,10 @@ function updatePlayer(dt) {
   const gnd = groundAt(player.pos.x, player.pos.z, player.pos.y, PLAYER_R, reach);
   if (player.pos.y <= gnd) {
     if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); }
+    if (player.slideBuf > 0 && player.air) { // landed with a slide queued: go straight into it, carrying the jump speed
+      const flat = Math.hypot(player.vel.x, player.vel.z); player.slideBuf = 0;
+      if (flat > MOVE.walk * 0.6) { player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd; player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize(); player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat * MOVE.landSlide, MOVE.slide)); player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2); sfx('slide'); beatPop('JUMP SLIDE'); }
+    }
     if (gnd - player.pos.y > 0.35 && !grounded) sfx('hop', 0.5); // mantled up onto a ledge
     player.pos.y = gnd; player.vy = 0;
   }
@@ -6481,6 +6530,7 @@ function tick() {
   updateBotBar();
   shake = Math.max(0, shake - dt * 1.6); // screen shake: offset only for this frame's render
   _shk.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0).applyQuaternion(camera.quaternion); camera.position.add(_shk);
+  perfFrame(dt);
   renderer.render(scene, camera);
   camera.position.sub(_shk);
   requestAnimationFrame(tick);
@@ -6489,7 +6539,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, swarm, droneDamage, swarmRay, loadHS };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -6767,7 +6817,36 @@ function applyQuality(q) {
   try { localStorage.setItem('deadair.quality', quality); } catch (e) { /* storage unavailable */ }
   const b = $('quality'); if (b) b.textContent = `GRAPHICS: ${quality.toUpperCase()}`;
 }
-$('quality').onclick = () => { applyQuality({ low: 'medium', medium: 'high', high: 'low' }[quality]); uiSound('click'); };
+$('quality').onclick = () => { applyQuality({ low: 'medium', medium: 'high', high: 'low' }[quality]); perfState.pr = null; uiSound('click'); };
+// PERFORMANCE: dynamic resolution (drops render scale when the frame rate sags, raises it back when there is headroom),
+// shadow map refreshed every 2nd frame (the world is static; only bodies move), optional FPS readout.
+var perfState = { t: 0, n: 0, hi: 0, pr: null, fps: 0, auto: true, show: false, frame: 0 };
+try { perfState.auto = localStorage.getItem('deadair.autores') !== 'off'; perfState.show = localStorage.getItem('deadair.fps') === 'on'; } catch (e) { /* storage unavailable */ }
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+function perfFrame(dt) { // eslint-disable-line no-unused-vars
+  if (!perfState) return; // tick() starts before this block has run
+  perfState.frame++;
+  if (sun.castShadow && (perfState.frame % 2 === 0 || match.state === 'menu')) renderer.shadowMap.needsUpdate = true;
+  const real = clock.elapsedTime; perfState.n++;
+  if (perfState.t === 0) perfState.t = real;
+  if (real - perfState.t < 1) return;
+  perfState.fps = perfState.n / (real - perfState.t); perfState.t = real; perfState.n = 0;
+  const el = $('fpsMeter'); if (el) { el.classList.toggle('hidden', !perfState.show); if (perfState.show) el.textContent = `${Math.round(perfState.fps)} FPS · ${Math.round(renderer.getPixelRatio() * 100)}%`; }
+  if (!perfState.auto || match.state === 'menu' || document.hidden) return;
+  const max = Math.min(devicePixelRatio, QUALITY[quality].pr), cur = perfState.pr ?? renderer.getPixelRatio();
+  let next = cur;
+  if (perfState.fps < 50 && cur > 0.6) { next = Math.max(0.6, cur - 0.15); perfState.hi = 0; }
+  else if (perfState.fps > 58) { if (++perfState.hi >= 4 && cur < max) { next = Math.min(max, cur + 0.1); perfState.hi = 0; } }
+  else perfState.hi = 0;
+  if (Math.abs(next - cur) > 0.01) { perfState.pr = next; renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight, false); }
+}
+{
+  const ar = $('autoRes'), fp = $('showFps');
+  const show = () => { ar.textContent = 'AUTO RESOLUTION: ' + (perfState.auto ? 'ON' : 'OFF'); fp.textContent = 'FPS COUNTER: ' + (perfState.show ? 'ON' : 'OFF'); $('fpsMeter').classList.toggle('hidden', !perfState.show); };
+  ar.onclick = () => { perfState.auto = !perfState.auto; if (!perfState.auto) { perfState.pr = null; applyQuality(quality); } try { localStorage.setItem('deadair.autores', perfState.auto ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } uiSound('click'); show(); };
+  fp.onclick = () => { perfState.show = !perfState.show; try { localStorage.setItem('deadair.fps', perfState.show ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } uiSound('click'); show(); };
+  show();
+}
 setTimeout(snapStatic, 300);
 setTimeout(() => { mergeStatic(); applyQuality(quality); }, 1600);
 window.__dustline.PERF = PERF;

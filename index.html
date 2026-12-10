@@ -945,6 +945,9 @@
   .cr-stage.mug .mg-mods { color: #f2ead8cc; padding-right: 70px; }
   .cr-stage.mug .mg-top { transform: none; top: 10px; max-width: calc(100% - 220px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px !important; }
   @media (max-height: 520px) { .cr-stage.mug .mg-card { bottom: 44px; padding: 4px 8px 6px; } .cr-stage.mug .mg-card b { font-size: 18px; } .cr-stage.mug .mg-crime, .cr-stage.mug .mg-mods { font-size: 10px; } .cr-stage.mug .mg-id { font-size: 10px !important; } .cr-stage.mug .mg-top { display: none; } }
+
+  #fpsMeter { position: fixed; right: 8px; top: 6px; z-index: 50; font: 700 11px 'Share Tech Mono', monospace; color: #c6ff2e; background: rgba(10,8,18,.7); padding: 1px 6px; pointer-events: none; }
+  #fpsMeter.hidden { display: none; }
 </style>
 </head>
 <body>
@@ -1037,6 +1040,8 @@
     <button id="voice" type="button">ANNOUNCER VOICE: ON</button>
     <button id="trackStats" type="button">WEAPON STATS: TRACKING ON</button>
     <button id="quality" type="button">GRAPHICS: HIGH</button>
+    <button id="autoRes" type="button">AUTO RESOLUTION: ON</button>
+    <button id="showFps" type="button">FPS COUNTER: OFF</button>
     <button id="openStats" type="button">MATCH STATS (BALANCING LOG)</button>
     <button id="edToggle" type="button">EDITOR MODE: OFF</button>
     <div id="edRemoved" class="hidden"></div>
@@ -1053,6 +1058,7 @@
   <button id="playOnline" disabled hidden>ONLINE 1V1 — SOON</button>
 </div>
 
+<div id="fpsMeter" class="hidden"></div>
 <div id="pause" class="hidden"><div class="pz-box"><h2>PAUSED</h2><p id="pzSub"></p>
   <div class="pz-col"><button id="pzResume" type="button">RESUME <span>▶</span></button><button id="pzRestart" type="button">RESTART MATCH</button><button id="pzMenu" type="button">◀ MAIN MENU</button></div><small id="pzHint">ESC TO RESUME</small></div></div>
 <div id="rotate">TURN YOUR PHONE SIDEWAYS<br><small style="font-size:18px;color:#fff">or tap here to go fullscreen</small></div>
