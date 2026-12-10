@@ -1626,8 +1626,8 @@ function loadWarden() {
   for (const id of WARDEN_IDS) fetch(`audio/warden/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
 }
 // Play a Warden line and cut the feed in for its length. Rate-limited to one cut-in per 6 s unless urgent.
-function wardenSay(id, { urgent = false } = {}) {
-  if (['countdown', 'playing', 'roundEnd'].includes(match.state)) return false; // silent from the start of a match until it ends
+function wardenSay(id, { urgent = false, start = false } = {}) {
+  if (['countdown', 'playing', 'roundEnd'].includes(match.state) && !(start && match.state === 'countdown')) return false; // silent during the match; only the opening announcement plays in the first countdown
   const now = performance.now() / 1000;
   if (!urgent && (now - warden.last < 6 || caster.playing)) return false;
   const buf = clipBuf[id]; warden.last = now;
@@ -2164,6 +2164,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
 }
 function startMatch(diff, mode = 'duel') {
+  match.announced = !caster.voice; // the Warden's opening line plays once per match, in the first countdown
   match.firstBlood = false; match.post = false; $('postMatch').classList.add('hidden');
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
@@ -6441,8 +6442,12 @@ function tick() {
         if (e.hype) hype(e.hype);
         if (e.team) hype(0.9, e.team);
       }
+      if (!match.announced && match.round === 1) { // the Warden opens the match once, and is done before the fight starts
+        const id = clipBuf.ms_start1 && match.timer > clipBuf.ms_start1.duration + 0.6 ? 'ms_start1' : clipBuf.ms_start2 && match.timer > clipBuf.ms_start2.duration + 0.4 ? 'ms_start2' : null;
+        if (id) { match.announced = true; wardenSay(id, { urgent: true, start: true }); } else if (match.timer < 2.8) match.announced = true; // too late (voice still loading): skip it
+      }
       if (match.timer <= 3) banner(match.timer > 0 ? String(Math.ceil(match.timer)) : '', `ROUND ${match.round}`);
-      if (match.timer <= 0) { match.state = 'playing'; banner(''); say('fight', { urgent: true }); hype(0.6); }
+      if (match.timer <= 0) { if (caster.playing) { try { clipSrc?.stop(); } catch (e) { /* done */ } caster.playing = false; } match.state = 'playing'; banner(''); say('fight', { urgent: true }); hype(0.6); }
     } else if (match.state === 'roundEnd') {
       match.timer -= dt;
       if (match.timer <= 0) { match.round++; banner(''); resetRound(); }
