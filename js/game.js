@@ -2063,7 +2063,7 @@ for (const S of STRUCTS) for (let x = S.minX + 0.6; x <= S.maxX - 0.5; x += 1.2)
 setMap('yard');
 
 function resetRound() {
-  deathTv(false);
+  deathTv(false); player.leanA = 0; bot.leanA = 0; bot.leans = 0;
   const flip = match.round % 2 === 0; // swap sides each round
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
   Object.assign(player, { hp: MAX_HP, ammo: magSize(), orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
@@ -2572,7 +2572,7 @@ function slideOrCrouch() {
 addEventListener('keydown', (e) => {
   keys[e.code] = true; if (e.code.startsWith('Arrow') && match.state !== 'menu') e.preventDefault();
   if (e.code === 'KeyR') startReload();
-  if ((e.code === 'KeyG' || e.code === 'KeyQ') && !e.repeat) throwNade();
+  if (e.code === 'KeyG' && !e.repeat) throwNade(); // Q / E are lean now
   if (e.code === 'KeyH' && !e.repeat) useStim();
   if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
   if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
@@ -2662,6 +2662,10 @@ if (IS_TOUCH) {
   btn('tSlide', () => { if (Math.hypot(player.vel.x, player.vel.z) > MOVE.walk * 0.8) slideOrCrouch(); else { player.vel.add(new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).multiplyScalar(MOVE.walk)); slideOrCrouch(); } });
   btn('tReload', () => startReload());
   btn('tNade', () => throwNade());
+  for (const [id, sd] of [['tLeanL', -1], ['tLeanR', 1]]) { // hold to lean
+    btn(id, () => { touch.lean = sd; $(id).classList.add('on'); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => { if (touch.lean === sd) touch.lean = 0; $(id).classList.remove('on'); });
+  }
   btn('tStim', () => useStim());
   btn('tCam', () => setView(!thirdPerson));
   $('tBoard').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (match.state !== 'matchEnd') setBoard($('board').classList.contains('hidden')); });
@@ -2826,12 +2830,12 @@ function updatePlayer(dt) {
   const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + touch.my; // WASD or arrow keys
   const side = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
   const touchSprint = Math.hypot(touch.mx, touch.my) > 0.95 && touch.my > 0.7;
-  const sprint = (keys.ShiftLeft || touchSprint || player.runJump) && fwd > 0 && !player.ads && !player.crouch;
+  const sprint = (keys.ShiftLeft || touchSprint || player.runJump) && fwd > 0 && !player.ads && !player.crouch && !(Math.abs(player.leanA || 0) > 0.3);
   if (sprint) player.crouch = false;
   const busy = player.cd > 0 || player.railCharge > 0, H = HANDLING[wid()];
   const onPuddle = wid() === 'splatter' && zones.some((z) => z.dps && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r); // HAZMAT
   player.shockT = Math.max(0, (player.shockT || 0) - dt);
-  const speed = (player.shockT > 0 ? 0.45 : 1) * (player.stimJab > 0 ? 0.7 : 1) * (player.crouch ? MOVE.crouch : player.ads ? MOVE.ads * SG().move : sprint && !busy ? MOVE.sprint : MOVE.walk) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
+  const speed = (player.shockT > 0 ? 0.45 : 1) * (player.stimJab > 0 ? 0.7 : 1) * (1 - 0.35 * Math.abs(player.leanA || 0)) * (player.crouch ? MOVE.crouch : player.ads ? MOVE.ads * SG().move : sprint && !busy ? MOVE.sprint : MOVE.walk) * (F().crimeId === 'chassis' ? 1.06 : 1) * (busy ? H.move : 1) * (onPuddle ? 1.1 : 1); // OVERCLOCKED STRIDE, handling
   const wish = new THREE.Vector3(
     -Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * side, 0,
     -Math.cos(player.yaw) * fwd - Math.sin(player.yaw) * side);
@@ -2889,8 +2893,9 @@ function updatePlayer(dt) {
 
   player.eye += ((player.slide > 0 ? EYE_CROUCH - 0.15 : player.crouch ? EYE_CROUCH : EYE_STAND) - player.eye) * Math.min(1, dt * (player.slide > 0 ? 18 : 12));
   player.recoil = Math.max(0, player.recoil - dt * 2.5);
-  camera.position.set(player.pos.x, player.camY + player.eye, player.pos.z);
-  camera.rotation.set(player.pitch, player.yaw, 0);
+  updateLean(dt);
+  camera.position.set(player.pos.x, player.camY + player.eye - Math.abs(player.leanA || 0) * 0.06, player.pos.z).add(leanOff());
+  camera.rotation.set(player.pitch, player.yaw, -(player.leanA || 0) * LEAN.roll);
   viewGun.visible = !thirdPerson && player.hp > 0 && !viewGun.userData.scoped;
   playerMesh.visible = thirdPerson;
   if (thirdPerson) {
@@ -2902,7 +2907,7 @@ function updatePlayer(dt) {
     const hit = ray.intersectObjects(solids, false)[0];
     camera.position.copy(pivot).addScaledVector(want, hit ? Math.max(0.3, hit.distance - 0.25) : dist);
     playerMesh.position.set(player.pos.x, player.pos.y, player.pos.z);
-    playerMesh.rotation.set(0, player.yaw + Math.PI, 0);
+    playerMesh.rotation.set(0, player.yaw + Math.PI, (player.leanA || 0) * LEAN.botRoll * 0.9);
     // squash & stretch: stretch while airborne, squash on landing, and bob to the beat when idle
     const air = player.air ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
@@ -2946,8 +2951,20 @@ function updatePlayer(dt) {
 // VOLT plays like a person: keeps a fighting range, ADAD-strafes, dodges when hit, falls back to cover to
 // reload or when losing, peeks out again, pushes when you're reloading or hurt, hunts your last
 // position, flanks, and hears your shots. Aim settles the longer VOLT tracks you.
-function botEye() { return new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z); }
-function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z); }
+// LEAN / PEEK: Q / E (or the touch ◀ ▶ buttons) tilt you out around cover; the bot leans out of its cover too
+const LEAN = { dist: 0.5, roll: 0.13, botRoll: 0.33, botDist: 0.55 };
+function leanOff() { const a = player.leanA || 0; return a ? new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw)).multiplyScalar(a * (player.leanMax ?? LEAN.dist)) : new THREE.Vector3(); }
+function botLeanOff(h = 1) { const a = bot.leanA || 0; return a ? new THREE.Vector3(Math.cos(bot.yaw), 0, -Math.sin(bot.yaw)).multiplyScalar(a * LEAN.botDist * h) : new THREE.Vector3(); }
+function botEye() { return new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z).add(botLeanOff()); }
+function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z).add(leanOff()); }
+function updateLean(dt) {
+  const want = player.hp > 0 && match.state !== 'menu' && player.slide <= 0 && !player.climb ? ((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) || touch.lean || 0) : 0;
+  player.leanA = (player.leanA || 0) + (want - (player.leanA || 0)) * Math.min(1, dt * 10);
+  if (Math.abs(player.leanA) < 0.01) { player.leanA = 0; player.leanMax = LEAN.dist; return; }
+  const side = Math.sign(player.leanA), head = new THREE.Vector3(player.pos.x, player.camY + player.eye, player.pos.z), dir = new THREE.Vector3(Math.cos(player.yaw) * side, 0, -Math.sin(player.yaw) * side);
+  ray.set(head, dir); ray.far = LEAN.dist + 0.25; const hit = ray.intersectObjects(solids, false)[0];
+  player.leanMax = hit ? Math.max(0, hit.distance - 0.25) : LEAN.dist; // never lean your head into a wall
+}
 const _we = new THREE.Vector3();
 function seesFrom(w, pAim) { _we.set(w.x, w.y + 1.65, w.z); return !blocked(_we, pAim); }
 function reachable(w) {
@@ -2994,7 +3011,19 @@ function botHeard(pos) { // the player fired: VOLT knows roughly where you are
   if (bot.dead || match.state !== 'playing') return;
   if (pos.distanceTo(bot.pos) < 30) { bot.lastSeen = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)); bot.unseenT = Math.min(bot.unseenT, 1); }
 }
+function botTryLean() { // from cover: is there a side where a sideways lean sees you while the body stays covered?
+  if ((bot.target && bot.pos.distanceTo(bot.target) > 0.9) || player.hp <= 0) return false; // at its cover spot (or holding where it is)
+  const aim = playerAimPoint(), base = new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z);
+  const yaw = Math.atan2(aim.x - bot.pos.x, aim.z - bot.pos.z), side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  for (const s of Math.random() < 0.5 ? [1, -1] : [-1, 1]) {
+    const e = base.clone().addScaledVector(side, s * LEAN.botDist);
+    ray.set(base, side.clone().multiplyScalar(s)); ray.far = LEAN.botDist + 0.2; if (ray.intersectObjects(solids, false)[0]) continue; // wall on that side
+    if (!blocked(e, aim)) { bot.mode = 'lean'; bot.yaw = yaw; bot.leanSide = s; bot.leanT = 0.8 + Math.random() * 0.8; bot.leans = (bot.leans || 0) + 1; return true; }
+  }
+  return false;
+}
 function botHurt() { // getting shot: react, and dodge the other way
+  if (bot.mode === 'lean' && Math.random() < 0.6) bot.leanT = Math.min(bot.leanT, 0.12); // tagged while peeking: duck back in
   bot.seeTime = Math.max(bot.seeTime, bot.diff.react * 0.6);
   if (Math.random() < bot.diff.dodge) { bot.strafe *= -1; bot.strafeT = bot.diff.strafeMin + Math.random() * 0.5; }
   if (Math.random() < bot.diff.dodge * 0.25 && !(bot.hop > 0)) bot.vy = 6.2;
@@ -3079,7 +3108,9 @@ function updateBot(dt) {
     if (bot.mode === 'cover') bot.holdT = (bot.holdT || 0) - 0.3;
     if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); bot.exposedT = 0; bot.holdT = 0.5 + Math.random() * 0.6; }
     else if (bot.mode === 'cover' && chance && bot.reload <= 0 && bot.ammo > 6) { bot.mode = 'push'; bot.target = player.pos.clone(); } // you reloaded: punish it
-    else if (bot.mode === 'cover' && !(needCover && !exposed) && bot.holdT <= 0 && bot.reload <= 0) { bot.mode = 'peek'; bot.target = findPeekFresh() || findPeek(); if (bot.target) bot.lastPeek = bot.target.clone(); }
+    else if (bot.mode === 'cover' && bot.holdT <= 0 && bot.reload <= 0 && bot.ammo > 0 && (bot.leans || 0) < 3 && Math.random() < 0.7 && botTryLean()) { /* lean out from cover and shoot */ }
+    else if (bot.mode === 'lean') { /* busy leaning */ }
+    else if (bot.mode === 'cover' && !(needCover && !exposed) && bot.holdT <= 0 && bot.reload <= 0) { bot.leans = 0; bot.mode = 'peek'; bot.target = findPeekFresh() || findPeek(); if (bot.target) bot.lastPeek = bot.target.clone(); }
     else if (bot.mode === 'cover' && !bot.target && sees) bot.target = findCover();
     else if (sees && chance && Math.random() < D.push && bot.mode !== 'cover') { bot.mode = 'push'; bot.target = player.pos.clone(); }
     else if (!sees && bot.unseenT > 2.5 && bot.lastSeen && bot.mode === 'hunt' && Math.random() < D.flank) { bot.mode = 'flank'; bot.target = findFlank(); } // you're camping: go around
@@ -3112,6 +3143,9 @@ function updateBot(dt) {
     const fwd = flat.clone().normalize();
     if (dist > wantR + 4) move.addScaledVector(fwd, D.speed * 0.6);
     else if (dist < wantR - 3) move.addScaledVector(fwd, -D.speed * 0.6);
+  } else if (bot.mode === 'lean') { // hold the cover spot, tilted out; back in when time's up, when hurt, or when out of ammo
+    move = new THREE.Vector3(); bot.leanT -= dt;
+    if (bot.leanT <= 0 || bot.reload > 0 || bot.ammo <= 0) { bot.mode = 'cover'; bot.holdT = 0.5 + Math.random() * 0.8; }
   } else if (bot.mode === 'cover' || bot.mode === 'peek' || bot.mode === 'push') {
     move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? 0.7 : 1));
     if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * 0.4);
@@ -3154,6 +3188,8 @@ function updateBot(dt) {
   let dy = desiredYaw - bot.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   bot.yaw += dy * Math.min(1, dt * D.turn);
   botMesh.rotation.y = bot.yaw;
+  bot.leanA = (bot.leanA || 0) + ((bot.mode === 'lean' && !bot.dead ? bot.leanSide : 0) - (bot.leanA || 0)) * Math.min(1, dt * 9);
+  if (!bot.dead) botMesh.rotation.z = -(bot.leanA || 0) * LEAN.botRoll;
   // move + collide (+ dodge hop)
   bot.pos.addScaledVector(move, dt);
   bot.pos.y = bot.baseY;
@@ -4657,9 +4693,10 @@ function rayBot(o, d, maxT) {
   if (SW()) { const len = d.length() || 1, h = swarmRay(o, d.clone().divideScalar(len), maxT * len); if (h) h.t /= len; return h; }
   if (bot.dead) return null;
   const dx = d.x, dz = d.z, h2 = dx * dx + dz * dz; if (h2 < 1e-6) return null;
-  const t = ((bot.pos.x - o.x) * dx + (bot.pos.z - o.z) * dz) / h2; if (t < 0 || t > maxT) return null;
-  const p = o.clone().addScaledVector(d, t);
-  if (Math.hypot(p.x - bot.pos.x, p.z - bot.pos.z) > 0.5 || p.y < bot.pos.y || p.y > bot.pos.y + 2.25) return null;
+  const lo = botLeanOff(0.75), cx = bot.pos.x + lo.x, cz = bot.pos.z + lo.z; // leaning bot: upper body shifts sideways
+  const t = ((cx - o.x) * dx + (cz - o.z) * dz) / h2; if (t < 0 || t > maxT) return null;
+  const p = o.clone().addScaledVector(d, t), lh = botLeanOff(Math.max(0, Math.min(1.2, (p.y - bot.pos.y) / 1.65)));
+  if (Math.hypot(p.x - bot.pos.x - lh.x, p.z - bot.pos.z - lh.z) > 0.5 || p.y < bot.pos.y || p.y > bot.pos.y + 2.25) return null;
   return { t, point: p, head: p.y - bot.pos.y > 1.72 };
 }
 // ENERGY ORB (45 SLINGER): dense pulsing orb in ink containment rings, 30 m/s, banks twice, pops in a shockwave ring
@@ -6617,7 +6654,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
