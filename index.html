@@ -732,16 +732,25 @@
   .pf-head span { display: none !important; }
   :is(#menu, #modes, #creator, #loadout, #roster) button:not(.lo-card):not(.md-card):not(.rs-card):is(.on, [aria-pressed="true"]) * { color: var(--u-ink) !important; }
   #loEquip { white-space: nowrap; }
+
+  /* GAME MODE POP-UP (replaces the separate mode screen) */
+  .lb-mode { position: absolute; }
+  #modePop { position: absolute; left: 0; bottom: calc(100% + 8px); width: min(340px, 80vw); background: var(--u-panel, #14121c); border: 2px solid var(--u-line, #f2ead844); box-shadow: 4px 4px 0 #000; padding: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 20; }
+  #modePop[hidden] { display: none; }
+  #modePop em { font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-style: normal; font-size: 11px; color: rgba(242,234,216,.6); padding: 0 4px; }
+  #menu #modePop .mp-row { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; min-height: 0; padding: 6px 10px !important; background: #1c1b26 !important; color: var(--u-cream, #f2ead8) !important; border: 2px solid transparent !important; border-left: 6px solid var(--c) !important; box-shadow: none !important; cursor: pointer; }
+  #menu #modePop .mp-row:hover { border-color: var(--u-sun, #ffe03a) !important; border-left-color: var(--c) !important; }
+  #menu #modePop .mp-row.on { background: #2a2836 !important; }
+  #menu #modePop .mp-row.on, #menu #modePop .mp-row.on * { color: var(--u-cream, #f2ead8) !important; }
+  .mp-icon { width: 40px; height: 26px; flex-shrink: 0; } .mp-icon svg { width: 100%; height: 100%; }
+  .mp-icon .w { fill: none; stroke: var(--c); stroke-width: 3; } .mp-icon .a { fill: var(--c); } .mp-icon circle:not(.a), .mp-icon rect:not(.a) { fill: none; stroke: var(--c); stroke-width: 3; }
+  .mp-txt { display: flex; flex-direction: column; flex: 1; } .mp-txt b { font-size: 16px; line-height: 1.1; } .mp-txt small { font-family: var(--u-body, 'Chakra Petch'), sans-serif !important; font-size: 11px; opacity: .7; }
+  .mp-row i { font-style: normal; color: var(--u-sun, #ffe03a) !important; font-size: 18px; }
+  .mp-pips { display: inline-flex; gap: 3px; vertical-align: middle; margin: 0 4px; } .mp-pips i { width: 7px; height: 7px; border-radius: 50%; background: rgba(242,234,216,.3); display: inline-block; } .mp-pips i.on { background: var(--mc, #ff2e55); }
+  @media (max-height: 520px), (max-width: 820px) { #modePop { width: min(280px, 70vw); padding: 5px; gap: 4px; } .mp-txt b { font-size: 13px; } .mp-txt small { font-size: 9px; } #lbModeBtn small { display: block !important; font-size: 9px !important; } }
 </style>
 </head>
 <body>
-<div id="modes" class="hidden" role="dialog" aria-label="Choose a game mode">
-  <div class="lo-bg"><span class="lo-kana">チャンネル</span><div class="lo-cd"></div></div>
-  <header class="md-head"><h2>DEAD AIR <span>//</span> CHANNEL SELECT</h2><div class="lo-sub"><span class="lo-rec">● REC</span> デッド・エアー · 生放送 · TUNE IN TO A MODE</div></header>
-  <div class="md-cards" id="modeCards"></div>
-  <div class="md-diff" id="modeDiff"><em>RIVAL THREAT LEVEL</em><button data-d="easy">EASY</button><button data-d="normal">NORMAL</button><button data-d="hard">HARD</button></div>
-  <footer class="lo-foot"><button id="mdBack" type="button">◀ BACK</button><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button></footer>
-</div>
 <div id="creator" class="hidden" role="dialog" aria-label="Convict creator">
   <div class="lo-bg"><span class="lo-kana">受刑者</span><div class="lo-cd"></div></div>
   <header class="cr-head"><h2>CONVICT INTAKE <span>//</span> BUILD YOUR CONTENDER</h2><div class="lo-sub"><span class="lo-rec">● REC</span> 受刑者作成 · 生放送 <i class="barcode"></i></div><div class="lo-bug" id="crBug">● LIVE</div></header>
@@ -805,7 +814,8 @@
 <canvas id="lbModel" width="2" height="2" hidden></canvas>
   <div class="lb-id"><span id="lbTag"></span><b id="lbName"></b><span id="lbKind"></span></div>
   <div class="lb-mode">
-    <button type="button" id="lbModeBtn"><small>MODE · TAP TO CHANGE</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
+    <div id="modePop" class="mode-pop" role="menu" aria-label="Game modes" hidden></div>
+    <button type="button" id="lbModeBtn" aria-haspopup="menu" aria-expanded="false"><small>GAME MODE <span id="lbModePips" class="mp-pips"></span> 3 MODES ▴</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
     <div id="lbDiff"><em>RIVAL</em><button type="button" data-d="easy">EASY</button><button type="button" data-d="normal">NORMAL</button><button type="button" data-d="hard">HARD</button></div>
   </div>
   <div class="lb-play">

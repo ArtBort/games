@@ -4515,23 +4515,27 @@ const MODE_ICON = {
 let modeId = 'duel', diffId = 'normal';
 try { if (DIFF[localStorage.getItem('dustline.diff')]) diffId = localStorage.getItem('dustline.diff'); } catch (e) { /* storage unavailable */ }
 const MODE = () => MODES[match.mode || modeId];
-{
-  $('modeCards').innerHTML = Object.entries(MODES).map(([id, m], k) => `
-    <button class="md-card" data-id="${id}" style="--c:${m.color};--tilt:${[-3, 2, -1.5][k]}deg">
-      <span class="md-ch">CH ${m.ch}</span><span class="md-icon">${svg(MODE_ICON[id])}</span>
-      <span class="md-name">${m.name}<small>${m.jp}</small></span><span class="md-tag">${m.tag}</span><span class="md-desc">${m.desc}</span>
+// game mode: a small pop-up over the lobby's mode button (no separate screen)
+function renderModePop() {
+  $('modePop').innerHTML = '<em>GAME MODE</em>' + Object.entries(MODES).map(([id, m]) => `
+    <button type="button" class="mp-row${id === modeId ? ' on' : ''}" data-id="${id}" style="--c:${m.color}">
+      <span class="mp-icon">${svg(MODE_ICON[id])}</span><span class="mp-txt"><b>${m.name}</b><small>${m.tag}</small></span>${id === modeId ? '<i>✓</i>' : ''}
     </button>`).join('');
-  $('modeCards').querySelectorAll('.md-card').forEach((b) => b.onclick = () => pickMode(b.dataset.id));
-  const showDiff = () => document.querySelectorAll('#modeDiff button, #lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
-  document.querySelectorAll('#modeDiff button, #lbDiff button').forEach((b) => b.onclick = () => { diffId = b.dataset.d; try { localStorage.setItem('dustline.diff', diffId); } catch (e) { /* storage unavailable */ } uiSound('click'); showDiff(); });
-  showDiff();
+  $('modePop').querySelectorAll('.mp-row').forEach((b) => b.onclick = (e) => { e.stopPropagation(); pickMode(b.dataset.id); });
 }
-function openModes() { uiSound('click'); channelSwitch(() => { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }); }
+function openModes() { if (match.state !== 'menu') return; uiSound('click'); renderModePop(); $('modePop').hidden = false; $('lbModeBtn').setAttribute('aria-expanded', 'true'); }
+function closeModes() { $('modePop').hidden = true; $('lbModeBtn').setAttribute('aria-expanded', 'false'); }
 function pickMode(id) {
   modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; }
-  channelSwitch(() => { $('modes').classList.add('hidden'); showLobby(); });
+  closeModes(); lbRefresh();
 }
-$('mdBack').onclick = () => { uiSound('click'); channelSwitch(() => { $('modes').classList.add('hidden'); showLobby(); }); };
+{
+  const showDiff = () => document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
+  document.querySelectorAll('#lbDiff button').forEach((b) => b.onclick = () => { diffId = b.dataset.d; try { localStorage.setItem('dustline.diff', diffId); } catch (e) { /* storage unavailable */ } uiSound('click'); showDiff(); });
+  showDiff();
+  addEventListener('pointerdown', (e) => { if (!$('modePop').hidden && !e.target.closest('#modePop, #lbModeBtn')) closeModes(); });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !$('modePop').hidden) { e.stopImmediatePropagation(); closeModes(); } }, true);
+}
 // CRT channel switch + spray-paint wipe between screens
 function channelSwitch(swap, fx = false) {
   if (!fx) { swap(); return; } // menus and tabs switch instantly; the CRT switch only plays going on air
@@ -4765,7 +4769,7 @@ function rsFlash(msg) { const el = $('rsMsg'); if (!el) return; el.textContent =
 const rs = { open: false, confirm: null, from: null };
 function openRoster() {
   wakeAudio(); rs.open = true; rs.confirm = null;
-  rs.from = cr.open ? 'creator' : lo.open ? 'loadout' : 'modes';
+  rs.from = cr.open ? 'creator' : lo.open ? 'loadout' : 'lobby';
   $('roster').classList.remove('hidden'); uiSound('click'); renderRoster();
 }
 function closeRoster() { rs.open = false; $('roster').classList.add('hidden'); }
@@ -4777,11 +4781,11 @@ function useEntry(e, go) { // LOAD / EDIT or EQUIP FOR 1V1
   closeRoster(); uiSound('scratch');
   if (go === 'edit') {
     if (cr.open) { crModel(); crRender(); return; }
-    channelSwitch(() => { $('modes').classList.add('hidden'); hud.menu.classList.add('hidden'); if (lo.open) closeLoadout(false); openCreator(); });
+    channelSwitch(() => { hud.menu.classList.add('hidden'); if (lo.open) closeLoadout(false); openCreator(); });
   } else {
     if (lo.open) { renderConvicts(); selectGear(Math.max(0, GEAR_ORDER.indexOf(wid())), true); return; }
     if (!cr.open && !hud.menu.classList.contains('hidden')) { lbRefresh(); return; } // equipped from the lobby: stay here
-    channelSwitch(() => { $('modes').classList.add('hidden'); if (cr.open) closeCreator(); openLoadout(); });
+    channelSwitch(() => { if (cr.open) closeCreator(); openLoadout(); });
   }
 }
 // PLAYER PROFILE: weapon performance for one preset (tracked in the background)
@@ -5415,7 +5419,7 @@ function lbInit() {
 function lbRefresh() {
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
-  $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModeBtn').style.setProperty('--mc', m.color);
+  $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModePips').innerHTML = Object.keys(MODES).map((id) => `<i class="${id === modeId ? 'on' : ''}"></i>`).join(''); $('lbModeBtn').style.setProperty('--mc', m.color);
   $('lbWpn').textContent = `WEAPON: ${w.name} · ${typeof nadesReady !== 'undefined' && nadesReady ? NADES[nadeId].name : ''} ✎`;
   document.querySelectorAll('#lbDiff button').forEach((b) => b.classList.toggle('on', b.dataset.d === diffId));
   const key = fighterId + '|' + wid() + '|' + JSON.stringify(fighterId === 'custom' ? custom : '');
@@ -5440,25 +5444,24 @@ function lbCloseAll() {
   if (cr.open) { saveCustom(); closeCreator(); }
   if (lo.open) closeLoadout(false);
   if (rs.open) closeRoster();
-  $('modes').classList.add('hidden'); $('settings').classList.add('hidden');
+  closeModes(); $('settings').classList.add('hidden');
 }
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
   if (t === 'convict') { hud.menu.classList.add('hidden'); openCreator(); }
   else if (t === 'loadout') { openLoadout(); }
-  else if (t === 'mode') { hud.menu.classList.add('hidden'); $('modes').classList.remove('hidden'); }
   else { showLobby(); if (t === 'roster') openRoster(); else if (t === 'profile') openProfile(); else if (t === 'settings') $('settings').classList.remove('hidden'); }
   lbTab(t);
 }
 function showLobby() {
-  ['modes', 'creator', 'loadout'].forEach((id) => $(id).classList.add('hidden')); cr.open = false; lo.open = false;
+  ['creator', 'loadout'].forEach((id) => $(id).classList.add('hidden')); cr.open = false; lo.open = false;
   hud.menu.classList.remove('hidden'); lbTab('lobby'); lbRefresh();
 }
 document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.onclick = () => lbOpen(b.dataset.tab));
 $('lbClose').onclick = () => lbOpen('lobby');
 $('lbWpn').onclick = () => lbOpen('loadout');
-$('lbModeBtn').onclick = () => lbOpen('mode');
+$('lbModeBtn').onclick = () => { if ($('modePop').hidden) openModes(); else closeModes(); };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && match.state === 'menu' && lbCur !== 'lobby' && !lo.open) { e.preventDefault(); lbOpen('lobby'); } });
 $('playBot').onclick = () => {
   wakeAudio(); uiSound('scratch'); $('settings').classList.add('hidden');
