@@ -1168,6 +1168,15 @@ function makeRival(c = {}) {
     ch.position.y *= 1.07; ch.position.x *= 0.94; ch.position.z *= 0.94; ch.scale.y *= 1.07; ch.scale.x *= 0.94; ch.scale.z *= 0.94;
     ch.position.y += LIFT;
   });
+  if (c.fem) { // female frame: narrower shoulders and waist, fuller hips, slightly shorter
+    g.children.forEach((ch) => {
+      if (armJ.includes(ch)) ch.position.x *= 0.9;
+      else if (hipJ.includes(ch)) ch.position.x *= 1.1;
+      else if (ch.position.y > 1.05 && ch.position.y < 1.4 && ch.userData.part !== 'head') { ch.scale.x *= 0.9; ch.position.x *= 0.9; }
+      else if (ch.position.y > 0.85 && ch.position.y <= 1.05) { ch.scale.x *= 1.08; }
+    });
+    g.children.forEach((ch) => { ch.position.multiplyScalar(0.97); ch.scale.multiplyScalar(0.97); });
+  }
   // last child: the weapon
   const gun = new THREE.Group(); gun.position.set(0.13, 1.46, 0.4); g.add(gun);
   if (c.weapon) {
@@ -1221,6 +1230,26 @@ function inkHull(mesh) {
   if (mesh.isSkinnedMesh) { const o = new THREE.SkinnedMesh(mesh.geometry, inkMat); o.bind(mesh.skeleton, mesh.bindMatrix); o.name = mesh.name + '_ink'; o.frustumCulled = false; mesh.parent.add(o); o.userData.ink = true; return o; }
   const o = new THREE.Mesh(mesh.geometry, inkMat); o.userData.ink = true; mesh.add(o); return o;
 }
+// female frame for the rigged base: reshape the bind pose (narrower shoulders and waist, fuller hips, a subtle chest), cached per sub-mesh
+const FEM_SH = 0.02;
+function femGeo(o) {
+  RIG.fem = RIG.fem || {}; const key = o.name + '|' + o.geometry.uuid; if (RIG.fem[key]) return RIG.fem[key];
+  const geo = o.geometry.clone(), pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, bn = o.skeleton.bones.map((b) => b.name);
+  const gs = (v, c, w) => Math.exp(-((v - c) * (v - c)) / (2 * w * w));
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), armW = 0;
+    for (let k = 0; k < 4; k++) if (/Arm|Hand/.test(bn[si.getComponent(i, k)] || '')) armW += sw.getComponent(i, k);
+    if (armW > 0.5) { x -= Math.sign(x) * FEM_SH; }
+    else {
+      const sc = 1 + 0.1 * gs(y, 0.9, 0.07) - 0.17 * gs(y, 1.08, 0.06) - 0.1 * gs(y, 1.42, 0.06);
+      x *= sc;
+      if (z > 0) z += 0.032 * gs(y, 1.32, 0.045) * gs(Math.abs(x), 0.065, 0.04); // subtle chest form
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+  return (RIG.fem[key] = geo);
+}
 const hx2 = (h) => (typeof h === 'string' ? hexN(h) : h);
 // build one rigged convict from a fighter (preset or custom). Returns a Group with .userData { mixer, actions, bones, play(name) }
 function makeRig(f, { weapon = null, clip = 'Idle' } = {}) {
@@ -1252,7 +1281,9 @@ function makeRig(f, { weapon = null, clip = 'Idle' } = {}) {
       Shoes: celMat(c ? wash('shoesCol', 0x24201c) : (look.shoe ?? 0x24201c), { rimAmt: 0.35 }),
     };
     mats.Sleeves = mats.Top;
-    const meshes = []; model.traverse((o) => { if (o.isMesh) meshes.push(o); }); meshes.forEach((o) => {
+    const meshes = []; model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    if (look.fem) { meshes.forEach((o) => { if (o.isSkinnedMesh) o.geometry = femGeo(o); }); for (const n of ['LeftArm', 'RightArm']) if (bones[n]) bones[n].position.x -= Math.sign(bones[n].position.x) * FEM_SH; }
+    meshes.forEach((o) => {
       if (o.name === 'Face') { o.material = new THREE.MeshBasicMaterial({ map: ft, transparent: true, alphaTest: 0.04, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); o.renderOrder = 2; return; }
       if (mats[o.name]) o.material = mats[o.name];
       if (o.name === 'Sleeves') o.visible = longS && !bare;
@@ -3416,6 +3447,7 @@ const WASHES = [['#2b2b30', 'WASHED BLACK'], ['#4f6a8c', 'FADED DENIM'], ['#5a60
 const HAIRCOLS = [['#141216', 'JET BLACK'], ['#3a2618', 'DARK BROWN'], ['#6a3a22', 'CHESTNUT'], ['#a08850', 'DIRTY BLONDE'], ['#8a8a8e', 'ASH GREY'], ['#d8c890', 'BLEACHED ROOTS'], ['#7a2a2e', 'WASHED CRIMSON'], ['#2a5a5a', 'DARK TEAL'], ['#5a4470', 'MUTED VIOLET']];
 const LEDS = [['#ff2e4a', 'RED'], ['#ffb02e', 'AMBER'], ['#3aff7a', 'GREEN'], ['#2bf0ff', 'CYAN'], ['#b06aff', 'VIOLET']];
 const WARD = {
+  body: { label: 'BODY TYPE', jp: '体型', opts: [['m', 'MALE'], ['f', 'FEMALE']] },
   hair: { label: 'HAIRSTYLE', jp: '髪型', opts: [['buzz', 'CLOSE BUZZCUT'], ['fade', 'SKIN FADE'], ['crop', 'MESSY TEXTURED CROP'], ['mullet', 'GROWN-OUT MULLET'], ['undercut', 'SLICK-BACK UNDERCUT'], ['cornrows', 'TIGHT CORNROWS'], ['braids', 'BOX BRAIDS'], ['bun', 'MESSY BUN'], ['pony', 'LOW PONYTAIL'], ['curtains', 'WAVY CURTAINS'], ['afro', 'CURLY AFRO FADE'], ['scarpart', 'SHAVED SIDES + SCARRED PART']] },
   hat: { label: 'HATS & HEADWEAR', jp: '帽子', opts: [['none', 'BAREHEADED'], ['beanie', 'KNIT BEANIE (FOLDED)'], ['beanielow', 'SLOUCHY BEANIE (PULLED LOW)'], ['snapback', 'BACKWARDS SNAPBACK'], ['dadcap', 'FRAYED DAD CAP'], ['bucket', 'BUCKET HAT'], ['bandana', 'BANDANA HEADBAND']] },
   eyes: { label: 'EYEWEAR', jp: '眼鏡', opts: [['none', 'NONE'], ['y2k', 'RECTANGULAR Y2K SHADES'], ['aviator', 'SCRATCHED AVIATORS'], ['wire', 'THIN METAL FRAMES']] },
@@ -3429,7 +3461,7 @@ const WARD = {
   marks: { label: 'MARKINGS (PICK ANY)', jp: '傷跡', multi: true, opts: [['brow', 'EYEBROW SLIT'], ['nose', 'NOSE-BRIDGE BANDAGE'], ['tired', 'TIRED UNDER-EYES'], ['bruise', 'HEALED BRUISE'], ['cheektape', 'CHEEK BANDAGE'], ['tatneck', 'FADED NECK TATTOO'], ['tatarm', 'FADED FOREARM TATTOO']] },
 };
 const WARD_COL = { hair: 'hairCol', hat: 'hatCol', shirt: 'shirtCol', pants: 'pantsCol', shoes: 'shoesCol' };
-const WARD_DEF = { hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', marks: [], led: 0 };
+const WARD_DEF = { body: 'm', hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', marks: [], led: 0 };
 const SHIRT_WASH = { tee: 8, teetuck: 8, tank: 8, thermal: 4, flannel: 5, hoodie: 4, hoodup: 0, track: 6, denim: 1, canvas: 7, bomber: 0, vest: 2, button: 3, jersey: 5 };
 function wardTex(kind) { // grey value patterns (the wash color tints them) with light wear
   return stickerC['w' + kind] || (stickerC['w' + kind] = pixelTex(32, 32, (g, w, h) => {
@@ -3597,7 +3629,7 @@ function customFighter(src = custom) {
   const c = { ...src }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
   const jump = ['jumptied', 'jumpsleeve', 'jumphalf'].includes(c.torso);
   const wash = (k) => hexN(WASHES[c[k] ?? 0][0]);
-  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, face: c.face, faceMarks: c.marks, inmate: c.inmate, skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
+  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(HAIRCOLS[c.hairCol ?? 0][0]), visor: A, glove: S, iris: pal[2], rim: 0xffffff, face: c.face, faceMarks: c.marks, inmate: c.inmate, fem: c.kind !== 'Robot' && c.body === 'f', skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
   return {
     name: c.name || 'NO-NAME', kind: c.kind, inmate: c.inmate, crime: cr.name, crimeId: c.crime, sentence: 'LIVE FOR THE RATINGS', custom: true,
     tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, src: c, look, extras: (k) => { buildWardrobe(k, c); buildMods(k, c); },
@@ -4597,7 +4629,7 @@ function channelSwitch(swap, fx = false) {
 }
 
 // ---------- Convict Creator screen: CONVICT INTAKE // BUILD YOUR CONTENDER ----------
-const CR_TABS = [['build', 'BUILD', ['build', 'skin', 'grime', 'pose']], ['hair', 'HAIR', ['hair', 'hairCol']], ['hats', 'HATS', ['hat', 'hatCol', 'eyes', 'neck']], ['shirts', 'SHIRTS', ['shirt', 'shirtCol']],
+const CR_TABS = [['build', 'BUILD', ['body', 'build', 'skin', 'grime', 'pose']], ['hair', 'HAIR', ['hair', 'hairCol']], ['hats', 'HATS', ['hat', 'hatCol', 'eyes', 'neck']], ['shirts', 'SHIRTS', ['shirt', 'shirtCol']],
   ['pants', 'PANTS', ['pants', 'pantsCol']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['props']], ['face', 'FACE', ['face', 'beard', 'marks', 'led', 'scar']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
 const CR_ICON = { // tiny tab pictograms (24x24)
   build: '<path d="M12 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M7 11h10l-2 6h-2v4h-2v-4H9z"/>', hair: '<path d="M4 13C4 6 8 3 12 3s8 3 8 10c-2-3-4-4-8-4s-6 1-8 4z"/>',
@@ -4606,7 +4638,7 @@ const CR_ICON = { // tiny tab pictograms (24x24)
   face: '<path d="M12 3c5 0 8 4 8 9s-3 9-8 9-8-4-8-9 3-9 8-9zM8 10h3v2H8zM13 10h3v2h-3zM9 15h6v2H9z"/>', mods: '<path d="M10 2h4l1 3 3-1 2 3-2 2 2 3-2 3-3-1-1 3h-4l-1-3-3 1-2-3 2-3-2-2 2-3 3 1zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
 };
 const COL_SLOT = { hairCol: HAIRCOLS, hatCol: WASHES, shirtCol: WASHES, pantsCol: WASHES, shoesCol: WASHES, led: LEDS };
-const HUMAN_ONLY = ['hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard', 'face'];
+const HUMAN_ONLY = ['body', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard', 'face'];
 const cr = { tab: 'build', open: false, rdr: null, t: 0, rot: 0.5, rotT: 0.5, drag: null, mug: false, model: null, idle: 0 };
 const crPresetOn = () => fighterId !== 'custom';
 function saveCustom() { try { localStorage.setItem('deadair.custom', JSON.stringify(custom)); } catch (e) { /* storage unavailable */ } }
@@ -4703,6 +4735,7 @@ function crRender() {
     const slot = b.dataset.slot;
     if (WARD[slot]?.multi) { const a = new Set(custom[slot] || []); a.has(b.dataset.id) ? a.delete(b.dataset.id) : a.add(b.dataset.id); custom[slot] = [...a]; }
     else custom[slot] = slot === 'pal' || slot === 'skin' || COL_SLOT[slot] ? +b.dataset.id : b.dataset.id;
+    if (slot === 'body' && custom.body === 'f' && custom.beard !== 'clean') custom.beard = 'clean';
     uiSound('click'); toCustom(false); crChanged(); b.classList.add('slam');
   });
   const wn = (slot) => (WARD[slot].opts.find((o) => o[0] === custom[slot]) || [, '—'])[1];
@@ -4775,7 +4808,7 @@ function rosterThumb(e) {
   return (t.cache[key] = url);
 }
 // convict codes: compact, shareable, versioned
-const CODE_KEYS = ['name', 'kind', 'crime', 'build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime', 'pal', 'skin', 'inmate', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'neck', 'shirt', 'shirtCol', 'pants', 'pantsCol', 'shoes', 'shoesCol', 'props', 'beard', 'marks', 'led', 'face'];
+const CODE_KEYS = ['name', 'kind', 'crime', 'build', 'head', 'torso', 'arms', 'legs', 'scar', 'flair', 'pose', 'grime', 'pal', 'skin', 'inmate', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'neck', 'shirt', 'shirtCol', 'pants', 'pantsCol', 'shoes', 'shoesCol', 'props', 'beard', 'marks', 'led', 'face', 'body'];
 function convictCode(e) {
   const arr = CODE_KEYS.map((k) => (Array.isArray(e.c[k]) ? e.c[k].join('.') : e.c[k] ?? '')); arr.push(e.w);
   return 'DA1-' + btoa(unescape(encodeURIComponent(arr.join('~')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
