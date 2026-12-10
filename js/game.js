@@ -2408,7 +2408,25 @@ function lockPointer() {
   if (IS_TOUCH) { goFullscreenLandscape(); return; }
   try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => {}); } catch (e) { /* refused */ }
 }
-function setPaused(on) { paused = on; hud.pause.classList.toggle('hidden', !on); if (on) { player.mouseDown = false; touch.mx = touch.my = 0; } }
+function setPaused(on) {
+  if (on && (match.state === 'menu' || match.post)) on = false; // only a live match can pause
+  paused = on; hud.pause.classList.toggle('hidden', !on);
+  if (on) { player.mouseDown = false; touch.mx = touch.my = 0; $('pzSub').textContent = `${MODES[match.mode]?.name || ''}${MODE().drones ? ` · WAVE ${Math.max(1, swarm.wave)}` : ''}`; $('pzHint').textContent = IS_TOUCH ? 'TAP RESUME TO CARRY ON' : 'ESC TO RESUME'; }
+}
+// PAUSE MENU: Esc in a match opens it, Esc / RESUME closes it
+function resumeGame() {
+  setPaused(false);
+  if (IS_TOUCH) { goFullscreenLandscape(); return; }
+  try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => { setPaused(true); $('pzHint').textContent = 'CLICK RESUME TO CARRY ON'; }); } catch (e) { setPaused(true); }
+}
+$('pzResume').onclick = () => { uiSound('click'); resumeGame(); };
+$('pzRestart').onclick = () => { uiSound('scratch'); const mode = match.mode || modeId, map = match.map, diff = match.baseDiff || diffId; setPaused(false); leaveMatch(() => channelSwitch(() => { if (map) { setMap(map); match.map = map; match.keepMap = true; } startMatch(diff, mode); }, true)); }; // same mode, map and rival level
+$('pzMenu').onclick = () => { uiSound('click'); setPaused(false); channelSwitch(() => leaveMatch(() => showLobby())); };
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || match.state === 'menu' || match.post) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (paused) resumeGame(); else { setPaused(true); document.exitPointerLock?.(); }
+}, true);
 $('view').value = thirdPerson ? '3p' : '1p';
 $('view').onchange = () => setView($('view').value === '3p');
 const statsBtn = $('trackStats');
@@ -2418,7 +2436,6 @@ const voiceBtn = $('voice');
 const showVoice = () => { voiceBtn.textContent = 'ANNOUNCER VOICE: ' + (caster.voice ? 'ON' : 'OFF'); };
 showVoice(); showTrack();
 voiceBtn.onclick = () => { caster.voice = !caster.voice; try { localStorage.setItem('dustline.voice', caster.voice ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } if (!caster.voice) stopVoice(); showVoice(); };
-hud.pause.onclick = () => { setPaused(false); lockPointer(); };
 $('rotate').onclick = () => goFullscreenLandscape();
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;

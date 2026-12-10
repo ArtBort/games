@@ -924,6 +924,17 @@
   #edRemoved h4 { margin: 0 0 6px; font-size: 13px; color: #ff2e55; } #edRemoved ul { list-style: none; margin: 0 0 6px; padding: 0; }
   #edRemoved li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #f2ead81a; font-size: 12px; }
   #edRemoved li small { display: block; font-size: 9px; opacity: .6; } #edRemoved button { font-size: 11px; padding: 2px 8px; width: auto !important; min-width: 0 !important; flex: none; margin: 0 !important; } #edRemoved p { margin: 4px 0 0; font-size: 11px; opacity: .8; }
+
+  /* PAUSE MENU (Esc in a match) */
+  #pause { cursor: default; font-size: 16px; letter-spacing: 0; background: rgba(10,8,18,.62); }
+  #pause .pz-box { min-width: 280px; text-align: center; background: rgba(20,16,30,.96); border: 3px solid #fff; box-shadow: 7px 7px 0 #ff2e93; padding: 12px 24px 10px; color: #fff; }
+  #pause h2 { margin: 0; font-family: 'Permanent Marker', var(--disp), sans-serif; font-weight: normal; font-size: clamp(28px, 3.6vw, 44px); color: var(--sun); text-shadow: 3px 3px 0 #000; }
+  #pause p { margin: 2px 0 12px; font-family: 'Chakra Petch', sans-serif; font-size: 13px; letter-spacing: 1px; color: #f2ead8cc; }
+  #pause .pz-col { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+  #pause .pz-col button { font-size: 18px; padding: 6px 18px; cursor: pointer; }
+  #pause #pzResume { background: #ff2e93; color: #fff; }
+  #pause small { display: block; margin-top: 8px; font-family: 'Chakra Petch', sans-serif; font-size: 10px; letter-spacing: .12em; color: #ffffff88; }
+  @media (max-height: 520px) { #pause .pz-box { padding: 6px 14px; min-width: 220px; } #pause .pz-col button { font-size: 14px; padding: 4px 12px; } #pause p { margin-bottom: 6px; } }
 </style>
 </head>
 <body>
@@ -1032,7 +1043,8 @@
   <button id="playOnline" disabled hidden>ONLINE 1V1 — SOON</button>
 </div>
 
-<div id="pause" class="hidden">PAUSED — TAP TO RESUME</div>
+<div id="pause" class="hidden"><div class="pz-box"><h2>PAUSED</h2><p id="pzSub"></p>
+  <div class="pz-col"><button id="pzResume" type="button">RESUME <span>▶</span></button><button id="pzRestart" type="button">RESTART MATCH</button><button id="pzMenu" type="button">◀ MAIN MENU</button></div><small id="pzHint">ESC TO RESUME</small></div></div>
 <div id="rotate">TURN YOUR PHONE SIDEWAYS<br><small style="font-size:18px;color:#fff">or tap here to go fullscreen</small></div>
 
 <div id="hud" class="hidden">
