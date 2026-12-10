@@ -1,4 +1,4 @@
-// Builds assets/models/convict_base.glb by running tools/convict_base.mjs in headless Chromium (needs playwright).
+// Builds assets/models/convict_base.json (embedded glTF; the artifact host can't serve .glb) by running tools/convict_base.mjs in headless Chromium (needs playwright).
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..'), types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript' };
@@ -12,5 +12,7 @@ const ROOT = path.resolve(__dirname, '..'), types = { '.html': 'text/html', '.js
   const r = await p.evaluate(() => ({ glb: window.__glb, err: window.__err, stats: window.__stats }));
   if (r.err) { console.error(r.err); process.exit(1); }
   fs.writeFileSync(path.join(ROOT, 'assets/models/convict_base.glb'), Buffer.from(r.glb, 'base64'));
-  console.log('wrote assets/models/convict_base.glb', r.stats); await b.close();
+  require('child_process').execFileSync('node', [path.join(__dirname, 'glb2json.cjs'), path.join(ROOT, 'assets/models/convict_base.glb'), path.join(ROOT, 'assets/models/convict_base.json')]);
+  fs.unlinkSync(path.join(ROOT, 'assets/models/convict_base.glb'));
+  console.log('wrote assets/models/convict_base.json', r.stats); await b.close();
 })();

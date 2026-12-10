@@ -1192,7 +1192,7 @@ const RIG = { human: null, robot: null, ready: false, scale: 1.24, ink: 0x0c0a12
 {
   const loader = new GLTFLoader();
   const first = async (urls) => { for (const u of urls) { try { return await loader.loadAsync(u); } catch (e) { /* try the next file */ } } return null; };
-  Promise.all([first(['assets/models/human.glb', 'assets/models/convict_base.glb']), first(['assets/models/robot.glb', 'assets/models/RobotExpressive.glb'])])
+  Promise.all([first(['assets/models/human.glb', 'assets/models/convict_base.json']), first(['assets/models/robot.glb', 'assets/models/RobotExpressive.json'])])
     .then(([h, r]) => { RIG.human = h; RIG.robot = r; RIG.ready = !!h; if (RIG.ready) { rigRefreshAll(); } })
     .catch(() => { /* stay on procedural bodies */ });
 }
