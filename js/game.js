@@ -4594,8 +4594,8 @@ function crInit() {
   $('crRandAll').onclick = () => { randomizeBuild(); uiSound('scratch'); wardenSay('in_random', { urgent: true }); toCustom(false); crChanged(); $('crName').value = custom.name; };
   $('crRand').onclick = () => { custom.name = randomCallsign(); $('crName').value = custom.name; uiSound('scratch'); toCustom(false); crChanged(false); $('crName').classList.remove('pop'); void $('crName').offsetWidth; $('crName').classList.add('pop'); };
   $('crMugBtn').onclick = () => { cr.mug = !cr.mug; uiSound('static'); if (cr.mug) { const k = Math.round(cr.rotT / (Math.PI * 2)); cr.rotT = k * Math.PI * 2; } crRender(); };
-  $('crBack').onclick = () => { uiSound('click'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
-  $('crNext').onclick = () => { uiSound('scratch'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
+  $('crBack').onclick = () => { if (hub.fresh) return hubFreshEnd(false); uiSound('click'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
+  $('crNext').onclick = () => { if (hub.fresh) return hubFreshEnd(true); uiSound('scratch'); saveCustom(); channelSwitch(() => { closeCreator(); showLobby(); }); };
   addEventListener('resize', () => { if (cr.open) crSize(); });
   addEventListener('keydown', (e) => { if (cr.open && e.code === 'Escape') $('crBack').click(); });
 }
@@ -4616,7 +4616,7 @@ function crModel() {
   cr.holder.add(cr.model); cr.squash = 1;
 }
 function crChanged(rebuild = true) {
-  FIGHTERS.custom = customFighter(); saveCustom();
+  FIGHTERS.custom = customFighter(); saveCustom(); hubSync();
   if (fighterId === 'custom') { applyLoadout(); if (rebuild) crModel(); }
   crRender();
 }
@@ -4806,6 +4806,11 @@ function renderProfile(key, title) {
       rows.map(([w, x]) => `<tr><td><i style="background:${CAT_COLOR[GEAR[w]?.cat] || '#fff'}"></i>${WEAPONS[w].name}</td><td>${x.rounds}</td><td>${x.roundsWon}–${x.deaths}</td><td>${pct(x.roundsWon, x.rounds)}</td><td>${pct(x.hits, x.shots)}</td><td>${x.rounds ? Math.round(x.dmg / x.rounds) : 0}</td><td>${x.heads}</td><td>${x.kills}</td></tr>`).join('') + `</tbody></table>`
       : `<p class="pf-none">No rounds on file yet. Play a few matches with this convict and every weapon's numbers show up here.</p>`}
     <p class="pf-note">${trackStats ? 'Stats are recorded in the background after every round.' : 'Stat tracking is OFF (turn it on from the main menu).'}</p></section>`;
+  if (hub.on) {
+    const e = roster.find((x) => x.id === rosterSlot);
+    $('rsCards').querySelector('.pf-head').insertAdjacentHTML('beforeend', `<div class="hub-acts"><button type="button" data-a="dup" ${roster.length >= ROSTER_MAX ? 'disabled' : ''}>DUPLICATE</button><button type="button" data-a="code">COPY CODE</button><button type="button" data-a="del" class="del" ${roster.length < 2 ? 'disabled title="Keep at least one convict"' : ''}>${rs.confirm === rosterSlot ? 'CONFIRM DELETE?' : 'DELETE CONVICT'}</button></div>`);
+    $('rsCards').querySelectorAll('.hub-acts button').forEach((b) => b.onclick = () => hubAct(e, b.dataset.a));
+  }
   $('rsCards').querySelector('.pf-back').onclick = () => { uiSound('click'); rs.profile = null; renderRoster(); };
   $('rsCards').querySelector('.pf-reset').onclick = () => {
     if (!rs.confirmReset) { rs.confirmReset = true; renderProfile(key, title); setTimeout(() => { rs.confirmReset = false; if (rs.profile) renderProfile(key, title); }, 3000); return; }
@@ -4844,18 +4849,18 @@ function renderRoster() {
 }
 {
   rosterLoad();
-  $('rsClose').onclick = () => { uiSound('click'); closeRoster(); if (lbCur === 'roster' || lbCur === 'profile') lbTab('lobby'); };
+  $('rsClose').onclick = () => { uiSound('click'); closeRoster(); if (hub.on) lbOpen('lobby'); };
   $('rsImport').onclick = () => {
     const e = parseCode($('rsCode').value);
     if (!e) { rsFlash('BAD CODE // FILE REJECTED'); uiSound('static'); return; }
     if (roster.length >= ROSTER_MAX) { rsFlash('CELLBLOCK FULL // EXPUNGE A FILE FIRST'); return; }
-    roster.push(e); rosterStore(); renderRoster(); $('rsCode').value = ''; rsFlash(`${e.c.name} TRANSFERRED IN`); uiSound('scratch');
+    roster.push(e); rosterStore(); if (hub.on) { hubRender(); renderProfile('c:' + rosterSlot, custom.name || 'NO-NAME'); } else renderRoster(); $('rsCode').value = ''; rsFlash(`${e.c.name} TRANSFERRED IN`); uiSound('scratch');
   };
   $('rsCode').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') $('rsImport').click(); });
   document.querySelectorAll('.rs-open').forEach((b) => b.onclick = openRoster);
   $('crSaveMain').onclick = () => rosterSave(false);
   $('crSaveAs').onclick = () => rosterSave(true);
-  addEventListener('keydown', (ev) => { if (rs.open && ev.code === 'Escape') { ev.stopImmediatePropagation(); closeRoster(); } }, true);
+  addEventListener('keydown', (ev) => { if (rs.open && ev.code === 'Escape') { ev.stopImmediatePropagation(); closeRoster(); if (hub.on) lbOpen('lobby'); } }, true);
   rosterCount();
 }
 const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pv = new THREE.Vector3(), PIVOT = new THREE.Vector3(0, 1.98, 0);
@@ -5437,10 +5442,98 @@ function lbTick() {
   lb.rdr.render(lb.scene, lb.cam);
   lb.raf = requestAnimationFrame(lbTick);
 }
+// ---------- CONVICT HUB: one screen for your convict (appearance, loadout, profile), a switcher and NEW CONVICT ----------
+const hub = { on: false, sec: 'look', fresh: null };
+function hubLoad(e) { // make a filed convict the active one
+  Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, JSON.parse(JSON.stringify(e.c)));
+  rosterSlot = e.id; saveCustom(); rosterStore();
+  FIGHTERS.custom = customFighter(); fighterId = 'custom'; try { localStorage.setItem('dustline.fighter', 'custom'); } catch (x) { /* storage unavailable */ }
+  setWeapon(e.w);
+}
+function hubEnsure() { // the hub always works on one of your own filed convicts
+  if (fighterId === 'custom' && roster.some((e) => e.id === rosterSlot)) return;
+  if (fighterId === 'custom' && roster.length < ROSTER_MAX) { // an unsaved build: file it so nothing is lost
+    const e = rosterNew(custom, wid()); roster.push(e); rosterSlot = e.id; rosterStore(); return;
+  }
+  const e = roster.find((x) => x.id === rosterSlot) || roster[0];
+  if (e) hubLoad(e);
+  else { const n = rosterNew(custom, wid()); roster.push(n); rosterSlot = n.id; rosterStore(); FIGHTERS.custom = customFighter(); setFighter('custom'); }
+}
+function hubSync() { // every edit lands on the selected convict right away
+  if (hub.fresh || fighterId !== 'custom') return;
+  const e = roster.find((x) => x.id === rosterSlot); if (!e) return;
+  e.c = rosterNew(custom, e.w).c; e.w = wid(); e.t = Date.now(); rosterStore();
+  if (hub.on) hubRender();
+}
+function hubRender() {
+  $('hubCons').innerHTML = roster.map((e) => `<button type="button" class="hub-c ${e.id === rosterSlot ? 'on' : ''}" data-id="${e.id}" style="--k:${KIND_COLOR[e.c.kind]}" title="${e.c.name || 'NO-NAME'}"><img alt="" src="${rosterThumb(e)}"><span><b>${e.c.name || 'NO-NAME'}</b><small>${e.c.kind.toUpperCase()} · ${WEAPONS[e.w].name}</small></span></button>`).join('');
+  $('hubCons').querySelectorAll('.hub-c').forEach((b) => b.onclick = () => {
+    const e = roster.find((x) => x.id === b.dataset.id); if (!e || e.id === rosterSlot) return;
+    uiSound('click'); hubLoad(e); hubOpen(hub.sec);
+  });
+  $('hubNew').disabled = roster.length >= ROSTER_MAX; $('hubNew').title = roster.length >= ROSTER_MAX ? 'Cellblock full: delete a convict first' : 'Create a new convict';
+  $('hubCount').textContent = `${roster.length}/${ROSTER_MAX}`;
+  document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.s === hub.sec));
+}
+function hubOpen(sec = hub.sec) {
+  hub.sec = sec; hub.on = true; wakeAudio();
+  document.body.classList.add('hub'); $('hub').classList.remove('hidden');
+  hubEnsure();
+  if (cr.open) closeCreator(); if (lo.open) closeLoadout(false); if (rs.open) closeRoster();
+  hud.menu.classList.add('hidden'); $('settings').classList.add('hidden');
+  if (sec === 'look') openCreator();
+  else if (sec === 'loadout') openLoadout();
+  else { openRoster(); renderProfile('c:' + rosterSlot, custom.name || 'NO-NAME'); }
+  hubRender();
+}
+function hubClose() { hub.on = false; document.body.classList.remove('hub'); $('hub').classList.add('hidden'); }
+function hubAct(e, a) {
+  if (!e) return;
+  if (a === 'dup') {
+    if (roster.length >= ROSTER_MAX) return; const d = rosterNew(e.c, e.w);
+    d.c.name = (e.c.name || 'NO-NAME').slice(0, 11) + ' II'; d.c.inmate = String(1000 + Math.floor(Math.random() * 8999));
+    roster.splice(roster.indexOf(e) + 1, 0, d); rosterStore(); uiSound('click'); hubLoad(d); hubOpen('profile'); rsFlash('DUPLICATE FILED'); return;
+  }
+  if (a === 'code') { const code = convictCode(e); $('rsCode').value = code; $('rsCode').select(); navigator.clipboard?.writeText(code).then(() => rsFlash('CONVICT CODE COPIED'), () => rsFlash('CODE READY // COPY IT BELOW')); uiSound('click'); return; }
+  if (a === 'del') {
+    if (roster.length < 2) return;
+    if (rs.confirm !== e.id) { rs.confirm = e.id; uiSound('click'); renderProfile('c:' + e.id, e.c.name || 'NO-NAME'); clearTimeout(rs.ct); rs.ct = setTimeout(() => { rs.confirm = null; if (hub.on && hub.sec === 'profile') renderProfile('c:' + rosterSlot, custom.name || 'NO-NAME'); }, 3000); return; }
+    const i = roster.indexOf(e); roster = roster.filter((x) => x !== e); rs.confirm = null; sfx('boom', 0.8); uiSound('static');
+    hubLoad(roster[Math.max(0, i - 1)]); hubOpen('profile'); rsFlash('CONVICT DELETED');
+  }
+}
+function hubNew() { // separate creation screen: the current convict is left untouched
+  if (roster.length >= ROSTER_MAX) return;
+  hub.fresh = { c: JSON.parse(JSON.stringify(custom)), slot: rosterSlot, w: weaponId, f: fighterId };
+  if (cr.open) closeCreator(); if (lo.open) closeLoadout(false); if (rs.open) closeRoster();
+  randomizeBuild(); custom.inmate = String(1000 + Math.floor(Math.random() * 8999));
+  rosterSlot = null; fighterId = 'custom'; FIGHTERS.custom = customFighter(); applyLoadout();
+  $('hub').classList.add('hidden'); document.body.classList.add('fresh'); cr.tab = 'build';
+  $('crBack').textContent = '✕ CANCEL'; $('crNext').innerHTML = 'CREATE CONVICT <span>▶</span>';
+  uiSound('scratch'); openCreator();
+  setTimeout(() => { $('crName').focus(); $('crName').select(); }, 50);
+}
+function hubFreshEnd(keep, silent = false) {
+  const fr = hub.fresh; if (!fr) return; hub.fresh = null;
+  document.body.classList.remove('fresh'); $('crBack').textContent = '◀ BACK'; $('crNext').innerHTML = 'DONE <span>▶</span>';
+  if (keep && roster.length < ROSTER_MAX) {
+    fixCustom(); const e = rosterNew(custom, wid()); roster.push(e); rosterSlot = e.id; saveCustom(); rosterStore();
+    uiSound('scratch'); wardenSay('rs_filed', { urgent: true });
+  } else {
+    Object.keys(custom).forEach((k) => delete custom[k]); Object.assign(custom, fr.c);
+    rosterSlot = fr.slot; FIGHTERS.custom = customFighter(); fighterId = fr.f; saveCustom(); rosterStore(); setWeapon(fr.w);
+    if (!silent) uiSound('click');
+  }
+  if (!silent) { closeCreator(); hubOpen('look'); }
+}
+$('hubNew').onclick = hubNew;
+document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
 // one tab system: the bar is always on top, any tab jumps straight to any other, ✕ / Esc / BACK all return to the lobby
 let lbCur = 'lobby';
 function lbTab(t) { lbCur = t; document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); $('lbClose').hidden = t === 'lobby'; }
 function lbCloseAll() {
+  if (hub.fresh) hubFreshEnd(false, true);
+  hubClose();
   if (cr.open) { saveCustom(); closeCreator(); }
   if (lo.open) closeLoadout(false);
   if (rs.open) closeRoster();
@@ -5449,12 +5542,12 @@ function lbCloseAll() {
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
-  if (t === 'convict') { hud.menu.classList.add('hidden'); openCreator(); }
-  else if (t === 'loadout') { openLoadout(); }
-  else { showLobby(); if (t === 'roster') openRoster(); else if (t === 'profile') openProfile(); else if (t === 'settings') $('settings').classList.remove('hidden'); }
+  if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
+  else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); }
   lbTab(t);
 }
 function showLobby() {
+  hubClose();
   ['creator', 'loadout'].forEach((id) => $(id).classList.add('hidden')); cr.open = false; lo.open = false;
   hud.menu.classList.remove('hidden'); lbTab('lobby'); lbRefresh();
 }

@@ -748,6 +748,40 @@
   .mp-row i { font-style: normal; color: var(--u-sun, #ffe03a) !important; font-size: 18px; }
   .mp-pips { display: inline-flex; gap: 3px; vertical-align: middle; margin: 0 4px; } .mp-pips i { width: 7px; height: 7px; border-radius: 50%; background: rgba(242,234,216,.3); display: inline-block; } .mp-pips i.on { background: var(--mc, #ff2e55); }
   @media (max-height: 520px), (max-width: 820px) { #modePop { width: min(280px, 70vw); padding: 5px; gap: 4px; } .mp-txt b { font-size: 13px; } .mp-txt small { font-size: 9px; } #lbModeBtn small { display: block !important; font-size: 9px !important; } }
+
+  /* CONVICT HUB: switcher + sections under the tab bar */
+  #hub { position: fixed; left: 0; right: 0; top: 58px; height: 52px; z-index: 94; display: flex; align-items: center; gap: 8px; padding: 0 14px; box-sizing: border-box; background: #0d0c14f5; border-bottom: 2px solid var(--u-line, #f2ead833); box-shadow: 0 3px 0 #000; font-family: var(--u-body, 'Chakra Petch'), sans-serif; color: var(--u-cream, #f2ead8); }
+  #hub.hidden, body.ingame #hub { display: none; }
+  .hub-cons { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; min-width: 0; }
+  .hub-cons::-webkit-scrollbar { display: none; }
+  #hub button { cursor: pointer; font-family: var(--u-disp, 'Permanent Marker'), cursive; color: var(--u-cream, #f2ead8); }
+  #hub .hub-c { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 2px 10px 2px 2px; background: #1c1b26; border: 2px solid var(--u-line, #f2ead833); border-left: 4px solid var(--k); text-align: left; }
+  #hub .hub-c img { width: 36px; height: 36px; object-fit: cover; background: #0a0910; }
+  #hub .hub-c span { display: flex; flex-direction: column; line-height: 1.05; } #hub .hub-c b { font-weight: 400; font-size: 14px; white-space: nowrap; }
+  #hub .hub-c small { font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-size: 10px; opacity: .65; white-space: nowrap; }
+  #hub .hub-c.on { border-color: var(--u-sun, #ffe03a); border-left-color: var(--k); background: #2a2836; }
+  #hub .hub-c:hover { border-color: var(--u-sun, #ffe03a); }
+  #hubNew { flex-shrink: 0; padding: 6px 12px; background: var(--u-pink, #ff2e55); border: 2px solid var(--u-pink, #ff2e55); box-shadow: 3px 3px 0 #000; font-size: 15px; color: #fff !important; }
+  #hubNew small { font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-size: 11px; opacity: .8; } #hubNew:disabled { opacity: .45; cursor: not-allowed; }
+  .hub-tabs { display: flex; gap: 2px; flex-shrink: 0; margin-left: 8px; padding-left: 10px; border-left: 2px solid var(--u-line, #f2ead833); }
+  #hub .hub-tabs button { background: transparent; border: none; border-bottom: 3px solid transparent; padding: 6px 10px; font-size: 15px; color: rgba(242,234,216,.65); }
+  #hub .hub-tabs button.on { color: var(--u-cream, #f2ead8); border-bottom-color: var(--u-sun, #ffe03a); }
+  body.hub:not(.ingame) :is(#creator, #loadout, #roster) { top: 110px !important; }
+  body.fresh:not(.ingame) #creator { top: 58px !important; }
+  body:is(.hub, .fresh) :is(#crQuick, #crSave, .rs-open, #loConvicts, .cr-head h2, .lo-head h2, .lo-head .lo-sub, .rs-head, .pf-back, #crSaveAs) { display: none !important; }
+  body:is(.hub, .fresh) #creator { grid-template-rows: auto 0 minmax(0, 1fr) auto; }
+  body.hub #loadout { grid-template-rows: auto 0 minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+  body.fresh .cr-head::before { content: 'NEW CONVICT'; font-family: var(--u-disp, 'Permanent Marker'), cursive; font-size: clamp(20px, 2.4vw, 30px); color: var(--u-cream, #f2ead8); }
+  .hub-acts { display: flex; gap: 6px; margin-left: auto; } .hub-acts button { font-size: 13px !important; padding: 4px 10px !important; }
+  .hub-acts .del { border-color: #ff4a4a !important; color: #ff8a8a !important; }
+  @media (max-height: 520px), (max-width: 820px) {
+    #hub { top: 36px; height: 40px; padding: 0 6px; gap: 5px; }
+    #hub .hub-c img { width: 26px; height: 26px; } #hub .hub-c b { font-size: 11px; } #hub .hub-c small { display: none; } #hub .hub-c { padding: 1px 6px 1px 1px; }
+    #hubNew { font-size: 11px; padding: 3px 7px; } #hubNew small { display: none; }
+    .hub-tabs { margin-left: 2px; padding-left: 4px; } #hub .hub-tabs button { font-size: 11px; padding: 4px 5px; }
+    body.hub:not(.ingame) :is(#creator, #loadout, #roster) { top: 76px !important; }
+    body.fresh:not(.ingame) #creator { top: 36px !important; }
+  }
 </style>
 </head>
 <body>
@@ -798,14 +832,16 @@
   <section class="lo-perks" id="loPerks"></section>
   <footer class="lo-foot"><button id="loBack" type="button">◀ BACK</button><div id="loNades" class="lo-nades"></div><span class="lo-keys">↑ ↓ or click to browse · ENTER to equip · ESC to go back</span><button class="rs-open" type="button">SAVED ROSTER <b>[0]</b></button><button id="loEquip" type="button">LOCK IN <span>//</span> EQUIP</button></footer>
 </div>
+<div id="hub" class="hidden" aria-label="Your convicts">
+  <div class="hub-cons" id="hubCons"></div>
+  <button type="button" id="hubNew">+ NEW CONVICT <small id="hubCount"></small></button>
+  <nav class="hub-tabs"><button type="button" data-s="look">APPEARANCE</button><button type="button" data-s="loadout">LOADOUT</button><button type="button" data-s="profile">PROFILE</button></nav>
+</div>
 <header class="lb-top" id="lbBar">
     <div class="lb-logo">DEAD AIR<small>デッド・エアー</small></div>
     <nav class="lb-tabs" aria-label="Lobby">
       <button type="button" data-tab="lobby" class="on">LOBBY</button>
       <button type="button" data-tab="convict" id="lbConvict">CONVICT</button>
-      <button type="button" data-tab="loadout" id="lbLoadout">LOADOUT</button>
-      <button type="button" data-tab="roster" id="lbRoster">ROSTER</button>
-      <button type="button" data-tab="profile" id="openProfile">PROFILE</button>
       <button type="button" data-tab="settings" id="openSettings">SETTINGS</button>
     </nav>
     <button type="button" id="lbClose" hidden title="Back to lobby (Esc)">✕ LOBBY</button>
