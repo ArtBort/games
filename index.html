@@ -676,6 +676,11 @@
     .cr-dossier { overflow-x: hidden; } .cr-kinds, .cr-crimes { gap: 3px !important; }
     #loadout .lo-name { font-size: 26px !important; }
   }
+  /* menus are instant: no transitions, pops, slams, stamps or cut-ins anywhere outside a match */
+  body:not(.ingame) #menu *, body:not(.ingame) #modes *, body:not(.ingame) #creator *, body:not(.ingame) #loadout *, body:not(.ingame) #roster *, body:not(.ingame) #lbBar *,
+  body:not(.ingame) #loadout, body:not(.ingame) #creator, body:not(.ingame) #modes, body:not(.ingame) #roster, body:not(.ingame) #menu { animation: none !important; transition: none !important; }
+  body:not(.ingame) .rs-msg.on { opacity: 1 !important; }
+  body:not(.ingame) #wfeed, body:not(.ingame) #tvfx { display: none !important; }
 </style>
 </head>
 <body>

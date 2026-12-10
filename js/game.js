@@ -4197,7 +4197,7 @@ $('loEquip').onclick = () => { // LOCK IN // GO LIVE
   { const e = fighterId === 'custom' && roster.find((x) => x.id === rosterSlot); if (e && e.w !== wid()) { e.w = wid(); rosterStore(); } } // remember the preferred weapon sfx('rack', 1.2); setTimeout(() => sfx('boom', 1.2), 120);
   $('loStamp').classList.remove('on'); void $('loStamp').offsetWidth; $('loStamp').classList.add('on');
   $('loEquip').classList.remove('slam'); void $('loEquip').offsetWidth; $('loEquip').classList.add('slam');
-  setTimeout(() => channelSwitch(() => { lo.locking = false; closeLoadout(false); showLobby(); }), 250);
+  lo.locking = false; closeLoadout(false); showLobby();
 };
 addEventListener('keydown', (e) => {
   if (!lo.open) return;
@@ -4383,7 +4383,7 @@ function crRender() {
   crSaveUi();
 }
 function openCreator() {
-  wakeAudio(); if (!warden.welcomed) { warden.welcomed = true; setTimeout(() => wardenSay('in_welcome', { urgent: true }), 700); }
+  wakeAudio();
   if (!cr.rdr) crInit();
   $('creator').classList.remove('hidden'); cr.open = true;
   crSize(); crModel(); crRender(); crTick();
