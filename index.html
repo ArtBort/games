@@ -945,6 +945,15 @@
   #swHud span.hot { border-top-color: #ffe600; } #swHud span.hot b { color: #ffe600; }
   #swHud em { font-style: normal; font-size: 10px; opacity: .7; } #swHud b { font-size: 16px; font-weight: 700; } #swHud small { font-size: 10px; color: #2bf0ff; font-weight: 700; }
   body.dronehunt #score .bot { display: none; }
+  /* TEAM MODES HUD: flag status, respawn count, kill feed */
+  #tmHud { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; font-family: 'Chakra Petch', sans-serif; z-index: 3; }
+  #tmHud.hidden, body:not(.teammode) #tmFeed { display: none; }
+  #tmHud span { display: flex; flex-direction: column; align-items: center; min-width: 104px; padding: 3px 12px; background: rgba(10,9,16,.78); border: 2px solid #f2ead833; border-top: 3px solid var(--c, #f2ead8); color: #f2ead8; line-height: 1.1; }
+  #tmHud span.hot b { color: var(--c); } #tmHud span.resp { border-top-color: #ffe600; } #tmHud span.resp b { font-size: 20px; color: #ffe600; }
+  #tmHud em { font-style: normal; font-size: 10px; opacity: .7; } #tmHud b { font-size: 14px; font-weight: 700; }
+  #tmFeed { position: absolute; top: 46px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; font-family: 'Chakra Petch', sans-serif; font-size: 12px; color: #f2ead8cc; z-index: 3; }
+  #tmFeed div { padding: 2px 8px; background: rgba(10,9,16,.7); }
+  @media (max-height: 520px) { #tmHud { top: 34px; } #tmHud span { min-width: 80px; padding: 1px 8px; } #tmHud b { font-size: 12px; } #tmHud em { font-size: 9px; } #tmFeed { top: 52px; left: 12px; right: auto; align-items: flex-start; font-size: 10px; } }
   @media (max-height: 520px) { #swHud { top: 34px; } #swHud span { min-width: 80px; padding: 1px 8px; } #swHud b { font-size: 13px; } #swHud small, #swHud em { font-size: 9px; } }
 
   /* EDITOR MODE (dev): hide/restore customization options */
@@ -1174,7 +1183,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 <div id="hud" class="hidden">
   <div id="deathTv"><canvas id="deathNoise" width="200" height="112"></canvas><div class="dtv-scan"></div><div class="dtv-black"></div></div>
   <div id="bug">● LIVE</div>
-  <div id="ggHud" class="hidden"></div><div id="swHud" class="hidden"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
+  <div id="ggHud" class="hidden"></div><div id="swHud" class="hidden"></div><div id="tmHud" class="hidden"></div><div id="tmFeed"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
   <div id="hitDirs"></div>
 <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="sightRet"><i></i></div>
@@ -1215,6 +1224,6 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 </div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="js/game.js?v=anim1"></script>
+<script type="module" src="js/game.js?v=anim2"></script>
 </body>
 </html>
