@@ -7185,7 +7185,7 @@ const netNum = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
 const netV3 = (a) => (Array.isArray(a) && a.length === 3 && a.every((x) => Number.isFinite(+x)) ? new THREE.Vector3(+a[0], +a[1], +a[2]) : null);
 const r2 = (x) => Math.round(x * 100) / 100;
 const NET_DIAG = { direct: '-', relay: '-' };
-function netDiag(k, v) { NET_DIAG[k] = v; let el = $('npDiag'); if (!el) { el = document.createElement('small'); el.id = 'npDiag'; el.style.cssText = 'display:block;opacity:.55;font-size:11px;margin:-4px 0 8px'; $('npMsg').after(el); } el.textContent = `net v3 · direct: ${NET_DIAG.direct} · relay: ${NET_DIAG.relay}`; }
+function netDiag(k, v) { NET_DIAG[k] = v; let el = $('npDiag'); if (!el) { el = document.createElement('small'); el.id = 'npDiag'; el.style.cssText = 'display:block;opacity:.55;font-size:11px;margin:-4px 0 8px'; $('npMsg').after(el); } el.textContent = `net v4 · ${NET.host ? 'host' : 'guest'} · direct: ${NET_DIAG.direct} · relay: ${NET_DIAG.relay}`; }
 function netMsg(t, cls = '') { const el = $('npMsg'); if (!el) return; el.textContent = t; el.className = cls; }
 function netLoadLib() {
   if (window.Peer) return Promise.resolve(window.Peer);
@@ -7200,7 +7200,7 @@ function netMe() { return { t: 'me', id: fighterId, c: fighterId === 'custom' ? 
 function netSend(o) { try { if (NET.conn && NET.conn.open) NET.conn.send(o); } catch (e) { /* channel closed */ } }
 // --- RELAY: when a direct WebRTC link can't be made (strict home routers, phone networks), game messages go through a
 // free public MQTT broker over a secure WebSocket instead. Tiny MQTT 3.1.1 client: connect, subscribe, publish (QoS 0), ping.
-const NET_BROKERS = (() => { const q = new URLSearchParams(location.search).get('mqtt'); return q ? [q] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']; })();
+const NET_BROKERS = (() => { const q = new URLSearchParams(location.search).get('mqtt'); return q ? [q] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt']; })();
 const netRelayOnly = new URLSearchParams(location.search).has('relay');
 function mqttClient(url) {
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -7235,36 +7235,43 @@ function mqttClient(url) {
 const netTopic = (code, side) => `deadair-v1/${code.toLowerCase()}/${side}`;
 function netRelayConn(cli, code, mySide) { // wraps a broker link as a "connection" like PeerJS's
   const other = mySide === 'h' ? 'g' : 'h', c = { open: true, relay: true, h: {} };
-  c.on = (ev, fn) => { c.h[ev] = fn; };
+  c.on = (ev, fn) => { c.h[ev] = fn; }; c.via = (cli.url || '').replace(/^wss?:\/\//, '').split(/[:/]/)[0];
   c.send = (o) => cli.pub(netTopic(code, other), JSON.stringify(o));
   c.close = () => { if (!c.open) return; c.open = false; try { c.send({ t: 'bye' }); } catch (e) { /* gone */ } };
   return c;
 }
 function netReset() { // forget the connection (the match, if any, ends elsewhere)
+  NET.tryRelay = null;
   try { NET.conn?.close(); } catch (e) { /* closed */ } try { NET.peer?.destroy(); } catch (e) { /* gone */ }
   for (const c of NET.relays || []) try { c.close(); } catch (e) { /* closed */ }
   NET.relays = []; NET.conn = NET.peer = null; NET.remote = null; NET.again = NET.remAgain = false; NET.lastRx = 0; clearTimeout(NET.fallT);
   $('npStart').hidden = true; $('npCodeBox').hidden = true; $('npHost').disabled = $('npJoin').disabled = false;
 }
-async function netRelayUp(side, code, onData) { // connect to every broker that answers (host) or the first one (guest)
-  const ok = [];
-  for (const url of NET_BROKERS) {
-    const cli = mqttClient(url), host = url.replace(/^wss?:\/\//, '').split(/[:/]/)[0];
-    netDiag('relay', 'trying ' + host);
-    try { await cli.ready; } catch (e) { netDiag('relay', host + ' failed (' + (e.message || e) + ')'); continue; }
-    netDiag('relay', 'on ' + host);
+async function netRelayUp(side, code, onData) { // connect to every broker that answers, all at once (both sides use all of them, so they always share one)
+  const names = NET_BROKERS.map((u) => u.replace(/^wss?:\/\//, '').split(/[:/]/)[0].replace(/^(broker|test)\./, '')), st = names.map(() => '…');
+  const show = () => netDiag('relay', names.map((n, i) => `${n} ${st[i]}`).join(', '));
+  show();
+  const res = await Promise.all(NET_BROKERS.map(async (url, i) => {
+    const cli = mqttClient(url);
+    try { await cli.ready; } catch (e) { st[i] = '✗'; show(); return null; }
+    if (NET.code !== code) { cli.close(); return null; }
+    st[i] = '✓'; show();
     cli.onmsg = (topic, text) => { let d; try { d = JSON.parse(text); } catch (e) { return; } onData(cli, d); };
-    cli.sub(netTopic(code, side)); NET.relays.push(cli); ok.push(cli);
-    if (side === 'g') break;
-  }
-  return ok;
+    cli.sub(netTopic(code, side)); NET.relays.push(cli); return cli;
+  }));
+  return res.filter(Boolean);
 }
 function netAdopt(c, how) { // a link is live: use it (first one wins)
-  if (NET.conn && NET.conn.open) return false; netDiag(how === 'relay' ? 'relay' : 'direct', 'CONNECTED');
+  if (NET.conn && NET.conn.open) return false; netDiag(how === 'relay' ? 'relay' : 'direct', how === 'relay' ? 'CONNECTED via ' + (c.via || '?') : 'CONNECTED');
   NET.conn = c; NET.lastRx = performance.now(); NET.via = how; clearTimeout(NET.fallT);
   netSend(netMe());
   netMsg((NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
-  $('npStart').hidden = !NET.host; return true;
+  $('npStart').hidden = !NET.host;
+  if (how === 'direct') setTimeout(() => { // a direct link that never carries data is half-open: drop it and use the relay
+    if (NET.conn !== c || c.gotData) return; NET.conn = null; try { c.close(); } catch (e) { /* gone */ } netDiag('direct', 'no data, dropped');
+    netMsg(NET.host ? 'Room open. Waiting for your friend…' : 'Direct link failed. Trying the relay…'); $('npStart').hidden = true; NET.tryRelay?.();
+  }, 5000);
+  return true;
 }
 async function netHost(tries = 0) {
   netReset(); netMsg('Opening a room…'); $('npHost').disabled = true;
@@ -7274,7 +7281,7 @@ async function netHost(tries = 0) {
   // relay side of the room: a guest whose direct link fails says hello here
   netRelayUp('h', code, (cli, d) => {
     if (NET.code !== code) return;
-    if (d.t === 'hi') { if (NET.conn?.open && !NET.conn.relay) return; if (NET.conn?.relay && NET.conn.open) { NET.conn.send({ t: 'hi' }); NET.conn.send(netMe()); return; } const c = netRelayConn(cli, code, 'h'); c.send({ t: 'hi' }); netAdopt(c, 'relay'); return; }
+    if (d.t === 'hi') { if (NET.conn?.open && !NET.conn.relay) { const old = NET.conn; NET.conn = null; try { old.close(); } catch (e) { /* gone */ } netDiag('direct', 'half-open, dropped'); } if (NET.conn?.relay && NET.conn.open) { NET.conn.send({ t: 'hi' }); NET.conn.send(netMe()); return; } const c = netRelayConn(cli, code, 'h'); c.send({ t: 'hi' }); netAdopt(c, 'relay'); return; }
     if (NET.conn?.relay) { NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } }
   }).then((ok) => { if (ok.length) shown(); });
   if (netRelayOnly) return;
@@ -7301,14 +7308,15 @@ async function netJoin(code) {
     if (NET.code !== code) return;
     if (d.t === 'hi') { if (!NET.conn?.open) netAdopt(netRelayConn(cli, code, 'g'), 'relay'); return; }
     if (NET.conn?.relay) { NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } }
-  }).then((ok) => { relayCli = ok[0] || null; return relayCli; });
+  }).then((ok) => { relayCli = ok; return ok; });
   const tryRelay = async () => { // direct link failed or is slow: say hello on the relay (repeat a few times)
     if (triedRelay || NET.code !== code || NET.conn?.open) return; triedRelay = true;
-    const cli = await relayReady; if (!cli) { failMsg(); return; }
+    const clis = await relayReady; if (!clis.length) { netMsg('Cannot reach any relay server from this device. Check the internet connection.', 'err'); $('npJoin').disabled = false; return; }
     netMsg('Direct link blocked by the network. Trying the relay…');
-    for (let i = 0; i < 8 && NET.code === code && !NET.conn?.open; i++) { cli.pub(netTopic(code, 'h'), JSON.stringify({ t: 'hi' })); await new Promise((r) => setTimeout(r, 1000)); }
+    for (let i = 0; i < 10 && NET.code === code && !NET.conn?.open; i++) { for (const cli of clis) cli.pub(netTopic(code, 'h'), JSON.stringify({ t: 'hi' })); await new Promise((r) => setTimeout(r, 1000)); }
     if (NET.code === code && !NET.conn?.open) failMsg();
   };
+  NET.tryRelay = () => { triedRelay = false; tryRelay(); };
   const failMsg = () => { if (NET.code !== code || NET.conn?.open) return; netMsg('No answer from room ' + code + '. Check the code, and that your friend still has the room open.', 'err'); $('npJoin').disabled = false; };
   NET.fallT = setTimeout(tryRelay, 6000); // give the direct link 6 s
   if (netRelayOnly) { tryRelay(); return; }
@@ -7324,7 +7332,7 @@ async function netJoin(code) {
   peer.on('error', (e) => { netDiag('direct', 'error ' + (e.type || e.message)); if (NET.peer !== peer) return; clearTimeout(NET.fallT); tryRelay(); });
 }
 function netWire(c) { // PeerJS link events
-  c.on('data', (d) => { if (NET.conn !== c) return; NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } });
+  c.on('data', (d) => { c.gotData = true; if (NET.conn !== c) return; NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } });
   c.on('close', () => { if (NET.conn === c) netGone(); });
   c.on('error', () => { if (NET.conn === c) netGone(); });
 }
