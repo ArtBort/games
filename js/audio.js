@@ -16,8 +16,8 @@ const DUCK = 0.4; // music level while the Warden talks
 
 let tap = null, ctx = null, master, musicBus, sfxBus, voiceBus, verb, muted = false;
 try { const s = JSON.parse(localStorage.getItem('deadair.audio') || '{}'); if (s.music != null) VOL.music = s.music; if (s.sfx != null) VOL.sfx = s.sfx; muted = !!s.muted; } catch (e) { /* storage unavailable */ }
-const STATS = { steps: 0, jumps: 0, lands: 0, slides: 0, slideStart: 0, slideLen: 0, shots: [], bars: 0 };
-window.__deadairAudio = { rms: () => { if (!tap) return 0; const d = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(d); let x = 0; for (const v of d) x += v * v; return Math.sqrt(x / d.length); }, VOL, STATS, setVolume: (k, v) => setVolume(k, v), toggleMute: () => toggleMute(), isMuted: () => muted, ctx: () => ctx, gains: () => ctx && { master: master.gain.value, music: musicBus.gain.value, sfx: sfxBus.gain.value, voice: voiceBus.gain.value } }; // debug/test hook
+const STATS = { steps: 0, jumps: 0, lands: 0, slides: 0, slideStart: 0, slideLen: 0, shots: [], bars: 0, song: '', songs: [] };
+window.__deadairAudio = { SONGS: () => SONGS, skipSong: () => { M.next += 0.5; nextSong(); }, rms: () => { if (!tap) return 0; const d = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(d); let x = 0; for (const v of d) x += v * v; return Math.sqrt(x / d.length); }, VOL, STATS, setVolume: (k, v) => setVolume(k, v), toggleMute: () => toggleMute(), isMuted: () => muted, ctx: () => ctx, gains: () => ctx && { master: master.gain.value, music: musicBus.gain.value, sfx: sfxBus.gain.value, voice: voiceBus.gain.value } }; // debug/test hook
 const save = () => { try { localStorage.setItem('deadair.audio', JSON.stringify({ music: VOL.music, sfx: VOL.sfx, muted })); } catch (e) { /* storage unavailable */ } };
 
 // Create (or wake) the context. Browsers only allow this after a user gesture, so it is called from clicks/keys.
@@ -226,38 +226,68 @@ export function uiSound(type) {
   else for (const [dt, fr] of [[0, 1800], [0.045, 900]]) tone(t, 'square', fr, fr * 0.999, 0.03, 0.06, dt); // cassette click
 }
 
-// ---------- Music: synthwave loop (bass, arpeggio, pads, drum machine) ----------
-// A step sequencer on a look-ahead clock: notes are scheduled ~0.2 s ahead on the audio clock, so the loop never drifts or gaps.
-const BPM = 96, STEP = 60 / BPM / 4; // 16th notes
+// ---------- Music: 3 synthwave songs, played in random order (bass, arpeggio, pads, drum machine) ----------
+// A step sequencer on a look-ahead clock: notes are scheduled ~0.2 s ahead on the audio clock, so playback never drifts or gaps.
+// Each song = 8 bars of 16th steps, repeated `passes` times (~2 min), then a short breath and the next random song (never the same twice in a row).
+// Chords: [bass root, [pad notes]] as MIDI numbers. Drum patterns: 16-bit masks, one bit per 16th (left = beat 1).
+// To add a song, copy one entry. All music goes through the music bus, so the MUSIC slider controls it.
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-// 8-bar progression in A minor: Am | F | C | G | Am | F | Dm | E. Each chord = root (bass) + pad voicing.
-const CHORDS = [[45, [57, 60, 64]], [41, [57, 60, 65]], [48, [55, 60, 64]], [43, [55, 59, 62]],
-  [45, [57, 60, 64]], [41, [57, 60, 65]], [38, [57, 62, 65]], [40, [56, 59, 64]]];
-const ARP = [0, 1, 2, 1, 0, 2, 1, 2]; // arp walks the pad notes an octave up
-const KICK = 0b1000100010001000, SNARE = 0b0000100000001000, HAT = 0b1010101010101010, OHAT = 0b0010000000100000;
-const M = { next: 0, step: 0, timer: 0, delay: null };
+export const SONGS = [
+  { name: 'NIGHT SHIFT', bpm: 96, passes: 6, // A minor, the original loop: pulsing bass, bouncing arp
+    chords: [[45, [57, 60, 64]], [41, [57, 60, 65]], [48, [55, 60, 64]], [43, [55, 59, 62]], [45, [57, 60, 64]], [41, [57, 60, 65]], [38, [57, 62, 65]], [40, [56, 59, 64]]],
+    arp: [0, 1, 2, 1, 0, 2, 1, 2], arpEvery: 1, arpWave: 'square', arpLift: 12, bass: 'pulse', padCut: 1100,
+    kick: 0b1000100010001000, snare: 0b0000100000001000, hat: 0b1010101010101010, ohat: 0b0010000000100000 },
+  { name: 'CONCRETE TIDE', bpm: 82, passes: 5, // D minor, slow half-time: long bass notes, sparse triangle arp, wide pads
+    chords: [[38, [57, 62, 65]], [34, [58, 62, 65]], [43, [58, 62, 67]], [45, [57, 61, 64]], [38, [57, 62, 65]], [34, [58, 62, 65]], [41, [57, 60, 65]], [45, [55, 61, 64]]],
+    arp: [0, 2, 1, 2], arpEvery: 2, arpWave: 'triangle', arpLift: 12, bass: 'half', padCut: 900,
+    kick: 0b1000000000100000, snare: 0b0000000010000000, hat: 0b1000100010001000, ohat: 0b0000000000000010 },
+  { name: 'NEON PURSUIT', bpm: 112, passes: 7, // E minor, driving: 16th-note bass, four-on-the-floor, fast saw arp
+    chords: [[40, [55, 59, 64]], [36, [55, 60, 64]], [38, [54, 57, 62]], [35, [54, 59, 62]], [40, [55, 59, 64]], [36, [55, 60, 64]], [33, [57, 60, 64]], [35, [54, 59, 63]]],
+    arp: [0, 1, 2, 3, 2, 1, 0, 1], arpEvery: 1, arpWave: 'sawtooth', arpLift: 12, bass: 'drive', padCut: 1300,
+    kick: 0b1000100010001000, snare: 0b0000100000001000, hat: 0b0010001000100010, ohat: 0b0000000000000000, hat16: true },
+];
+const M = { next: 0, step: 0, timer: 0, delay: null, song: null, pass: 0, order: [], rest: 0 };
+let STEP = 60 / SONGS[0].bpm / 4; // length of one 16th note for the current song
+function nextSong() { // random order: shuffle all songs, never start a new round with the song that just played
+  if (!M.order.length) { M.order = SONGS.map((_, i) => i).sort(() => Math.random() - 0.5); if (M.song && SONGS[M.order[0]] === M.song && M.order.length > 1) M.order.push(M.order.shift()); }
+  M.song = SONGS[M.order.shift()]; M.pass = 0; M.step = 0;
+  STEP = 60 / M.song.bpm / 4;
+  if (M.delay) M.delay.delayTime.setValueAtTime(STEP * 3, ctx.currentTime); // dotted-8th echo follows the tempo
+  STATS.song = M.song.name; STATS.songs.push(M.song.name);
+}
 function startMusic() {
-  const d = ctx.createDelay(1); d.delayTime.value = STEP * 3; // dotted-8th echo on the arp
+  const d = ctx.createDelay(1); d.delayTime.value = STEP * 3;
   const fb = ctx.createGain(); fb.gain.value = 0.35; const dl = ctx.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 2200;
   d.connect(dl).connect(fb).connect(d); dl.connect(musicBus); M.delay = d;
-  M.next = ctx.currentTime + 0.1; M.step = 0;
+  nextSong(); M.next = ctx.currentTime + 0.1;
   M.timer = setInterval(schedule, 40);
 }
 function schedule() {
   if (slideSrc && performance.now() - slideSeen > 250) slideLoop(false); // game stopped updating the player mid-slide (left the match): never leave the scrape running
   if (!ctx || ctx.state !== 'running') { M.next = ctx ? ctx.currentTime + 0.1 : 0; return; }
   if (M.next < ctx.currentTime - 0.5) M.next = ctx.currentTime + 0.05; // tab was asleep: rejoin the clock instead of a burst of notes
-  while (M.next < ctx.currentTime + 0.2) { playStep(M.step, M.next); M.next += STEP; M.step = (M.step + 1) % (16 * CHORDS.length); }
+  while (M.next < ctx.currentTime + 0.2) {
+    playStep(M.step, M.next); M.next += STEP; M.step++;
+    if (M.step >= 16 * M.song.chords.length) { // end of a pass
+      M.step = 0;
+      if (++M.pass >= M.song.passes) { M.next += 1.8; nextSong(); } // short breath (reverb tail rings out), then the next song
+    }
+  }
 }
 function playStep(s, t) {
-  const bar = Math.floor(s / 16), i = s % 16, bit = 1 << (15 - i), [root, pad] = CHORDS[bar];
-  if (i === 0) { padChord(t, pad, STEP * 16); STATS.bars++; }
-  if (i % 2 === 0) bass(t, root + (i % 4 === 2 ? 12 : 0), STEP * 1.8); // pulsing 8ths, octave bounce
-  arp(t, pad[ARP[i % 8]] + 12 + (i >= 8 && bar % 2 ? 12 : 0), STEP * 0.9);
-  if (KICK & bit) kick(t);
-  if (SNARE & bit) snare(t);
-  if (HAT & bit) hat(t, 0.05, i % 4 === 2 ? 0.06 : 0.035);
-  if (OHAT & bit) hat(t, 0.18, 0.03);
+  const S = M.song, bar = Math.floor(s / 16), i = s % 16, bit = 1 << (15 - i), [root, pad] = S.chords[bar];
+  const intro = M.pass === 0 && bar < 2; // first 2 bars of a song: pads + bass only, so songs ease in
+  if (i === 0) { padChord(t, pad, STEP * 16, S.padCut); STATS.bars++; }
+  if (S.bass === 'pulse' && i % 2 === 0) bass(t, root + (i % 4 === 2 ? 12 : 0), STEP * 1.8); // pulsing 8ths, octave bounce
+  if (S.bass === 'half' && (i === 0 || i === 10)) bass(t, root, STEP * (i ? 5 : 9), 700); // long held notes
+  if (S.bass === 'drive') bass(t, root + (i % 8 === 6 ? 12 : 0), STEP * 0.9, 1800); // galloping 16ths
+  if (intro) return;
+  if (i % S.arpEvery === 0) { const k = S.arp[(i / S.arpEvery) % S.arp.length]; arp(t, (k < pad.length ? pad[k] : pad[0] + 12) + S.arpLift + (i >= 8 && bar % 2 ? 12 : 0), STEP * S.arpEvery * 0.9, S.arpWave); }
+  if (S.kick & bit) kick(t);
+  if (S.snare & bit) snare(t);
+  if (S.hat & bit) hat(t, 0.05, 0.05);
+  if (S.hat16 && !(S.hat & bit)) hat(t, 0.03, 0.022);
+  if (S.ohat & bit) hat(t, 0.18, 0.03);
   if (i === 15 && bar % 4 === 3) { snare(t, 0.5); snare(t + STEP / 2, 0.7); } // little fill into the next phrase
 }
 function voice(t, type, freq, len, peak, att, cutoff, out, det = 0) {
@@ -268,18 +298,18 @@ function voice(t, type, freq, len, peak, att, cutoff, out, det = 0) {
   o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + len * 2 + 0.2);
   return f;
 }
-function bass(t, n, len) { // retro synth bass: saw + sub with a plucky filter
-  const f = voice(t, 'sawtooth', mtof(n), len, 0.2, 0.005, 1400, musicBus);
-  f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(220, t + len); f.Q.value = 6;
+function bass(t, n, len, cut = 1400) { // retro synth bass: saw + sub with a plucky filter
+  const f = voice(t, 'sawtooth', mtof(n), len, 0.2, 0.005, cut, musicBus);
+  f.frequency.setValueAtTime(cut, t); f.frequency.exponentialRampToValueAtTime(220, t + len); f.Q.value = 6;
   voice(t, 'sine', mtof(n - 12), len, 0.16, 0.005, 400, musicBus);
 }
-function arp(t, n, len) { // bright square arp into the echo
-  const f = voice(t, 'square', mtof(n), len, 0.045, 0.004, 3000, musicBus);
+function arp(t, n, len, wave = 'square') { // bright arp into the echo
+  const f = voice(t, wave, mtof(n), len, wave === 'triangle' ? 0.07 : wave === 'sawtooth' ? 0.032 : 0.045, 0.004, 3000, musicBus);
   const g2 = ctx.createGain(); g2.gain.value = 0.6; f.connect(g2).connect(M.delay);
 }
-function padChord(t, notes, len) { // warm detuned-saw pad with slow attack, into the reverb
+function padChord(t, notes, len, cut = 1100) { // warm detuned-saw pad with slow attack, into the reverb
   for (const n of notes) for (const det of [-9, 9]) {
-    const f = voice(t, 'sawtooth', mtof(n), len, 0.022, len * 0.3, 1100, musicBus, det);
+    const f = voice(t, 'sawtooth', mtof(n), len, 0.022, len * 0.3, cut, musicBus, det);
     const g2 = ctx.createGain(); g2.gain.value = 0.7; f.connect(g2).connect(verb);
   }
 }

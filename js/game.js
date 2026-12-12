@@ -30,6 +30,33 @@ const DIFF = {
   hard:   { react: 0.2,  hit: 0.58, gap: 0.1,  speed: 6.0, settle: 0.4, track: 0.88, head: 0.2,  turn: 14, cover: 1.01, push: 0.85, flank: 0.85, dodge: 0.95, strafeMin: 0.22, range: 12, expose: 1.5, read: 1 },
 };
 const BOT_DMG = 13;
+// ---------- Bot fighting styles ----------
+// How a bot plays comes partly from its gun (2 times in 3) and partly from a dice roll.
+// careful: slower, holds cover, leans and peeks corners, keeps its distance (slow / precise guns)
+// rusher: charges you, slide-jumps in, hardly takes cover (SMGs, shotguns, close-range guns)
+// balanced: the old all-round bot
+// Each knob scales (x) or adds to (+) the difficulty values in DIFF; the other knobs are read in updateBot.
+const BOT_STYLES = {
+  careful:  { name: 'CAREFUL', speed: 0.8, cover: 0.3, push: 0.3, flank: 0.75, expose: 0.55, dodge: 0.85, range: [16, 26], peekSpeed: 0.45, hold: 1.8, lean: 0.95, leans: 5, slide: 0.35, rush: 0 },
+  balanced: { name: 'BALANCED', speed: 1, cover: 0, push: 1, flank: 1, expose: 1, dodge: 1, range: null, peekSpeed: 0.7, hold: 1, lean: 0.7, leans: 3, slide: 1, rush: 0 },
+  rusher:   { name: 'RUSHER', speed: 1.15, cover: -0.45, push: 1.9, flank: 0.5, expose: 3, dodge: 1.1, range: [3, 6], peekSpeed: 1, hold: 0.4, lean: 0.25, leans: 1, slide: 2.2, rush: 1 },
+};
+const GUN_STYLE = { rail: 'careful', capsule: 'careful', sixer: 'careful', splatter: 'careful', slinger: 'careful',
+  smg: 'rusher', flash: 'rusher', jump: 'rusher', stitcher: 'rusher',
+  rifle: 'balanced', plasma: 'balanced', holdout: 'balanced' };
+function pickBotStyle(gunId) { // weapon-led, with some surprise
+  const lean = GUN_STYLE[gunId] || 'balanced';
+  if (Math.random() < 0.67) return lean;
+  const others = Object.keys(BOT_STYLES).filter((k) => k !== lean); return others[(Math.random() * others.length) | 0];
+}
+const _styled = new Map();
+function styledDiff(D, styleId) { // DIFF row with a style's multipliers baked in (cached)
+  const S = BOT_STYLES[styleId] || BOT_STYLES.balanced, key = D;
+  let m = _styled.get(key); if (!m) _styled.set(key, (m = {}));
+  if (!m[styleId]) m[styleId] = { ...D, speed: D.speed * S.speed, cover: Math.max(0, Math.min(1.05, D.cover + S.cover)), push: Math.min(1, D.push * S.push), flank: Math.min(1, D.flank * S.flank), expose: D.expose * S.expose, dodge: Math.min(1, D.dodge * S.dodge), style: S, styleId };
+  return m[styleId];
+}
+function styleRange(S, r) { return S.range ? Math.max(S.range[0], Math.min(S.range[1], r)) : r; }
 
 // ---------- Renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -2670,7 +2697,7 @@ function resetRound() {
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   clearProjs();
-  Object.assign(bot, { baseY: 0, blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
+  Object.assign(bot, { baseY: 0, blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, slide: 0, slideJ: false, airV: null });
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
   resetPose(botMesh); resetPose(playerMesh); clearBlood();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
@@ -2754,6 +2781,7 @@ function rollRival() {
 }
 function dressBot(w) { // (re)build the rival's body holding weapon w
   bot.gun = WEAPONS[w] ? w : null; // its magazine and reload follow the gun it carries
+  bot.style = pickBotStyle(bot.gun); // careful / balanced / rusher, led by the gun
   const f = rival.f; if (!f) return;
   const rg = RIG.ready ? makeRig(f, { weapon: WEAPONS[w].model, clip: 'Idle' }) : null;
   const r = rg ? null : makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0xffc0e0 });
@@ -2799,7 +2827,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
   bot.pos.set(best ? best.x : -player.pos.x, best ? best.y : 0, best ? best.z : -player.pos.z);
   bot.nades = NADE_COUNT; bot.nadeCd = 5; bot.nadeType = oneOf(NADE_ORDER);
-  Object.assign(bot, { baseY: bot.pos.y, vy: 0, hop: 0, hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0 });
+  Object.assign(bot, { baseY: bot.pos.y, vy: 0, hop: 0, hp: MODE().hp, dead: false, death: null, target: null, seeTime: 0, cd: 0.6, lastSeen: player.pos.clone(), blind: 0, tag: 0, glued: 0, stun: 0, corrode: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, exposedT: 0, slide: 0, slideJ: false, airV: null });
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
   if (MODE().gungame) { bot.diff = DIFF[match.baseDiff || 'normal']; bot.waveK = 1; return; }
@@ -3774,7 +3802,7 @@ function updateBot(dt) {
     if (coopPickMate()) { NET.inAI = true; try { withMate(() => updateBot(dt)); } finally { NET.inAI = false; } return; }
   } else if (NET.on && !coop()) { netAnimRemote(dt); return; } // online duel: the friend drives this body
   if (match.state !== 'playing') { if (botMesh.userData.rigBody) rigAnimate(botMesh, bot.anim || (bot.anim = {}), _zero3, dt, {}); return; } // victory pose / idle between rounds
-  const D = bot.diff;
+  const D = styledDiff(bot.diff, bot.style), S = D.style;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt); bot.corrode = Math.max(0, (bot.corrode || 0) - dt);
   bot.slam = Math.max(0, (bot.slam || 0) - dt);
   if (bot.kb && bot.kb.lengthSq() > 0.01) {
@@ -3800,15 +3828,15 @@ function updateBot(dt) {
   bot.think -= dt;
   if (bot.think <= 0) {
     bot.think = 0.25 + Math.random() * 0.2;
-    bot.wantR = wantRange(D);
+    bot.wantR = styleRange(S, wantRange(D));
     const losing = bot.hp < MAX_HP * 0.4 && player.hp > bot.hp;
     const exposed = sees && bot.mode === 'fight' && (bot.exposedT || 0) > D.expose * (0.8 + Math.random() * 0.4);
     const needCover = ((bot.reload > 0 || bot.ammo < 4 || losing) && bot.brave < D.cover) || (exposed && Math.random() < D.cover && !playerVulnerable());
-    const chance = (playerVulnerable() && Math.random() < D.read) || player.hp < bot.hp * 0.6;
+    const chance = (playerVulnerable() && Math.random() < D.read) || player.hp < bot.hp * 0.6 || (S.rush && bot.ammo > 6 && Math.random() < 0.55); // rushers don't wait for an opening
     if (bot.mode === 'cover') bot.holdT = (bot.holdT || 0) - 0.3;
-    if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); bot.exposedT = 0; bot.holdT = 0.5 + Math.random() * 0.6; }
+    if (needCover && bot.mode !== 'cover' && sees) { bot.mode = 'cover'; bot.target = findCover(); bot.exposedT = 0; bot.holdT = (0.5 + Math.random() * 0.6) * S.hold; }
     else if (bot.mode === 'cover' && chance && bot.reload <= 0 && bot.ammo > 6) { bot.mode = 'push'; bot.target = player.pos.clone(); } // you reloaded: punish it
-    else if (bot.mode === 'cover' && bot.holdT <= 0 && bot.reload <= 0 && bot.ammo > 0 && (bot.leans || 0) < 3 && Math.random() < 0.7 && botTryLean()) { /* lean out from cover and shoot */ }
+    else if (bot.mode === 'cover' && bot.holdT <= 0 && bot.reload <= 0 && bot.ammo > 0 && (bot.leans || 0) < S.leans && Math.random() < S.lean && botTryLean()) { /* lean out from cover and shoot */ }
     else if (bot.mode === 'lean') { /* busy leaning */ }
     else if (bot.mode === 'cover' && !(needCover && !exposed) && bot.holdT <= 0 && bot.reload <= 0) { bot.leans = 0; bot.mode = 'peek'; bot.target = findPeekFresh() || findPeek(); if (bot.target) bot.lastPeek = bot.target.clone(); }
     else if (bot.mode === 'cover' && !bot.target && sees) bot.target = findCover();
@@ -3845,10 +3873,11 @@ function updateBot(dt) {
     else if (dist < wantR - 3) move.addScaledVector(fwd, -D.speed * 0.6);
   } else if (bot.mode === 'lean') { // hold the cover spot, tilted out; back in when time's up, when hurt, or when out of ammo
     move = new THREE.Vector3(); bot.leanT -= dt;
-    if (bot.leanT <= 0 || bot.reload > 0 || bot.ammo <= 0) { bot.mode = 'cover'; bot.holdT = 0.5 + Math.random() * 0.8; }
+    if (bot.leanT <= 0 || bot.reload > 0 || bot.ammo <= 0) { bot.mode = 'cover'; bot.holdT = (0.5 + Math.random() * 0.8) * S.hold; }
   } else if (bot.mode === 'cover' || bot.mode === 'peek' || bot.mode === 'push') {
-    move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? 0.7 : 1));
-    if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * 0.4);
+    move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? S.peekSpeed : 1)); // careful bots creep up to a corner
+    if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * (S.rush ? 0.25 : 0.4));
+    if (bot.mode === 'push' && S.rush && bot.lastSeen) bot.target = bot.lastSeen; // rushers keep homing in
     if (bot.mode === 'peek' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.5 || sees)) bot.mode = sees ? 'fight' : 'hunt';
   } else {
     move = botMoveTo(bot.target, D.speed);
@@ -3865,10 +3894,14 @@ function updateBot(dt) {
   // slide: into cover, on a push, or out of an incoming shot (harder rivals slide more)
   bot.slideCd = Math.max(0, (bot.slideCd || 0) - dt);
   const slideWant = !(bot.slide > 0) && bot.slideCd <= 0 && !(bot.hop > 0) && !(bot.blind > 0) && move.lengthSq() > (D.speed * 0.8) ** 2 &&
-    ((shot && Math.random() < D.dodge * 0.5) || ((bot.mode === 'cover' || bot.mode === 'push') && bot.target && bot.pos.distanceTo(bot.target) > 3 && bot.pos.distanceTo(bot.target) < 8 && Math.random() < D.dodge * dt * 4) || (bot.mode === 'fight' && sees && Math.random() < D.dodge * dt * 0.25));
-  if (slideWant) { bot.slide = 0.65; bot.slideCd = 2.2 - D.dodge; bot.slideV = move.clone().setLength(D.speed * 2); dustPuff(bot.pos, 5, 0.2); sfx('slide', 0.6); }
-  if (bot.slide > 0) { bot.slide -= dt; bot.slideV.multiplyScalar(1 - dt * 1.6); move.copy(bot.slideV); }
-  else if (sees && !(bot.hop > 0) && ((shot && Math.random() < D.dodge * 0.12) || Math.random() < D.dodge * dt * 0.2)) bot.vy = 6.2; // jump-dodge / strafe hop
+    ((shot && Math.random() < D.dodge * 0.5) || ((bot.mode === 'cover' || bot.mode === 'push') && bot.target && bot.pos.distanceTo(bot.target) > 3 && bot.pos.distanceTo(bot.target) < 8 && Math.random() < D.dodge * S.slide * dt * 4) || (bot.mode === 'fight' && sees && Math.random() < D.dodge * S.slide * dt * 0.25) ||
+     (S.rush && (sees || bot.mode === 'push' || bot.mode === 'hunt') && dist > 4.5 && dist < 22 && Math.random() < dt * 2.2)); // rusher: slide in to close the gap
+  if (slideWant) { bot.slide = 0.65; bot.slideCd = S.rush ? 0.9 : 2.2 - D.dodge; bot.slideV = move.clone().setLength(D.speed * 2); bot.slideJ = S.rush && Math.random() < 0.8; dustPuff(bot.pos, 5, 0.2); sfx('slide', 0.6); }
+  if (bot.slide > 0) {
+    bot.slide -= dt; bot.slideV.multiplyScalar(1 - dt * 1.6); move.copy(bot.slideV);
+    if (bot.slide <= 0 && bot.slideJ) { bot.slideJ = false; bot.vy = 6.2; bot.airV = bot.slideV.clone().setLength(D.speed * MOVE.slideJump * 1.35); } // slide-jump: keep the speed into a leap
+  } else if (bot.airV) { if (bot.hop > 0 || bot.vy > 0) move.copy(bot.airV); else bot.airV = null; }
+  else if (!bot.airV && sees && !(bot.hop > 0) && ((shot && Math.random() < D.dodge * 0.12) || Math.random() < D.dodge * dt * 0.2)) bot.vy = 6.2; // jump-dodge / strafe hop
   move.multiplyScalar(botStatusMult());
   // look: at the player when visible, else where you were last seen (in cover) or where it's going
   if (sees) desiredYaw = Math.atan2(flat.x, flat.z);
@@ -7949,7 +7982,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
