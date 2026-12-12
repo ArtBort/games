@@ -6820,22 +6820,93 @@ function netPeerOpts() { // ?peerhost=host:port points at a self-hosted PeerJS s
 }
 function netMe() { return { t: 'me', id: fighterId, c: fighterId === 'custom' ? F().src : null, w: GEAR_ORDER.includes(weaponId) ? weaponId : wid(), n: netClean(F().name) }; }
 function netSend(o) { try { if (NET.conn && NET.conn.open) NET.conn.send(o); } catch (e) { /* channel closed */ } }
+// --- RELAY: when a direct WebRTC link can't be made (strict home routers, phone networks), game messages go through a
+// free public MQTT broker over a secure WebSocket instead. Tiny MQTT 3.1.1 client: connect, subscribe, publish (QoS 0), ping.
+const NET_BROKERS = (() => { const q = new URLSearchParams(location.search).get('mqtt'); return q ? [q] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']; })();
+const netRelayOnly = new URLSearchParams(location.search).has('relay');
+function mqttClient(url) {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const vlen = (n) => { const o = []; do { let b = n % 128; n = Math.floor(n / 128); if (n > 0) b |= 128; o.push(b); } while (n > 0); return o; };
+  const str = (s) => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+  const pkt = (h, body) => new Uint8Array([h, ...vlen(body.length), ...body]);
+  const C = { url, open: false, onmsg: null, onclose: null, ws: null, pid: 1, buf: new Uint8Array(0), ping: 0 };
+  C.ready = new Promise((ok, bad) => {
+    let ws; try { ws = new WebSocket(url, ['mqtt']); } catch (e) { bad(e); return; }
+    C.ws = ws; ws.binaryType = 'arraybuffer';
+    const to = setTimeout(() => { bad(new Error('timeout')); try { ws.close(); } catch (e) { /* closed */ } }, 7000);
+    ws.onopen = () => { const id = 'deadair' + Math.random().toString(36).slice(2, 12); ws.send(pkt(0x10, [...str('MQTT'), 4, 2, 0, 30, ...str(id)])); };
+    ws.onerror = () => { clearTimeout(to); bad(new Error('ws error')); };
+    ws.onclose = () => { clearTimeout(to); clearInterval(C.ping); const was = C.open; C.open = false; bad(new Error('closed')); if (was) C.onclose?.(); };
+    ws.onmessage = (ev) => {
+      const add = new Uint8Array(ev.data), b = new Uint8Array(C.buf.length + add.length); b.set(C.buf); b.set(add, C.buf.length); C.buf = b;
+      for (;;) { // split the stream into MQTT packets
+        let i = 1, mul = 1, len = 0, byte; if (C.buf.length < 2) break;
+        do { if (i >= C.buf.length) return; byte = C.buf[i++]; len += (byte & 127) * mul; mul *= 128; } while (byte & 128);
+        if (C.buf.length < i + len) break;
+        const type = C.buf[0] >> 4, body = C.buf.slice(i, i + len); C.buf = C.buf.slice(i + len);
+        if (type === 2) { clearTimeout(to); if (body[1] === 0) { C.open = true; C.ping = setInterval(() => { try { ws.send(new Uint8Array([0xc0, 0])); } catch (e) { /* closed */ } }, 20000); ok(C); } else bad(new Error('refused')); }
+        else if (type === 3) { const tl = (body[0] << 8) | body[1], topic = dec.decode(body.slice(2, 2 + tl)), off = 2 + tl; /* QoS 0 only: no packet id */ C.onmsg?.(topic, dec.decode(body.slice(off))); }
+      }
+    };
+  });
+  C.sub = (topic) => { const p = C.pid++; C.ws.send(pkt(0x82, [p >> 8, p & 255, ...str(topic), 0])); };
+  C.pub = (topic, text) => { if (C.open) C.ws.send(pkt(0x30, [...str(topic), ...enc.encode(text)])); };
+  C.close = () => { C.onclose = null; try { C.ws.send(new Uint8Array([0xe0, 0])); C.ws.close(); } catch (e) { /* closed */ } };
+  return C;
+}
+const netTopic = (code, side) => `deadair-v1/${code.toLowerCase()}/${side}`;
+function netRelayConn(cli, code, mySide) { // wraps a broker link as a "connection" like PeerJS's
+  const other = mySide === 'h' ? 'g' : 'h', c = { open: true, relay: true, h: {} };
+  c.on = (ev, fn) => { c.h[ev] = fn; };
+  c.send = (o) => cli.pub(netTopic(code, other), JSON.stringify(o));
+  c.close = () => { if (!c.open) return; c.open = false; try { c.send({ t: 'bye' }); } catch (e) { /* gone */ } };
+  return c;
+}
 function netReset() { // forget the connection (the match, if any, ends elsewhere)
   try { NET.conn?.close(); } catch (e) { /* closed */ } try { NET.peer?.destroy(); } catch (e) { /* gone */ }
-  NET.conn = NET.peer = null; NET.remote = null; NET.again = NET.remAgain = false;
+  for (const c of NET.relays || []) try { c.close(); } catch (e) { /* closed */ }
+  NET.relays = []; NET.conn = NET.peer = null; NET.remote = null; NET.again = NET.remAgain = false; NET.lastRx = 0; clearTimeout(NET.fallT);
   $('npStart').hidden = true; $('npCodeBox').hidden = true; $('npHost').disabled = $('npJoin').disabled = false;
+}
+async function netRelayUp(side, code, onData) { // connect to every broker that answers (host) or the first one (guest)
+  const ok = [];
+  for (const url of NET_BROKERS) {
+    const cli = mqttClient(url);
+    try { await cli.ready; } catch (e) { continue; }
+    cli.onmsg = (topic, text) => { let d; try { d = JSON.parse(text); } catch (e) { return; } onData(cli, d); };
+    cli.sub(netTopic(code, side)); NET.relays.push(cli); ok.push(cli);
+    if (side === 'g') break;
+  }
+  return ok;
+}
+function netAdopt(c, how) { // a link is live: use it (first one wins)
+  if (NET.conn && NET.conn.open) return false;
+  NET.conn = c; NET.lastRx = performance.now(); NET.via = how; clearTimeout(NET.fallT);
+  netSend(netMe());
+  netMsg((NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
+  $('npStart').hidden = !NET.host; return true;
 }
 async function netHost(tries = 0) {
   netReset(); netMsg('Opening a room…'); $('npHost').disabled = true;
-  let Peer; try { Peer = await netLoadLib(); } catch (e) { netMsg('Could not load the online code. Check your internet.', 'err'); $('npHost').disabled = false; return; }
   let code = ''; for (let i = 0; i < 5; i++) code += NET_ABC[(Math.random() * NET_ABC.length) | 0];
-  const peer = new Peer('deadair-' + code.toLowerCase(), netPeerOpts()); NET.peer = peer; NET.host = true; NET.code = code;
-  peer.on('open', () => { $('npCode').textContent = code; $('npCodeBox').hidden = false; netMsg('Room open. Send the code to your friend and wait here.', 'ok'); });
-  peer.on('connection', (c) => { if (NET.conn && NET.conn.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 300); }); return; } netWire(c); });
+  NET.host = true; NET.code = code;
+  const shown = () => { if (NET.code !== code || !$('npCodeBox').hidden) return; $('npCode').textContent = code; $('npCodeBox').hidden = false; netMsg('Room open. Send the code to your friend and wait here.', 'ok'); };
+  // relay side of the room: a guest whose direct link fails says hello here
+  netRelayUp('h', code, (cli, d) => {
+    if (NET.code !== code) return;
+    if (d.t === 'hi') { if (NET.conn?.open && !NET.conn.relay) return; if (NET.conn?.relay && NET.conn.open) { NET.conn.send({ t: 'hi' }); NET.conn.send(netMe()); return; } const c = netRelayConn(cli, code, 'h'); c.send({ t: 'hi' }); netAdopt(c, 'relay'); return; }
+    if (NET.conn?.relay) { NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } }
+  }).then((ok) => { if (ok.length) shown(); });
+  if (netRelayOnly) return;
+  let Peer; try { Peer = await netLoadLib(); } catch (e) { return; }
+  if (NET.code !== code) return;
+  const peer = new Peer('deadair-' + code.toLowerCase(), netPeerOpts()); NET.peer = peer;
+  peer.on('open', shown);
+  peer.on('connection', (c) => { c.on('open', () => { if (!netAdopt(c, 'direct')) { if (NET.conn?.relay) { /* direct link came up late: keep the relay that already works */ } c.close(); return; } netWire(c); }); });
   peer.on('error', (e) => {
     if (e.type === 'unavailable-id' && tries < 4) { netHost(tries + 1); return; }
-    if (NET.peer !== peer) return;
-    netMsg(e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' ? 'Cannot reach the online service. Check your internet and try again.' : 'Online error: ' + (e.type || e.message), 'err'); $('npHost').disabled = false;
+    if (NET.peer !== peer || !$('npCodeBox').hidden) return;
+    setTimeout(() => { if (NET.code === code && $('npCodeBox').hidden) { netMsg('Cannot reach the online service. Check your internet and try again.', 'err'); $('npHost').disabled = false; } }, 8000);
   });
   peer.on('disconnected', () => { if (NET.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch (e) { /* gone */ } });
 }
@@ -6843,23 +6914,44 @@ async function netJoin(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   if (code.length !== 5) { netMsg('Type the 5-letter room code.', 'err'); return; }
   netReset(); netMsg('Joining ' + code + '…'); $('npJoin').disabled = true;
-  let Peer; try { Peer = await netLoadLib(); } catch (e) { netMsg('Could not load the online code. Check your internet.', 'err'); $('npJoin').disabled = false; return; }
-  const peer = new Peer(undefined, netPeerOpts()); NET.peer = peer; NET.host = false; NET.code = code;
+  NET.host = false; NET.code = code;
+  let relayCli = null, triedRelay = false;
+  const relayReady = netRelayUp('g', code, (cli, d) => {
+    if (NET.code !== code) return;
+    if (d.t === 'hi') { if (!NET.conn?.open) netAdopt(netRelayConn(cli, code, 'g'), 'relay'); return; }
+    if (NET.conn?.relay) { NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } }
+  }).then((ok) => { relayCli = ok[0] || null; return relayCli; });
+  const tryRelay = async () => { // direct link failed or is slow: say hello on the relay (repeat a few times)
+    if (triedRelay || NET.code !== code || NET.conn?.open) return; triedRelay = true;
+    const cli = await relayReady; if (!cli) { failMsg(); return; }
+    netMsg('Direct link blocked by the network. Trying the relay…');
+    for (let i = 0; i < 8 && NET.code === code && !NET.conn?.open; i++) { cli.pub(netTopic(code, 'h'), JSON.stringify({ t: 'hi' })); await new Promise((r) => setTimeout(r, 1000)); }
+    if (NET.code === code && !NET.conn?.open) failMsg();
+  };
+  const failMsg = () => { if (NET.code !== code || NET.conn?.open) return; netMsg('No answer from room ' + code + '. Check the code, and that your friend still has the room open.', 'err'); $('npJoin').disabled = false; };
+  NET.fallT = setTimeout(tryRelay, 6000); // give the direct link 6 s
+  if (netRelayOnly) { tryRelay(); return; }
+  let Peer; try { Peer = await netLoadLib(); } catch (e) { tryRelay(); return; }
+  if (NET.code !== code) return;
+  const peer = new Peer(undefined, netPeerOpts()); NET.peer = peer;
   peer.on('open', () => {
-    const c = peer.connect('deadair-' + code.toLowerCase(), { reliable: true, serialization: 'json' }); netWire(c);
-    setTimeout(() => { if (NET.conn === c && !c.open) { netMsg('No answer from room ' + code + '. Check the code, or the network may block direct play.', 'err'); $('npJoin').disabled = false; } }, 15000);
+    const c = peer.connect('deadair-' + code.toLowerCase(), { reliable: true, serialization: 'json' });
+    c.on('open', () => { if (netAdopt(c, 'direct')) netWire(c); else c.close(); });
+    c.on('error', () => tryRelay());
   });
-  peer.on('error', (e) => { if (NET.peer !== peer) return; netMsg(e.type === 'peer-unavailable' ? 'Room ' + code + ' not found. Check the code with your friend.' : 'Online error: ' + (e.type || e.message), 'err'); $('npJoin').disabled = false; });
+  peer.on('error', () => { if (NET.peer !== peer) return; clearTimeout(NET.fallT); tryRelay(); });
 }
-function netWire(c) {
-  NET.conn = c;
-  c.on('open', () => { netSend(netMe()); netMsg(NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…', 'ok'); $('npStart').hidden = !NET.host; });
-  c.on('data', (d) => { try { netOnData(d); } catch (e) { /* bad packet */ } });
-  c.on('close', () => netGone());
-  c.on('error', () => netGone());
+function netWire(c) { // PeerJS link events
+  c.on('data', (d) => { if (NET.conn !== c) return; NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } });
+  c.on('close', () => { if (NET.conn === c) netGone(); });
+  c.on('error', () => { if (NET.conn === c) netGone(); });
 }
+setInterval(() => { // heartbeat both ways; a silent link for 10 s counts as gone
+  if (!NET.conn?.open) return; netSend({ t: 'hb' });
+  if (NET.lastRx && performance.now() - NET.lastRx > 10000) netGone();
+}, 2000);
 function netGone() {
-  if (!NET.conn) return; NET.conn = null; $('npStart').hidden = true;
+  if (!NET.conn) return; try { NET.conn.open && NET.conn.relay && (NET.conn.open = false); } catch (e) { /* gone */ } NET.conn = null; NET.lastRx = 0; $('npStart').hidden = true;
   netMsg('Your friend disconnected.', 'err'); $('npHost').disabled = $('npJoin').disabled = false;
   if (NET.on && match.state !== 'menu') { banner('SIGNAL LOST', 'YOUR FRIEND LEFT THE MATCH'); NET.quiet = true; setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => showLobby())); }, 2500); }
   if (match.post) $('pmRematch').innerHTML = 'FRIEND LEFT';
@@ -6925,6 +7017,7 @@ function netOnData(d) {
     case 'again': NET.remAgain = true; if (match.post) $('pmRematch').innerHTML = NET.again ? 'STARTING…' : 'FRIEND WANTS A REMATCH <span>▶</span>'; if (NET.host && NET.again) netBegin(); break;
     case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); openNet(); netMsg('Your friend went back to the lobby. You are still connected.', 'ok'); })); }, 1500); } break;
     case 'bye': netGone(); break;
+    case 'hb': case 'hi': break;
   }
 }
 function netTick(dt) { // every frame in an online match: send my state ~20×/s and any damage I dealt
