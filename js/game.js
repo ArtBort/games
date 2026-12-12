@@ -2194,6 +2194,7 @@ function updateHud() {
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().drones ? `DRONE HUNT · WAVE ${Math.max(1, swarm.wave)}` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
+  if (TM()) { if ($('botName').textContent !== 'PINK') { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]); } $('sYou').textContent = SQ.score[0]; $('sBot').textContent = SQ.score[1]; $('roundLbl').textContent = `${sqCTF() ? 'CTF' : 'TDM'} · ${sqRule().label} · ${fmtClock(SQ.clock)}`; }
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -2251,7 +2252,7 @@ const MAPS = {
   market: { name: 'BARGAIN BIN BOULEVARD', jp: '特売通り', tag: 'STALLS · SIDE STREETS · FOUNTAIN PLAZA', city: true,
     mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },  // the big map: only for the team modes (TEAM DEATHMATCH, CAPTURE THE FLAG), never in the duel rotation
   district: { name: 'BROADCAST DISTRICT', jp: '放送地区', tag: 'TWO STUDIO LOTS · THREE LANES · BROADCAST MAST', city: true, big: true, half: BIG_HALF,
-    mood: { bg: 0x05060c, fog: 0x0e1226, fogNear: 34, fogFar: 120, hemi: [0x56649e, 0x120f1c], sun: 0x9aa6d8, ground: 0x8a88a2, pools: [[0x20e3b2, 0, -12], [0xff2e93, 0, 12], [0x2bf0ff, -12, 0], [0xb04cff, 12, 0], [0xffe03a, 0, 0], [0x2bf0ff, 6, -6]] } },
+    mood: { bg: 0x05060c, fog: 0x0e1226, fogNear: 34, fogFar: 120, hemi: [0x7484c4, 0x241c34], sun: 0xa8b2e0, ground: 0xc4c0dc, pools: [[0x20e3b2, 0, -12], [0xff2e93, 0, 12], [0x2bf0ff, -12, 0], [0xb04cff, 12, 0], [0xffe03a, 0, 0], [0x2bf0ff, 6, -6]] } },
 };
 {
   const yardSet = new Set(mapReg.yard.colliders);
@@ -2727,6 +2728,10 @@ function resetRound() {
     swarmReset(); match.timer = 5;
     match.intro = [{ t: 4.9, b: 'DRONE HUNT', hype: 0.5 }];
   }
+  if (MODES[match.mode]?.team && match.state !== 'menu') { // TEAM MODES: one long match on the big map, a short count-in
+    match.timer = 6; match.intro = [{ t: 5.9, b: MODE().name, sub: `MINT VS PINK · ${sqRule().label}`, hype: 0.5, team: 'mint' }, { t: 3.4, b: '' }];
+    sqStart();
+  }
   if (NET.on) { NET.botHp = bot.hp; NET.tgt = null; }
   updateHud();
 }
@@ -2892,6 +2897,7 @@ function recordHS(mode, score, detail) {
 }
 function scoreMatch(won) { // called once when a duel, a waves run or a tournament run is over
   match.hs = null; if (NET.on) return 0; const m = MODE();
+  if (m.team) return recordHS(match.mode, Math.round(SQ.youK * 100 + (SQ.youCaps || 0) * 500 + stats.you.dmg + (won ? 1000 : 0)), `${won ? 'WON' : 'LOST'} ${SQ.score[0]}–${SQ.score[1]} · ${SQ.youK} KILLS`);
   if (m.drones) return recordHS('drones', swarm.pts, `WAVE ${swarm.wave} · ${swarm.kills} DRONES · BEST x${swarm.best}`);
   if (m.waves) return recordHS('waves', matchPoints(false), `${match.you} WAVE${match.you === 1 ? '' : 'S'}`);
   if (m.tourney) {
@@ -3035,6 +3041,8 @@ function showPostMatch() {
   $('pmTitle').textContent = MODE().waves || MODE().drones ? 'RUN OVER' : !won ? (MODE().tourney ? 'ELIMINATED' : 'DEAD AIR') : MODE().tourney && tour.stage < 2 ? 'BOUT WON' : 'PARDON GRANTED'; $('pmTitle').className = won && !MODE().waves && !MODE().drones ? 'won' : 'lost';
   $('pmSub').textContent = MODE().drones ? `${F().name} · REACHED WAVE ${swarm.wave} · ${swarm.kills} DRONES DOWN · BEST COMBO x${swarm.best} · BEST WAVE ${loadNum('deadair.bestDroneWave')}` : MODE().waves ? `${F().name} · ${match.you} WAVE${match.you === 1 ? '' : 'S'} SURVIVED · BEST ${loadNum('deadair.bestWave')}` : `${F().name} ${match.you} – ${match.bot} ${rival.name}`;
   if (match.hs) { const h = match.hs; hsCur.fresh = match.mode; $('pmSub').textContent += h.running ? ` · RUN SCORE ${h.score.toLocaleString('en-US')}` : ` · SCORE ${h.score.toLocaleString('en-US')}${h.rank ? ` · ${h.rank === 1 ? 'NEW HIGH SCORE!' : `#${h.rank} ON THE BOARD`}` : ''}`; }
+  if (MODE().team) { const w = SQ.score[0] > SQ.score[1]; $('pmTitle').textContent = SQ.score[0] === SQ.score[1] ? 'DRAW' : w ? 'PARDON GRANTED' : 'DEAD AIR'; $('pmTitle').className = w ? 'won' : 'lost';
+    $('pmSub').textContent = `${MODE().name} · MINT ${SQ.score[0]} – ${SQ.score[1]} PINK · ${SQ.youK} KILLS · ${SQ.youD} DEATHS${sqCTF() ? ` · ${SQ.youCaps || 0} CAPTURES` : ''}`; }
   let again = 'REMATCH';
   if (MODE().waves || MODE().drones) again = 'RUN IT BACK';
   if (MODE().tourney) {
@@ -3051,7 +3059,7 @@ function leaveMatch(then) {
   deathTv(false); restorePrimary();
   setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
   if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
-  match.state = 'menu'; ggRestore(); updateGG(); swarmClear(); updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
+  match.state = 'menu'; ggRestore(); updateGG(); swarmClear(); sqClear(); document.body.classList.remove('teammode'); if (SQ.mateMark) SQ.mateMark.visible = false; updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
@@ -3073,6 +3081,7 @@ function deathTv(on) {
   })(0);
 }
 function endRound(playerWon) {
+  if (TM()) { if (!playerWon) sqPlayerDied(); return; } // TEAM MODES: you respawn; the team score decides the match
   if (NET.on && !playerWon && !coop()) { netFlush(); netSend({ t: 'died' }); }
   if (coop() && !playerWon && !NET.overForce && coopDown()) return; // co-op: down, not out (unless the friend is down too)
   if (coop() && playerWon && NET.host) { netSend({ t: 'wv', n: match.you + 1 }); coopRevive(); }
@@ -5111,6 +5120,7 @@ function mountSight(mkView) {
 function damageBot(dmg, head, point, dir) {
   if (head) dmg *= 1.25; // HEADSHOT BONUS: +25% on top of each weapon's own head damage
   if (SW()) { const x = point ? swarmNearest(point, 2.5) : null; if (x) droneDamage(x, dmg, head, point, dir || _UP); return; } // DRONE HUNT: the drone at the hit point takes it
+  if (TM()) { const u = point ? squadNearest(point, 2.5) : null; if (u) squadDamage(u, dmg, head, point, dir || _UP); return; } // TEAM MODES: the enemy bot at the hit point
   if (bot.dead || match.state !== 'playing') return;
   if (bot.corrode > 0) dmg *= 1.15; // CORRODE
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
@@ -5136,6 +5146,7 @@ function dmgNumber(point, dmg, head) {
 const botCenter = () => new THREE.Vector3(bot.pos.x, 1.2, bot.pos.z);
 function splash(point, radius, maxDmg, dir) { // area damage with falloff; returns true if VOLT was caught
   if (SW()) return swarmSplash(point, radius, maxDmg, dir);
+  if (TM()) return squadSplash(point, radius, maxDmg, dir);
   const d = botCenter().distanceTo(point);
   if (bot.dead || d > radius || blocked(point.clone().setY(Math.max(point.y, 0.3)), botCenter())) return false;
   damageBot(maxDmg * (1 - 0.6 * d / radius), false, botCenter(), dir);
@@ -5175,7 +5186,7 @@ function updateProjs(dt) {
     let hit = _pr.intersectObjects(solids, true)[0] || null;
     const next = p.mesh.position.clone().add(step);
     if (len > 0.02) neonTrail(p.mesh.position, next, p.trailCol ?? p.mesh.material?.color?.getHex?.() ?? 0xff5ac8); // neon tracer behind every projectile
-    if (SW()) { const s = swarmSweep(p.mesh.position, step, p.hitR || 0.5); if (s && !(hit && s.k * len > hit.distance)) hit = { point: s.point, object: { userData: { part: s.head ? 'head' : 'body' } } }; }
+    if (SW() || TM()) { const s = (TM() ? squadSweep : swarmSweep)(p.mesh.position, step, p.hitR || 0.5); if (s && !(hit && s.k * len > hit.distance)) hit = { point: s.point, object: { userData: { part: s.head ? 'head' : 'body' } } }; }
     else if (!bot.dead) { // forgiving capsule hitbox around VOLT for projectiles
       const o = p.mesh.position, h2 = step.x * step.x + step.z * step.z; // swept test: closest approach of this step to VOLT's axis
       const k = h2 > 1e-8 ? Math.max(0, Math.min(1, ((bot.pos.x - o.x) * step.x + (bot.pos.z - o.z) * step.z) / h2)) : 1;
@@ -5205,6 +5216,7 @@ function updateProjs(dt) {
     if (z.dps && !z.byBot && !bot.dead && (z.tick = (z.tick || 0) - dt) <= 0 && (bot.pos.x - z.x) ** 2 + (bot.pos.z - z.z) ** 2 < z.r * z.r) { // acid burn
       z.tick = 0.5; damageBot(z.dps * 0.5, false, botCenter().setY(0.3), _UP); paintBurst(new THREE.Vector3(bot.pos.x, 0.2, bot.pos.z), ACID, 4, 2);
     }
+    if (z.dps && !z.byBot && TM()) squadZone(z, dt);
     if (z.byBot && player.hp > 0 && (z.ptick = (z.ptick || 0) - dt) <= 0 && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r && player.pos.y < 0.6) { z.ptick = 0.5; hurtPlayer(z.dps * 0.5, new THREE.Vector3(z.x, 0, z.z), false); }
     if (z.t <= 0) { scene.remove(z.mesh); zones.splice(i, 1); }
   }
@@ -5360,6 +5372,7 @@ railGlow.visible = false; railGlow.renderOrder = 5; scene.add(railGlow);
 // Light aim assist: if the shot passes within a couple of degrees of the rival, bend it onto them (head or chest, whichever is closer).
 function assistDir(dir, maxAng) {
   if (SW()) return swarmAssist(dir, maxAng);
+  if (TM()) return squadAssist(dir, maxAng);
   if (bot.dead) return dir;
   const o = aimOrigin(dir); let best = null, ba = maxAng;
   for (const y of [1.25, 1.85]) {
@@ -5439,6 +5452,7 @@ function hitNormal(hit) { return hit?.n || (hit?.face ? hit.face.normal.clone().
 // ray vs VOLT's capsule (forgiving hitbox for hitscan weapons): returns { t, point, head } or null
 function rayBot(o, d, maxT) {
   if (SW()) { const len = d.length() || 1, h = swarmRay(o, d.clone().divideScalar(len), maxT * len); if (h) h.t /= len; return h; }
+  if (TM()) return squadRay(o, d, maxT);
   if (bot.dead) return null;
   const dx = d.x, dz = d.z, h2 = dx * dx + dz * dz; if (h2 < 1e-6) return null;
   const lo = botLeanOff(0.75), cx = bot.pos.x + lo.x, cz = bot.pos.z + lo.z; // leaning bot: upper body shifts sideways
@@ -5590,6 +5604,7 @@ function fireLash(muzzle, dir) {
   const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   let c = botCenter().setY(bot.pos.y + 1.3), alive = !bot.dead;
   if (SW()) { let bs = -1, b = null; for (const x of swarm.list) { const v = x.pos.clone().sub(eye), k = v.length(); if (k > RANGE) continue; const dt = look.dot(v.divideScalar(k)); if (dt > bs) { bs = dt; b = x; } } alive = !!b; if (b) c = b.pos.clone(); }
+  if (TM()) { let bs = -1, b = null; for (const u of SQ.units) { if (u.dead || u.team === 0) continue; const v = sqEye(u.pos, 1.3).sub(eye), k = v.length(); if (k > RANGE) continue; const dt = look.dot(v.divideScalar(k)); if (dt > bs) { bs = dt; b = u; } } alive = !!b; if (b) c = sqEye(b.pos, 1.3); }
   const to = c.clone().sub(eye), d = to.length();
   const cone = player.tether > 0 ? 0.7 : 0.42; // once latched, the tether is sticky
   if (alive && d < RANGE && look.dot(to.normalize()) > Math.cos(cone) && !blocked(eye, c)) {
@@ -5792,6 +5807,7 @@ function meleeAttack() {
   sfx('slide', 0.8);
   const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)), eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z).add(leanOff());
   if (SW()) { const d = swarmNearest(eye.clone().addScaledVector(fwd, M.range * 0.6), M.range * 0.8); if (d) { droneDamage(d, M.dmg, false, d.pos.clone(), fwd); hitSparks(d.pos, fwd, 8); sfx('clang', 0.8); } return; }
+  if (TM()) { const u = squadNearest(eye.clone().addScaledVector(fwd, M.range * 0.6), M.range * 0.8); if (u) { const c = sqEye(u.pos, 1.2); squadDamage(u, M.dmg * (M.back && fwd.dot(new THREE.Vector3(Math.sin(u.yaw), 0, Math.cos(u.yaw))) > 0.3 ? M.back : 1), false, c, fwd); if (M.stun) u.stun = M.stun; sfx('clang', 0.8); } return; }
   if (bot.dead) return;
   const c = botCenter().add(botLeanOff(0.75)), to = c.clone().sub(eye), flat = new THREE.Vector3(to.x, 0, to.z), dist = flat.length();
   const facing = fwd.dot(flat.clone().normalize());
@@ -6338,6 +6354,13 @@ const MODE = () => MODES[match.mode || modeId];
 MODES.drones = { name: 'DRONE HUNT', jp: 'ドローン狩り', ch: '04', tag: 'SOLO · ENDLESS SWARMS', color: '#2bf0ff', clock: Infinity, sd: 0, hp: MAX_HP, drones: true,
   desc: 'No rival, just drones. Swarms come in from every side, wave after wave, and each wave is faster, smarter and bigger. Points per drone, bonus for combos and quick kills. One life.' };
 MODE_ICON.drones = '<circle cx="32" cy="20" r="7" class="a"/><path d="M8 10h14M42 10h14M15 10v6l10 4M49 10v6l-10 4M20 32l6-6M44 32l-6-6" class="w"/>';
+// TEAM MODES (big map only): solo with bot teammates, or online co-op with a friend on your team
+MODES.tdm = { name: 'TEAM DEATHMATCH', jp: 'チームデスマッチ', ch: '05', tag: '4 VS 4 · FIRST TO 30 KILLS', color: '#20e3b2', clock: Infinity, sd: 0, hp: MAX_HP, team: 'tdm',
+  desc: 'MINT vs PINK on BROADCAST DISTRICT, the big map. You and three bot teammates (or you, a friend and two bots online) against four. Every drop is a point; first team to 30 or the most after 8 minutes wins. Respawn in 5 seconds.' };
+MODES.ctf = { name: 'CAPTURE THE FLAG', jp: 'フラッグ戦', ch: '06', tag: '4 VS 4 · FIRST TO 3 CAPTURES', color: '#ff7a1a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'ctf',
+  desc: 'Run into the PINK lot, grab their flag and bring it home while your own flag is safe. Touch your dropped flag to send it home. Play solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
+MODE_ICON.tdm = '<circle cx="14" cy="14" r="6" class="a"/><circle cx="26" cy="22" r="6" class="a"/><circle cx="38" cy="14" r="6" class="w"/><circle cx="50" cy="22" r="6" class="w"/>';
+MODE_ICON.ctf = '<path d="M14 36V4" class="w"/><path d="M14 5l22 7-22 7z" class="a"/><path d="M50 36V14" class="w"/><path d="M50 15l-12 4 12 4z" class="w"/>';
 const DRONE_T = {
   gnat: { name: 'GNAT', hp: 20, r: 0.34, speed: 8.5, pts: 50, dmg: 6, from: 1, eye: 0xffe600 },
   brick: { name: 'BRICK', hp: 120, r: 0.62, speed: 3.4, pts: 160, dmg: 18, armor: 0.6, from: 2, eye: 0xff7a1a },
@@ -7271,7 +7294,7 @@ function updateBlock(dt) {
   for (const l of block.lamps) l.m.color.setRGB(1, 0.94, 0.78).multiplyScalar(0.15 + 0.85 * easeFlicker(l, dt, 0.15) * L);
   for (const tb of block.tubes) tb.m.color.setRGB(0.87, 0.96, 1).multiplyScalar(0.12 + 0.88 * easeFlicker(tb, dt, 0.1) * L);
   for (const fl of block.tubeLight || []) fl.intensity = 6 * L;
-  for (const v of block.vents) { // leaking steam: soft puffs that drift up and fade
+  for (const v of (MAPS[curMap]?.big ? [] : block.vents)) { // leaking steam: soft puffs that drift up and fade
     v.t -= dt; if (v.t > 0) continue; v.t = 0.35 + Math.random() * 0.4;
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8ccd8, transparent: true, opacity: 0.35, depthWrite: false }));
     m.position.copy(v.p); scene.add(m); fx.push({ obj: m, life: 1.8, max: 1.8, expand: 0.9, drift: new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.7, (Math.random() - 0.5) * 0.3) });
@@ -7644,6 +7667,7 @@ function netBegin() { // host: new map, tell the friend, go
 }
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
+  if (typeof d.t === 'string' && d.t[0] === 'q' && sqOnNet(d)) return; // team modes
   switch (d.t) {
     case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) (coop() ? mateDress() : netDressRival()); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
@@ -7710,7 +7734,7 @@ function netTick(dt) { // every frame in an online match: send my state ~20×/s 
   if (!NET.on || !NET.conn) return;
   netFlush();
   NET.sendT -= dt; if (NET.sendT > 0) return; NET.sendT = 0.05;
-  if (NET.host && coop()) { coopSendEnemy(0.05); if (MODE().drones && (NET.swS = !NET.swS)) coopSendSwarm(); }
+  if (NET.host && coop() && !MODE().team) { coopSendEnemy(0.05); if (MODE().drones && (NET.swS = !NET.swS)) coopSendSwarm(); }
   netSend({ t: 's', p: [r2(player.pos.x), r2(player.pos.y), r2(player.pos.z)], y: r2(player.yaw + Math.PI), v: [r2(player.vel.x), r2(player.vel.z)], hp: Math.round(player.hp), a: player.air ? 1 : 0, sl: player.slide > 0 ? 1 : 0, l: r2(player.leanA || 0) });
 }
 function netFlush() { // damage on the rival's body since the last frame goes to the friend (every weapon, splash and melee lands here)
@@ -7722,7 +7746,7 @@ function netFlush() { // damage on the rival's body since the last frame goes to
 // --- CO-OP (online Endless Waves / Drone Hunt): both players vs the AI. The host runs every enemy and sends it to the guest;
 // the friend shows as a teammate body (MATE) that shots pass through. A downed player gets back up when the wave is cleared;
 // the run ends when both are down.
-const coop = () => NET.on && !!(MODE().waves || MODE().drones);
+const coop = () => NET.on && !!(MODE().waves || MODE().drones || MODE().team);
 const MATE = { mesh: new THREE.Group(), tgt: null, yaw: 0, tYaw: 0, vel: new THREE.Vector3(), hp: MAX_HP, air: false, slide: false, lean: 0, down: false, anim: {}, death: null, key: '' };
 MATE.mesh.visible = false; scene.add(MATE.mesh);
 function mateDress() {
@@ -7884,7 +7908,7 @@ function mapPickSet(id, fromNet) {
   sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
   sel.addEventListener('keydown', (e) => e.stopPropagation());
 }
-const NET_MODES = ['duel', 'gungame', 'waves', 'drones']; // modes that work online so far
+const NET_MODES = ['duel', 'gungame', 'waves', 'drones', 'tdm', 'ctf']; // modes that work online so far
 let netMeSent = '';
 function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY starting the online match
   const on = !!NET.conn?.open, bar = $('netBar'), pb = $('playBot');
@@ -7919,6 +7943,522 @@ $('npCopy').onclick = () => {
 };
 addEventListener('pagehide', () => { netSend({ t: 'bye' }); });
 { const j = new URLSearchParams(location.search).get('join'); if (j) setTimeout(() => { openNet(); $('npIn').value = j.toUpperCase().slice(0, 5); netJoin(j); }, 600); }
+// ---------- TEAM MODES: TEAM DEATHMATCH + CAPTURE THE FLAG (4 vs 4 on BROADCAST DISTRICT) ----------
+// MINT (your team, south lot) vs PINK (north lot). Squad bots are light: grid A* paths, line-of-sight on the box colliders,
+// burst fire with hit rolls (no physics bullets), so eight of them run fine on a phone. Online co-op: the host runs every bot,
+// the flags and the score; the guest shows them from 10 Hz snapshots and sends its hits back.
+var SQ = { units: [], nid: 0, score: [0, 0], clock: 0, flags: [], feed: [], youK: 0, youD: 0, pResp: 0, pProt: 0, grid: null, gridMap: '', actors: [], know: [null, null], knowT: [0, 0],
+  sendT: 0, qd: {}, mateDmg: 0, mateBy: 0, over: false, mateCarry: false, lastBy: null, first: false, markers: [] };
+const TEAM_COL = [0x20e3b2, 0xff2e93], TEAM_CSS = ['#20e3b2', '#ff2e93'], TEAM_NAME = ['MINT', 'PINK'];
+const TEAM_RULES = { tdm: { goal: 30, time: 480, label: 'FIRST TO 30' }, ctf: { goal: 3, time: 600, label: 'FIRST TO 3 CAPS' } };
+const SQ_SPAWN = [[-8, -51], [-4, -52], [0, -51.5], [4, -52], [8, -51], [-15, -46], [15, -47], [-10, -41.5], [10, -41.5]]; // MINT lot; PINK = mirrored
+const SQ_FLAG_HOME = [new THREE.Vector3(0, 0, -47), new THREE.Vector3(0, 0, 47)];
+const SQ_PATROL = [[-31, -30], [-31, 0], [-31, 30], [0, -24], [0, 0], [0, 24], [31, -30], [31, 0], [31, 30], [14, -22], [-14, -22], [14, 22], [-14, 22], [21, 0], [-21, 0], [-28, -45], [28, 45], [33, -20], [-33, 20]];
+const SQ_LANES = [-31, 0, 31];
+const TM = () => !!(MODES[match.mode]?.team) && match.state !== 'menu';
+const sqRule = () => TEAM_RULES[MODES[match.mode]?.team] || TEAM_RULES.tdm;
+const sqCTF = () => MODES[match.mode]?.team === 'ctf';
+const sqHost = () => !NET.on || NET.host;
+function sqSpawnPoint(team, k) { const [x, z] = SQ_SPAWN[k % SQ_SPAWN.length]; return team ? new THREE.Vector3(-x, 0, -z) : new THREE.Vector3(x, 0, z); }
+
+// --- markers: a small team diamond over every convict (teammates show through walls) ---
+const sqMarkTex = canvasTex(64, 64, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w - 10, h / 2 - 6); g.lineTo(w / 2, h - 10); g.lineTo(10, h / 2 - 6); g.closePath(); g.fill(); g.strokeStyle = '#0a0812'; g.lineWidth = 5; g.stroke(); });
+function sqMarker(team, mine) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sqMarkTex, color: TEAM_COL[team], depthTest: !mine, depthWrite: false, transparent: true, opacity: mine ? 0.85 : 0.95 }));
+  s.scale.setScalar(mine ? 0.34 : 0.26); s.renderOrder = 6; s.userData.squad = true; scene.add(s); return s;
+}
+// --- flags: pole + cloth in the team colour, a beacon that shows through walls so the objective is always findable ---
+const sqFlagTex = canvasTex(64, 64, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(14, 8, 4, 48); g.beginPath(); g.moveTo(18, 8); g.lineTo(54, 18); g.lineTo(18, 30); g.closePath(); g.fill(); });
+function sqMakeFlag(team) {
+  const g = new THREE.Group(); g.userData.squad = true;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8), toon(0xd8d4e4)); pole.position.y = 1.2; g.add(pole);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7, 6, 1), new THREE.MeshBasicMaterial({ color: TEAM_COL[team], side: THREE.DoubleSide }));
+  cloth.position.set(0.58, 2.0, 0); g.add(cloth); g.userData.cloth = cloth; g.userData.base = cloth.geometry.attributes.position.array.slice();
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })); tip.position.y = 2.42; g.add(tip);
+  scene.add(g);
+  const bc = new THREE.Sprite(new THREE.SpriteMaterial({ map: sqFlagTex, color: TEAM_COL[team], depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
+  bc.scale.setScalar(0.9); bc.renderOrder = 7; bc.userData.squad = true; scene.add(bc);
+  return { team, home: SQ_FLAG_HOME[team].clone(), pos: SQ_FLAG_HOME[team].clone(), carrier: null, dropT: 0, mesh: g, beacon: bc };
+}
+function sqFlagCarrierPos(c) { return c === 'me' ? player.pos : c === 'mate' ? MATE.mesh.position : c && c.pos; }
+
+// --- navigation grid (1.5 m cells over the whole map), A* with octile steps, then string-pulled ---
+function sqBuildGrid() {
+  if (SQ.grid && SQ.gridMap === curMap) return; SQ.gridMap = curMap;
+  const C = 1.5, N = Math.ceil(ARENA * 2 / C), walk = new Uint8Array(N * N), R = 0.62;
+  const cols = colliders.filter((c) => c.h > 0.45 && (c.y0 || 0) < 1.8);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -ARENA + (i + 0.5) * C, z = -ARENA + (j + 0.5) * C; let ok = Math.abs(x) < ARENA - 0.8 && Math.abs(z) < ARENA - 0.8;
+    if (ok) for (const c of cols) { const dx = x - Math.max(c.minX, Math.min(x, c.maxX)), dz = z - Math.max(c.minZ, Math.min(z, c.maxZ)); if (dx * dx + dz * dz < R * R) { ok = false; break; } }
+    walk[j * N + i] = ok ? 1 : 0;
+  }
+  SQ.grid = { C, N, walk, g: new Float32Array(N * N), from: new Int32Array(N * N), stamp: new Uint32Array(N * N), closed: new Uint32Array(N * N), run: 0, heap: [] };
+}
+const sqCell = (x, z) => { const G = SQ.grid; return [Math.max(0, Math.min(G.N - 1, Math.floor((x + ARENA) / G.C))), Math.max(0, Math.min(G.N - 1, Math.floor((z + ARENA) / G.C)))]; };
+const sqWalkAt = (x, z) => { const G = SQ.grid, [i, j] = sqCell(x, z); return G.walk[j * G.N + i] === 1; };
+function sqNearWalk(i, j) { const G = SQ.grid; if (G.walk[j * G.N + i]) return j * G.N + i;
+  for (let r = 1; r < 8; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < G.N && b < G.N && G.walk[b * G.N + a]) return b * G.N + a; }
+  return -1; }
+function sqLineWalk(a, b) { const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 0.5); for (let k = 1; k < n; k++) { const t = k / n; if (!sqWalkAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false; } return true; }
+function sqPath(from, to) {
+  const G = SQ.grid, N = G.N, [si, sj] = sqCell(from.x, from.z), [gi, gj] = sqCell(to.x, to.z);
+  const s = sqNearWalk(si, sj), g = sqNearWalk(gi, gj); if (s < 0 || g < 0) return null;
+  const run = ++G.run, H = G.heap; H.length = 0;
+  const hx = g % N, hz = (g / N) | 0, heur = (k) => { const dx = Math.abs(k % N - hx), dz = Math.abs(((k / N) | 0) - hz); return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz); };
+  const push = (k, f) => { H.push([f, k]); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
+  const pop = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < H.length && H[l][0] < H[m][0]) m = l; if (r < H.length && H[r][0] < H[m][0]) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; };
+  G.stamp[s] = run; G.g[s] = 0; G.from[s] = -1; push(s, heur(s));
+  let found = false, it = 0;
+  while (H.length && it++ < 9000) {
+    const [, k] = pop(); if (G.closed[k] === run) continue; G.closed[k] = run; if (k === g) { found = true; break; }
+    const ki = k % N, kj = (k / N) | 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue; const a = ki + di, b = kj + dj; if (a < 0 || b < 0 || a >= N || b >= N) continue; const n = b * N + a;
+      if (!G.walk[n] || G.closed[n] === run) continue;
+      if (di && dj && (!G.walk[kj * N + a] || !G.walk[b * N + ki])) continue; // no cutting corners
+      const ng = G.g[k] + (di && dj ? Math.SQRT2 : 1);
+      if (G.stamp[n] !== run || ng < G.g[n]) { G.stamp[n] = run; G.g[n] = ng; G.from[n] = k; push(n, ng + heur(n)); }
+    }
+  }
+  if (!found) return null;
+  const pts = []; for (let k = g; k >= 0; k = G.from[k]) pts.push(new THREE.Vector3(-ARENA + (k % N + 0.5) * G.C, 0, -ARENA + (((k / N) | 0) + 0.5) * G.C));
+  pts.reverse(); if (sqWalkAt(to.x, to.z)) pts[pts.length - 1] = new THREE.Vector3(to.x, 0, to.z);
+  const out = []; let a = new THREE.Vector3(from.x, 0, from.z), i = 0; // string pulling: skip every corner we can see past
+  while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !sqLineWalk(a, pts[j])) j--; out.push(pts[j]); a = pts[j]; i = j; }
+  if (!out.length) out.push(pts[pts.length - 1]);
+  return out;
+}
+// line of sight on the box colliders (cheap enough for eight bots), plus smoke
+function sqLOS(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y;
+  for (const c of colliders) {
+    if (c.h < 1.25) continue;
+    let t0 = 0, t1 = 1;
+    if (Math.abs(dx) < 1e-6) { if (a.x < c.minX || a.x > c.maxX) continue; } else { let u = (c.minX - a.x) / dx, v = (c.maxX - a.x) / dx; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) continue; }
+    if (Math.abs(dz) < 1e-6) { if (a.z < c.minZ || a.z > c.maxZ) continue; } else { let u = (c.minZ - a.z) / dz, v = (c.maxZ - a.z) / dz; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) continue; }
+    const y = a.y + dy * Math.max(t0, Math.min(t1, 0.5 * (t0 + t1))), lo = Math.min(a.y + dy * t0, a.y + dy * t1);
+    if (lo < c.h && Math.max(y, lo) > (c.y0 || 0)) return false;
+  }
+  return !(smokes.length > 0 && smokeBlocks(a, b));
+}
+
+// --- the squad bots ---
+function sqRandFighter() { const ids = Object.keys(FIGHTERS).filter((id) => id !== 'custom'); return ids[(Math.random() * ids.length) | 0]; }
+function sqDress(u) {
+  const f = FIGHTERS[u.fid] || Object.values(FIGHTERS)[0], m = u.mesh;
+  for (const c of [...m.children]) { if (c.userData?.mixer) rigDispose(c); else m.remove(c); }
+  for (const k of Object.keys(m.userData)) delete m.userData[k]; m.userData.squad = true; m.userData.dynamic = true;
+  const W_ = WEAPONS[u.gun] || WEAPONS[GEAR_ORDER[0]];
+  const rg = RIG.ready ? makeRig(f, { weapon: W_.model, clip: 'Idle' }) : null;
+  if (rg) { m.add(rg); m.userData.rigBody = rg; }
+  else { const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: W_.model, rim: TEAM_COL[u.team] }); while (r.children.length) m.add(r.children[0]); Object.assign(m.userData, r.userData, { squad: true, dynamic: true }); }
+  u.anim = {}; sqLodPrep(u);
+}
+// distance detail: ink outlines go first (18 m), then the tiny parts like gun screws and charms (35 m); off-screen bots skip drawing
+function sqLodPrep(u) {
+  const ink = [], small = [], s = new THREE.Vector3(); u.mesh.updateMatrixWorld(true);
+  u.mesh.traverse((o) => { if (!o.isMesh) return; if (o.userData.ink || o.material?.side === THREE.BackSide) ink.push(o);
+    else if (!o.isSkinnedMesh) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); o.getWorldScale(s); if ((o.geometry.boundingSphere?.radius ?? 1) * Math.max(s.x, s.y, s.z) < 0.2) small.push(o); } });
+  u.lod = { ink, small, lvl: 0 };
+}
+function sqLod(u, lvl) { if (!u.lod || u.lod.lvl === lvl) return; u.lod.lvl = lvl; for (const o of u.lod.ink) o.visible = lvl < 1; for (const o of u.lod.small) o.visible = lvl < 2; }
+const _sqFr = new THREE.Frustum(), _sqPm = new THREE.Matrix4(), _sqSph = new THREE.Sphere();
+function sqNewUnit(team, k, data) {
+  const gun = data?.gun || pick(GEAR_ORDER), fid = data?.fid || sqRandFighter(), f = FIGHTERS[fid] || Object.values(FIGHTERS)[0];
+  const base = DIFF[team === 0 ? 'normal' : (match.baseDiff || 'normal')] || DIFF.normal, style = pickBotStyle(gun);
+  const u = { id: data?.id ?? ++SQ.nid, team, k, fid, gun, name: data?.name || f.name, mesh: new THREE.Group(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, hp: MODE().hp, dead: false, death: null, respawn: 0,
+    D: styledDiff(base, style), style, role: 'roam', path: null, pi: 0, goal: null, repath: 0, think: Math.random() * 0.3, tgt: null, seeT: 0, lostT: 9, last: null, cd: 0, burst: 0, pauseT: 0, ammo: 30, reload: 0,
+    strafe: Math.random() < 0.5 ? -1 : 1, strafeT: 0, lane: SQ_LANES[(k + team) % 3], via: true, prot: 0, stuckT: 0, lastP: new THREE.Vector3(), shotN: 0, flinch: 0, net: null, fireT: 0 };
+  u.mesh.userData.squad = true; scene.add(u.mesh); sqDress(u);
+  u.mark = sqMarker(team, team === 0);
+  return u;
+}
+function sqPlace(u, p) {
+  u.pos.copy(p); u.vel.set(0, 0, 0); u.yaw = u.team === 0 ? 0 : Math.PI; u.hp = MODE().hp; u.dead = false; u.death = null; u.prot = 2; u.path = null; u.goal = null; u.tgt = null; u.seeT = 0; u.ammo = 30; u.reload = 0; u.via = true; u.lane = SQ_LANES[(Math.random() * 3) | 0];
+  resetPose(u.mesh); u.mesh.rotation.set(0, u.yaw, 0); u.mesh.position.copy(u.pos); u.mesh.visible = true;
+}
+function sqClear() {
+  for (const u of SQ.units) { for (const c of [...u.mesh.children]) { if (c.userData?.mixer) rigDispose(c); } scene.remove(u.mesh); scene.remove(u.mark); }
+  for (const f of SQ.flags) { scene.remove(f.mesh); scene.remove(f.beacon); }
+  for (const m of SQ.markers) scene.remove(m);
+  SQ.units = []; SQ.flags = []; SQ.markers = []; SQ.feed = []; renderFeed();
+  $('tmHud')?.classList.add('hidden');
+}
+// match start (from resetRound): teams, spawns, flags, HUD
+function sqStart() {
+  sqClear(); SQ.score = [0, 0]; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
+  sqBuildGrid();
+  bot.dead = true; bot.hp = 0; bot.death = null; botMesh.visible = false; match.respawnT = 0; // no duel rival in the team modes
+  const coopOn = NET.on && !!NET.conn, mine = coopOn ? 2 : 3;
+  if (sqHost()) {
+    let k = 2; for (let i = 0; i < mine; i++) SQ.units.push(sqNewUnit(0, k++));
+    for (let i = 0; i < 4; i++) SQ.units.push(sqNewUnit(1, i));
+    const roles = ['attack', 'defend', 'attack', 'roam'];
+    for (const t of [0, 1]) SQ.units.filter((u) => u.team === t).forEach((u, i) => { u.role = (t === 0 && mine === 2) ? ['attack', 'defend'][i] : roles[i % roles.length]; sqPlace(u, sqSpawnPoint(t, u.k)); });
+    const seen = {}; for (const u of SQ.units) { const n = (seen[u.name] = (seen[u.name] || 0) + 1); if (n > 1) u.name += ' ' + ['', '', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n]; } // no two bots share a name
+    if (NET.on && NET.host) netSend({ t: 'qr', u: SQ.units.map((u) => [u.id, u.team, u.fid, u.gun, netClean(u.name), u.k]) });
+  } else if (NET.qroster) sqApplyRoster(NET.qroster);
+  if (sqCTF()) SQ.flags = [sqMakeFlag(0), sqMakeFlag(1)];
+  const sp = sqSpawnPoint(0, NET.on && !NET.host ? 1 : 0);
+  player.pos.copy(sp); player.yaw = Math.PI; player.pitch = 0;
+  if (coopOn) { const mp = sqSpawnPoint(0, NET.host ? 1 : 0); MATE.mesh.position.copy(mp); MATE.tgt = mp.clone(); MATE.death = null; }
+  SQ.mateMark = SQ.mateMark || sqMarker(0, true); SQ.mateMark.visible = false;
+  $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]);
+  document.body.classList.add('teammode'); $('tmHud')?.classList.remove('hidden');
+}
+function sqApplyRoster(list) { // guest: build the host's bots
+  for (const u of SQ.units) { for (const c of [...u.mesh.children]) if (c.userData?.mixer) rigDispose(c); scene.remove(u.mesh); scene.remove(u.mark); }
+  SQ.units = [];
+  for (const r of list || []) { if (!Array.isArray(r)) continue; const [id, team, fid, gun, name, k] = r; const u = sqNewUnit(team ? 1 : 0, netNum(k), { id: netNum(id), fid: FIGHTERS[fid] ? fid : null, gun: GEAR_ORDER.includes(gun) ? gun : null, name: netClean(name) });
+    sqPlace(u, sqSpawnPoint(u.team, u.k)); SQ.units.push(u); }
+}
+// everyone in the fight
+function sqActors() {
+  const A = SQ.actors; A.length = 0;
+  A.push({ key: 'me', team: 0, pos: player.pos, alive: player.hp > 0 && !(SQ.pResp > 0), prot: SQ.pProt });
+  if (NET.on && NET.conn) A.push({ key: 'mate', team: 0, pos: MATE.mesh.position, alive: MATE.hp > 0 && !MATE.death, prot: 0 });
+  for (const u of SQ.units) A.push({ key: u, team: u.team, pos: u.pos, alive: !u.dead, prot: u.prot });
+  return A;
+}
+const sqEye = (p, y = 1.55) => new THREE.Vector3(p.x, (p.y || 0) + y, p.z);
+const sqName = (key) => key === 'me' ? F().name : key === 'mate' ? (netRemoteFighter().name || 'FRIEND') : key?.name || '?';
+const sqTeamOf = (key) => key === 'me' || key === 'mate' ? 0 : key?.team ?? 1;
+
+// one bot: think (targets + goal) 4x a second, move along its path every frame, shoot in bursts
+function sqThink(u, A) {
+  const D = u.D, eye = sqEye(u.pos);
+  // target: the nearest enemy we can actually see (check the three closest)
+  const foes = A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
+  let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, 1.3))) { seen = a; break; }
+  if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6; }
+  else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null; }
+  // goal
+  const ctf = sqCTF(), my = SQ.flags[u.team], their = SQ.flags[1 - u.team]; let goal = null, urgent = false;
+  if (ctf && their && their.carrier === u) { goal = my.home; urgent = true; }
+  else if (ctf && my && my.carrier && u.role !== 'attack') { goal = sqFlagCarrierPos(my.carrier); urgent = true; } // get our flag back
+  else if (ctf && my && !my.carrier && my.pos.distanceTo(my.home) > 1 && u.pos.distanceTo(my.pos) < 40) { goal = my.pos; urgent = true; } // return the dropped flag
+  else if (ctf && u.role === 'attack') { const c = their?.carrier; goal = c && sqTeamOf(c) === u.team ? sqFlagCarrierPos(c) : their?.pos; }
+  else if (ctf && u.role === 'defend') { if (!u.post || Math.random() < 0.08) { const h = my.home; u.post = new THREE.Vector3(h.x + (Math.random() - 0.5) * 14, 0, h.z + (u.team ? -1 : 1) * (5 + Math.random() * 7)); } goal = u.post; }
+  else if (!u.tgt && u.last && u.lostT < 6) goal = u.last; // hunt where we last saw them
+  else if (SQ.know[u.team] && SQ.knowT[u.team] > 0 && u.role !== 'defend') goal = SQ.know[u.team];
+  if (!goal) { if (!u.roamP || u.pos.distanceTo(u.roamP) < 4 || Math.random() < 0.02) { const p = SQ_PATROL[(Math.random() * SQ_PATROL.length) | 0]; u.roamP = new THREE.Vector3(p[0], 0, p[1]); } goal = u.roamP; }
+  // take the bot's own lane across the middle when going far, so the three lanes all see traffic
+  if (u.via && Math.abs(goal.z - u.pos.z) > 34 && Math.sign(goal.z) !== Math.sign(u.pos.z || 1) && !urgent) goal = new THREE.Vector3(u.lane, 0, Math.sign(u.pos.z) * -2);
+  else if (Math.abs(u.pos.z) < 6) u.via = false;
+  if (!u.goal || u.goal.distanceTo(goal) > 2.5 || u.repath <= 0 || !u.path) { u.goal = goal.clone(); u.path = sqPath(u.pos, u.goal); u.pi = 0; u.repath = 2 + Math.random() * 1.5; }
+  u.urgent = urgent;
+}
+function sqUnitUpdate(u, dt, A) {
+  const D = u.D;
+  u.prot = Math.max(0, u.prot - dt); u.repath -= dt; u.flinch = Math.max(0, u.flinch - dt);
+  if ((u.think -= dt) <= 0) { u.think = 0.25; sqThink(u, A); }
+  // movement
+  let want = new THREE.Vector3(), speed = D.speed * (u.urgent ? 1.05 : 1), face = null;
+  const t = u.tgt && u.tgt.alive ? u.tgt : null; if (u.tgt && !u.tgt.alive) u.tgt = null;
+  const carrying = sqCTF() && SQ.flags[1 - u.team]?.carrier === u;
+  if (t) {
+    const to = t.pos.clone().sub(u.pos).setY(0), d = to.length(); to.divideScalar(d || 1); face = to;
+    const S = D.style || BOT_STYLES.balanced, keep = styleRange(S, 15);
+    if ((u.strafeT -= dt) <= 0) { u.strafeT = 0.6 + Math.random() * 1.1; if (Math.random() < 0.6) u.strafe *= -1; }
+    const push = carrying || (u.urgent && u.path) || (sqCTF() && u.role === 'attack' && u.path && d > 9);
+    if (push) { /* objective first: keep running, shoot on the move */ }
+    else { want.set(-to.z * u.strafe, 0, to.x * u.strafe).multiplyScalar(0.75); if (d > keep + 4 || S.rush) want.addScaledVector(to, 0.8); else if (d < keep - 6) want.addScaledVector(to, -0.5); speed *= 0.72; }
+  }
+  if (want.lengthSq() < 0.01 && u.path && u.pi < u.path.length) { // follow the path
+    const n = u.path[u.pi], dx = n.x - u.pos.x, dz = n.z - u.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.7) u.pi++; else want.set(dx / d, 0, dz / d);
+  }
+  if (u.stun > 0) { u.stun -= dt; want.set(0, 0, 0); }
+  // keep a little space from teammates
+  for (const o of SQ.units) if (o !== u && !o.dead) { const dx = u.pos.x - o.pos.x, dz = u.pos.z - o.pos.z, q = dx * dx + dz * dz; if (q < 1.6 && q > 1e-4) { const k = (1.27 - Math.sqrt(q)) * 1.6; want.x += dx * k; want.z += dz * k; } }
+  if (want.lengthSq() > 1) want.normalize();
+  u.vel.lerp(want.multiplyScalar(speed), Math.min(1, dt * 8));
+  u.pos.addScaledVector(u.vel, dt); resolveCircle(u.pos, PLAYER_R); u.pos.y = 0;
+  if ((u.stuckT += dt) > 0.8) { if (u.pos.distanceTo(u.lastP) < 0.4 && want.lengthSq() > 0.1) { u.strafe *= -1; u.repath = 0; if (u.path) u.pi = Math.min(u.pi + 1, u.path.length); } u.lastP.copy(u.pos); u.stuckT = 0; }
+  const fy = face || (u.vel.lengthSq() > 0.3 ? u.vel : null);
+  if (fy) { const ty = Math.atan2(fy.x, fy.z); let dy = ty - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); u.yaw += dy * Math.min(1, dt * D.turn); }
+  // shooting
+  u.cd -= dt;
+  if (u.reload > 0) { if ((u.reload -= dt) <= 0) u.ammo = 30; }
+  else if (t && match.state === 'playing') {
+    u.seeT += dt;
+    const to = t.pos.clone().sub(u.pos), dYaw = Math.atan2(to.x, to.z) - u.yaw, off = Math.abs(Math.atan2(Math.sin(dYaw), Math.cos(dYaw)));
+    if (u.seeT > D.react && off < 0.35 && u.cd <= 0) {
+      if (u.burst <= 0) { if ((u.pauseT -= dt) <= 0) { u.burst = 3 + ((Math.random() * 4) | 0); } }
+      else { u.burst--; u.cd = Math.max(0.1, D.gap); if (u.burst <= 0) u.pauseT = 0.35 + Math.random() * 0.5; sqFire(u, t); if (--u.ammo <= 0) u.reload = 2; }
+    }
+  } else u.seeT = Math.max(0, u.seeT - dt);
+}
+function sqMuzzle(u) { return new THREE.Vector3(u.pos.x + Math.sin(u.yaw) * 0.55 + Math.cos(u.yaw) * 0.18, 1.42, u.pos.z + Math.cos(u.yaw) * 0.55 - Math.sin(u.yaw) * 0.18); }
+function sqFire(u, t) {
+  const D = u.D, m = sqMuzzle(u), aim = sqEye(t.pos, 1.3), dist = aim.distanceTo(m);
+  const settle = Math.min(1, u.seeT / Math.max(0.2, D.settle)) * 0.55 + 0.45, mv = t.key === 'me' ? player.vel.length() : t.key === 'mate' ? MATE.vel.length() : t.key.vel.length();
+  let p = D.hit * settle * Math.max(0.15, 1.12 - dist / 65) * (mv > 4 ? 0.8 : 1) * (t.key === 'me' && player.crouch ? 0.85 : 1) * (u.flinch > 0 ? 0.6 : 1);
+  if (t.key !== 'me' && t.key !== 'mate') p *= 0.8; // bots duel each other a bit slower so the fights you are in decide the game
+  const hit = Math.random() < Math.min(0.85, p), head = hit && Math.random() < D.head * 0.55;
+  const end = hit ? aim.clone().setY(aim.y + (head ? 0.42 : (Math.random() - 0.5) * 0.5)) : aim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.2, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2.2));
+  u.anim.kick = 1; u.fireT = 0.25; u.shotN++;
+  const cd = camera.position.distanceTo(m);
+  if (cd < 75 && (u.shotN % 2 === 0 || cd < 20)) tracer(m, end, u.team === 0 ? 0x20e3b2 : 0xff5ac8);
+  if (cd < 70 && u.shotN % 2 === 0) sfx('shot', Math.max(0.06, 0.75 - cd / 80));
+  if (hit) sqHit(t, (head ? 30 : 15) * (u.team === 1 ? (SW_DIFF[match.baseDiff] || SW_DIFF.normal).dmg : 1), u, head);
+}
+function sqHit(t, dmg, by, head) {
+  if (t.prot > 0 || match.state !== 'playing') return;
+  if (t.key === 'me') { if (player.hp <= 0) return; SQ.lastBy = by; (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; hurtPlayer(dmg, by.pos.clone(), head); return; }
+  if (t.key === 'mate') { SQ.mateDmg += dmg; SQ.mateBy = by.id; MATE.anim.flinch = 1; return; }
+  sqDamageUnit(t.key, dmg, head, by);
+}
+function sqDamageUnit(u, dmg, head, by) {
+  if (u.dead || u.prot > 0) return;
+  u.hp -= dmg; u.flinch = 0.25; u.anim.flinch = head ? 1.4 : 1;
+  if (by && by !== 'me' && by !== 'mate' && by.pos) { if (!u.tgt) u.last = by.pos.clone(); }
+  else if (by === 'me') { u.last = player.pos.clone(); u.lostT = 0; }
+  else if (by === 'mate') { u.last = MATE.mesh.position.clone(); u.lostT = 0; }
+  if (u.hp <= 0) sqKill(u, by);
+}
+// your hits (every weapon lands here through damageBot / splash / melee)
+function squadDamage(u, dmg, head, point, dir) {
+  if (!u || u.dead || u.team === 0 || match.state !== 'playing') return;
+  dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1));
+  stats.you.dmg += Math.min(Math.max(u.hp, 0), dmg); if (head) stats.you.heads++;
+  if (point) { dmgNumber(point, dmg, head); bloodSpray(point, (dir || _UP).clone().setY(0).normalize(), head ? 18 : 9); hitSparks(point, dir || _UP, head ? 12 : 7); }
+  showHit(head); sfx(head ? 'head' : 'hit'); hype(head ? 0.4 : 0.1, 'mint');
+  if (NET.on && !NET.host) { const q = SQ.qd[u.id] || (SQ.qd[u.id] = [0, 0]); q[0] += dmg; q[1] = q[1] || (head ? 1 : 0); u.anim.flinch = 1; return; }
+  sqDamageUnit(u, dmg, head, 'me');
+}
+function sqKill(u, by) {
+  u.dead = true; u.hp = 0; u.respawn = 5; u.tgt = null; u.path = null; u.death = startDeath(u.mesh, u.yaw); u.mark.visible = false;
+  const killerTeam = by === 'me' || by === 'mate' ? 0 : by?.team ?? 1 - u.team;
+  if (!sqCTF() && killerTeam !== u.team) SQ.score[killerTeam]++;
+  if (by === 'me') { SQ.youK++; stats.you.kills++; hype(0.6, 'mint'); sfx('boom', 0.5); if (!SQ.first) { SQ.first = true; wardenSay('ht_first_blood'); } }
+  sqFeed(sqName(by), killerTeam, u.name, u.team);
+  sqDropFlag(u);
+  sqCheckWin();
+}
+function sqPlayerDied() { // you dropped (from endRound): respawn at your lot in 5 s
+  if (SQ.pResp > 0) return;
+  SQ.pResp = 5; SQ.youD++; deathTv(true);
+  const by = SQ.lastBy; SQ.lastBy = null;
+  banner('YOU DROPPED', `${by ? by.name + ' · ' : ''}BACK IN 5`);
+  if (NET.on && !NET.host) { netSend({ t: 'qk', by: by?.id ?? -1 }); return; }
+  if (NET.on) netSend({ t: 'qk', by: -2 });
+  if (!sqCTF()) SQ.score[1]++;
+  sqFeed(by ? by.name : TEAM_NAME[1], 1, F().name, 0);
+  sqDropFlag('me'); sqCheckWin();
+}
+function sqMateDied(byId) { // host: the friend dropped
+  const by = SQ.units.find((u) => u.id === byId);
+  if (!sqCTF()) SQ.score[1]++;
+  sqFeed(by ? by.name : TEAM_NAME[1], 1, sqName('mate'), 0); sqDropFlag('mate'); sqCheckWin();
+}
+function sqRespawnPlayer() {
+  const sp = sqSpawnPoint(0, ((Math.random() * 7) | 0));
+  player.pos.copy(sp); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
+  player.hp = pMax(); player.hurtT = 0; Object.assign(player, { ammo: magSize(), reload: 0, cd: 0.4 }); player.nades = Math.max(player.nades || 0, 1);
+  resetPose(playerMesh); deathTv(false); SQ.pProt = 2; banner('');
+}
+// --- flags ---
+function sqDropFlag(carrier) {
+  for (const f of SQ.flags) if (f.carrier === carrier) {
+    const p = sqFlagCarrierPos(carrier); f.carrier = null; f.pos.set(p.x, 0, p.z); f.dropT = 20;
+    sqBanner(`${TEAM_NAME[f.team]} FLAG DROPPED`, '', f.team);
+  }
+}
+function sqBanner(b, sub, team) {
+  banner(b, sub); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); hype(0.6, team === 0 ? 'mint' : 'pink');
+  if (NET.on && NET.host) netSend({ t: 'qb', b, s: sub, tm: team });
+}
+function sqFlags(dt, A) {
+  if (!sqCTF()) return;
+  for (const f of SQ.flags) {
+    if (f.carrier) {
+      const c = f.carrier, alive = c === 'me' ? player.hp > 0 : c === 'mate' ? MATE.hp > 0 && !MATE.death : !c.dead;
+      if (!alive) { sqDropFlag(c); continue; }
+      f.pos.copy(sqFlagCarrierPos(c));
+      const mine = SQ.flags[1 - f.team]; // capture: carrier home while their own flag is home
+      if (mine.carrier === null && mine.pos.distanceTo(mine.home) < 1 && f.pos.distanceTo(mine.home) < 2.6) {
+        SQ.score[1 - f.team]++; f.carrier = null; f.pos.copy(f.home);
+        if (c === 'me') { SQ.youCaps = (SQ.youCaps || 0) + 1; hype(1, 'mint'); }
+        sqBanner(`${TEAM_NAME[1 - f.team]} CAPTURED THE FLAG`, `${sqName(c)} · ${SQ.score[0]} – ${SQ.score[1]}`, 1 - f.team); sfx('boom', 0.9);
+        sqCheckWin();
+      }
+      continue;
+    }
+    if (f.pos.distanceTo(f.home) > 1 && (f.dropT -= dt) <= 0) { f.pos.copy(f.home); sqBanner(`${TEAM_NAME[f.team]} FLAG RETURNED`, '', f.team); continue; }
+    for (const a of A) {
+      if (!a.alive || Math.hypot(a.pos.x - f.pos.x, a.pos.z - f.pos.z) > 1.6 || Math.abs((a.pos.y || 0) - f.pos.y) > 2) continue;
+      if (a.team === f.team) { if (f.pos.distanceTo(f.home) > 1) { f.pos.copy(f.home); f.dropT = 0; sqBanner(`${TEAM_NAME[f.team]} FLAG RETURNED`, sqName(a.key), f.team); } break; }
+      if (SQ.flags.some((o) => o.carrier === a.key)) continue;
+      f.carrier = a.key; sqBanner(`${TEAM_NAME[a.team]} HAS THE ${TEAM_NAME[f.team]} FLAG`, sqName(a.key), a.team); sfx('rack', 1); break;
+    }
+  }
+}
+function sqFlagVisuals(dt) {
+  const t = performance.now() / 1000;
+  for (const f of SQ.flags) {
+    const c = f.carrier, g = f.mesh;
+    if (c) { const p = sqFlagCarrierPos(c), yaw = c === 'me' ? player.yaw + Math.PI : c === 'mate' ? MATE.yaw : c.yaw;
+      g.visible = c !== 'me' || thirdPerson; g.position.set(p.x - Math.sin(yaw) * 0.35, (p.y || 0) + 0.3, p.z - Math.cos(yaw) * 0.35); g.rotation.y = yaw + Math.PI / 2; g.scale.setScalar(0.75); }
+    else { g.visible = true; g.position.copy(f.pos); g.rotation.y = t * 0.6; g.scale.setScalar(1); }
+    const cl = g.userData.cloth, pa = cl.geometry.attributes.position, b = g.userData.base; // slow, gentle wave
+    for (let i = 0; i < pa.count; i++) { const x = b[i * 3]; pa.array[i * 3 + 2] = Math.sin(t * 3 + x * 4) * 0.08 * (x + 0.55); } pa.needsUpdate = true;
+    f.beacon.position.set(g.position.x, (c ? sqFlagCarrierPos(c).y || 0 : 0) + 3.4, g.position.z); f.beacon.visible = c !== 'me';
+  }
+}
+// --- score, clock, win ---
+function sqCheckWin() {
+  if (SQ.over || !sqHost()) return;
+  const R = sqRule(), [a, b] = SQ.score;
+  if (a >= R.goal || b >= R.goal || SQ.clock <= 0) sqEnd(a === b ? -1 : a > b ? 0 : 1);
+}
+function sqEnd(win) {
+  if (SQ.over) return; SQ.over = true;
+  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score });
+  match.you = SQ.score[0]; match.bot = SQ.score[1];
+  const won = win === 0; commitMatch(won); scoreMatch(won);
+  match.state = 'matchEnd'; match.timer = 4; match.post = false; $('postMatch').classList.add('hidden'); deathTv(false);
+  banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
+  hype(1, won ? 'mint' : 'pink'); wardenSay(won ? 'pg_win' : 'da_lose', { urgent: true });
+}
+// --- kill feed ---
+function sqFeed(a, at, b, bt) {
+  SQ.feed.unshift({ a, at, b, bt, t: 5 }); SQ.feed.length = Math.min(SQ.feed.length, 4); renderFeed();
+  if (NET.on && NET.host) netSend({ t: 'qe', a: netClean(a), at, b: netClean(b), bt });
+}
+function renderFeed() { const el = $('tmFeed'); if (!el) return; el.innerHTML = (SQ.feed || []).map((e) => `<div><b style="color:${TEAM_CSS[e.at]}">${e.a}</b> ✕ <b style="color:${TEAM_CSS[e.bt]}">${e.b}</b></div>`).join(''); }
+function sqHud() {
+  const el = $('tmHud'); if (!el) return;
+  let h = '';
+  if (sqCTF()) for (const f of SQ.flags) { const st = f.carrier ? (sqTeamOf(f.carrier) === f.team ? 'HOME' : f.carrier === 'me' ? 'YOU HAVE IT' : 'TAKEN · ' + sqName(f.carrier)) : f.pos.distanceTo(f.home) > 1 ? `DROPPED · ${Math.ceil(f.dropT)}` : 'HOME';
+    h += `<span style="--c:${TEAM_CSS[f.team]}" class="${st === 'HOME' ? '' : 'hot'}"><em>${TEAM_NAME[f.team]} FLAG</em><b>${st}</b></span>`; }
+  if (SQ.pResp > 0) h += `<span class="resp"><em>RESPAWN</em><b>${Math.ceil(SQ.pResp)}</b></span>`;
+  if (el.innerHTML !== h) el.innerHTML = h;
+}
+// --- every frame ---
+function updateSquad(dt) {
+  if (!TM()) { if (SQ.units.length || SQ.flags.length) sqClear(); return; }
+  const A = sqActors();
+  SQ.pProt = Math.max(0, SQ.pProt - dt);
+  if (match.state === 'playing') {
+    if (SQ.pResp > 0 && (SQ.pResp -= dt) <= 0) { SQ.pResp = 0; sqRespawnPlayer(); }
+    if (sqHost()) {
+      SQ.clock = Math.max(0, SQ.clock - dt); if (SQ.clock <= 0) sqCheckWin();
+      for (const t of [0, 1]) SQ.knowT[t] -= dt;
+      for (const u of SQ.units) {
+        if (u.dead) { if ((u.respawn -= dt) <= 0) sqPlace(u, sqSpawnPoint(u.team, u.k + ((Math.random() * 5) | 0))); continue; }
+        sqUnitUpdate(u, dt, A);
+      }
+      sqFlags(dt, A);
+    } else SQ.clock = Math.max(0, SQ.clock - dt);
+  }
+  if (NET.on && NET.conn) sqNet(dt);
+  // looks
+  const cam = camera.position; camera.updateMatrixWorld(); _sqPm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _sqFr.setFromProjectionMatrix(_sqPm);
+  for (const u of SQ.units) {
+    if (!sqHost()) sqGuestMove(u, dt);
+    u.mesh.position.copy(u.pos);
+    _sqSph.center.set(u.pos.x, u.pos.y + 1.1, u.pos.z); _sqSph.radius = 1.7; u.mesh.visible = _sqFr.intersectsSphere(_sqSph);
+    const cd = cam.distanceTo(u.pos); sqLod(u, cd > 35 ? 2 : cd > 18 ? 1 : 0);
+    if (u.death) { updateDeath(u.mesh, u.death, dt); continue; }
+    u.mesh.rotation.set(0, u.yaw, 0);
+    const far = cd > 45; u.skip = (u.skip || 0) + dt;
+    if (u.mesh.visible && (!far || u.skip > 0.1)) { animateBody(u.mesh, u.anim, match.state === 'playing' ? u.vel : _zero3, u.skip, { aim: !!u.tgt || u.fireT > 0 }); u.skip = 0; }
+    u.fireT = Math.max(0, u.fireT - dt);
+    u.mark.visible = true; u.mark.position.set(u.pos.x, 2.55, u.pos.z);
+  }
+  if (SQ.mateMark) { SQ.mateMark.visible = !!(NET.on && NET.conn && MATE.mesh.visible && !MATE.death); SQ.mateMark.position.set(MATE.mesh.position.x, MATE.mesh.position.y + 2.55, MATE.mesh.position.z); }
+  if (MATE.death && MATE.hp > 0) { MATE.death = null; resetPose(MATE.mesh); }
+  sqFlagVisuals(dt);
+  for (const e of SQ.feed) e.t -= dt; if (SQ.feed.length && SQ.feed[SQ.feed.length - 1].t <= 0) { SQ.feed.pop(); renderFeed(); }
+  if (curMap === 'district') { const px = player.pos.x, pz = player.pos.z; sun.position.set(px + 6, 30, pz + 4); sun.target.position.set(px, 0, pz); sun.target.updateMatrixWorld(); } // shadows follow you on the big map
+  sqHud();
+}
+// --- online co-op ---
+function sqNet(dt) {
+  if (NET.host) {
+    if (SQ.mateDmg > 0.5) { netSend({ t: 'qh', d: Math.round(SQ.mateDmg), by: SQ.mateBy }); SQ.mateDmg = 0; }
+    if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
+    const code = (c) => c === 'me' ? 'h' : c === 'mate' ? 'g' : c ? c.id : 0;
+    netSend({ t: 'q', u: SQ.units.map((u) => [u.id, Math.round(u.pos.x * 10), Math.round(u.pos.z * 10), Math.round(u.yaw * 100), Math.round(u.hp), (u.dead ? 1 : 0) | (u.fireT > 0 ? 2 : 0), u.tgt ? code(u.tgt.key) : 0, Math.round(u.vel.x * 10), Math.round(u.vel.z * 10)]),
+      s: SQ.score, c: Math.round(SQ.clock), f: SQ.flags.map((f) => [code(f.carrier), Math.round(f.pos.x * 10), Math.round(f.pos.z * 10), Math.round(f.dropT)]) });
+  } else {
+    if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
+    const list = Object.entries(SQ.qd).map(([id, [d, h]]) => [+id, Math.round(d), h]); if (list.length) { netSend({ t: 'qd', u: list }); SQ.qd = {}; }
+  }
+}
+function sqGuestSnap(d) {
+  if (!TM() || NET.host) return;
+  const dec = (c) => c === 'h' ? 'mate' : c === 'g' ? 'me' : SQ.units.find((u) => u.id === c) || null;
+  for (const r of d.u || []) {
+    const u = SQ.units.find((x) => x.id === r[0]); if (!u) continue;
+    u.net = { x: r[1] / 10, z: r[2] / 10, y: r[3] / 100 }; u.vel.set(netNum(r[7]) / 10, 0, netNum(r[8]) / 10);
+    if (!(SQ.qd[u.id])) u.hp = netNum(r[4], u.hp);
+    const dead = !!(r[5] & 1);
+    if (dead && !u.dead) { u.dead = true; u.death = startDeath(u.mesh, u.yaw); u.mark.visible = false; }
+    else if (!dead && u.dead) { u.dead = false; u.death = null; resetPose(u.mesh); u.pos.set(u.net.x, 0, u.net.z); }
+    u.gfire = !!(r[5] & 2); u.gtgt = r[6] ? dec(r[6]) : null;
+  }
+  if (Array.isArray(d.s)) { SQ.score = [netNum(d.s[0]), netNum(d.s[1])]; }
+  SQ.clock = netNum(d.c, SQ.clock);
+  (d.f || []).forEach((r, i) => { const f = SQ.flags[i]; if (!f) return; f.carrier = r[0] ? dec(r[0]) : null; f.pos.set(r[1] / 10, 0, r[2] / 10); f.dropT = netNum(r[3]); });
+}
+function sqGuestMove(u, dt) {
+  if (!u.net) return;
+  const tx = u.net.x, tz = u.net.z; if (Math.hypot(tx - u.pos.x, tz - u.pos.z) > 4) u.pos.set(tx, 0, tz); else { u.pos.x += (tx - u.pos.x) * Math.min(1, dt * 12); u.pos.z += (tz - u.pos.z) * Math.min(1, dt * 12); }
+  let dy = u.net.y - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); u.yaw += dy * Math.min(1, dt * 14);
+  if (u.gfire && !u.dead && u.gtgt && (u.gcd = (u.gcd || 0) - dt) <= 0) { // the host says this bot is shooting: show it
+    u.gcd = 0.2 + Math.random() * 0.1; u.anim.kick = 1; u.fireT = 0.25;
+    const tp = u.gtgt === 'me' ? player.pos : u.gtgt === 'mate' ? MATE.mesh.position : u.gtgt.pos, m = sqMuzzle(u), end = sqEye(tp, 1.3).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.2));
+    const cd = camera.position.distanceTo(m); if (cd < 75) tracer(m, end, u.team === 0 ? 0x20e3b2 : 0xff5ac8); if (cd < 70) sfx('shot', Math.max(0.06, 0.75 - cd / 80));
+  }
+}
+function sqOnNet(d) { // team-mode messages (both sides); returns true if handled
+  switch (d.t) {
+    case 'qr': if (!NET.host) { NET.qroster = d.u; if (TM()) sqApplyRoster(d.u); } return true;
+    case 'q': sqGuestSnap(d); return true;
+    case 'qh': if (!NET.host && TM() && match.state === 'playing' && player.hp > 0 && !(SQ.pProt > 0)) { const by = SQ.units.find((u) => u.id === d.by); SQ.lastBy = by || null; hurtPlayer(Math.min(200, Math.max(0, netNum(d.d))), (by ? by.pos : player.pos).clone(), false); } return true;
+    case 'qd': if (NET.host && TM()) for (const r of d.u || []) { const u = SQ.units.find((x) => x.id === r[0]); if (u && u.team === 1) sqDamageUnit(u, Math.min(400, Math.max(0, netNum(r[1]))), !!r[2], 'mate'); } return true;
+    case 'qk': if (!TM()) return true; MATE.death = startDeath(MATE.mesh, MATE.yaw); MATE.hp = 0; if (NET.host) sqMateDied(netNum(d.by, -1)); return true;
+    case 'qe': if (!NET.host) { SQ.feed.unshift({ a: netClean(d.a), at: d.at ? 1 : 0, b: netClean(d.b), bt: d.bt ? 1 : 0, t: 5 }); SQ.feed.length = Math.min(SQ.feed.length, 4); renderFeed(); } return true;
+    case 'qb': if (!NET.host && TM()) { banner(netClean(d.b, 60), netClean(d.s, 60)); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); } return true;
+    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; sqEnd(netNum(d.w, -1)); } return true;
+  }
+  return false;
+}
+// --- hit tests for your weapons (only the enemy team can be hit) ---
+function squadRay(o, d, maxT) {
+  const h2 = d.x * d.x + d.z * d.z; if (h2 < 1e-6) return null; let best = null;
+  for (const u of SQ.units) {
+    if (u.dead || u.team === 0) continue;
+    const t = ((u.pos.x - o.x) * d.x + (u.pos.z - o.z) * d.z) / h2; if (t < 0 || t > maxT || (best && t > best.t)) continue;
+    const p = o.clone().addScaledVector(d, t); if (Math.hypot(p.x - u.pos.x, p.z - u.pos.z) > 0.5 || p.y < u.pos.y || p.y > u.pos.y + 2.25) continue;
+    best = { t, point: p, head: p.y - u.pos.y > 1.72, unit: u };
+  }
+  return best;
+}
+function squadSweep(o, step, hitR) {
+  const len2 = step.lengthSq(); let best = null;
+  for (const u of SQ.units) { if (u.dead || u.team === 0) continue;
+    const c = new THREE.Vector3(u.pos.x, Math.max(u.pos.y + 0.3, Math.min(u.pos.y + 1.9, o.y)), u.pos.z), k = len2 > 1e-8 ? Math.max(0, Math.min(1, c.clone().sub(o).dot(step) / len2)) : 1, q = o.clone().addScaledVector(step, k);
+    const dd = Math.hypot(q.x - u.pos.x, q.z - u.pos.z); if (dd < 0.45 + hitR * 0.5 && q.y > u.pos.y - 0.1 && q.y < u.pos.y + 2.3 && (!best || k < best.k)) best = { k, point: q, head: q.y - u.pos.y > 1.72 }; }
+  return best;
+}
+function squadNearest(p, maxD = Infinity) { let b = null, bd = maxD; for (const u of SQ.units) { if (u.dead || u.team === 0) continue; const d = Math.hypot(u.pos.x - p.x, u.pos.z - p.z) + Math.max(0, Math.abs(p.y - (u.pos.y + 1.1)) - 1.1); if (d < bd) { bd = d; b = u; } } return b; }
+function squadSplash(point, radius, maxDmg, dir) {
+  let any = false; const src = point.clone().setY(Math.max(point.y, 0.3));
+  for (const u of [...SQ.units]) { if (u.dead || u.team === 0) continue; const c = sqEye(u.pos, 1.1), d = c.distanceTo(point); if (d > radius || blocked(src, c)) continue; any = true; squadDamage(u, maxDmg * (1 - 0.6 * d / radius), false, c, dir); }
+  return any;
+}
+function squadAssist(dir, maxAng) {
+  const o = aimOrigin(dir); let best = null, ba = maxAng;
+  for (const u of SQ.units) { if (u.dead || u.team === 0) continue; for (const y of [1.25, 1.85]) { const to = new THREE.Vector3(u.pos.x, u.pos.y + y, u.pos.z).sub(o), d = to.length(); if (d > 70) continue; const a = dir.angleTo(to.clone().normalize()); if (a < ba && !blocked(o, o.clone().addScaledVector(to, (d - 0.4) / d))) { ba = a; best = to; } } }
+  return best ? dir.clone().lerp(best.normalize(), 0.75).normalize() : dir;
+}
+function squadZone(z, dt) { // your acid / fire puddles burn enemy bots too
+  if ((z.utick = (z.utick || 0) - dt) > 0) return; z.utick = 0.5;
+  for (const u of SQ.units) if (!u.dead && u.team === 1 && (u.pos.x - z.x) ** 2 + (u.pos.z - z.z) ** 2 < z.r * z.r) squadDamage(u, z.dps * 0.5, false, sqEye(u.pos, 0.3), _UP);
+}
 function tick() {
   let dt = Math.min(0.05, clock.getDelta());
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; } // freeze-frame on heavy hits
@@ -7949,7 +8489,7 @@ function tick() {
     }
     updatePlayer(dt);
     updateBot(dt); netTick(dt); updateMate(dt);
-    if (!paused || NET.on) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); }
+    if (!paused || NET.on) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); updateSquad(dt); }
     updateHud();
   } else {
     // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
@@ -7983,6 +8523,7 @@ tick();
 
 // Debug/test hook
 window.__dustline = { BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+Object.assign(window.__dustline, { SQ, updateSquad: (dt) => updateSquad(dt), sqPath: (a, b) => sqPath(a, b), sqLOS: (a, b) => sqLOS(a, b), sqStart: () => sqStart(), squadDamage: (...a) => squadDamage(...a) }); // team modes test hook
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -7997,6 +8538,9 @@ function lbInit() {
 }
 function lbRefresh() {
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
+  { const sel = $('lbMap'); if (sel) { // team modes always play the big map: the picker shows it and locks
+    let o = sel.querySelector('option[value="district"]'); if (!o) { o = document.createElement('option'); o.value = 'district'; o.textContent = MAPS.district.name; o.hidden = true; sel.appendChild(o); }
+    if (m.team) { sel.value = 'district'; sel.disabled = true; } else if (sel.disabled) { sel.disabled = false; let p = 'random'; try { p = localStorage.getItem('deadair.mapPick') || 'random'; } catch (e) { /* storage unavailable */ } sel.value = MAPS[p] && !MAPS[p].big ? p : 'random'; } } }
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
   $('lbModeCount').textContent = Object.keys(MODES).length; $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModePips').innerHTML = Object.keys(MODES).map((id) => `<i class="${id === modeId ? 'on' : ''}"></i>`).join(''); $('lbModeBtn').style.setProperty('--mc', m.color);
   $('lbWpn').textContent = `WEAPON: ${w.name} · ${typeof nadesReady !== 'undefined' && nadesReady ? NADES[nadeId].name : ''} ✎`;
@@ -8578,6 +9122,7 @@ function detonate(n) {
   } else if (n.type === 'shock') {
     boostRing(p, 0x2bf0ff); boostRing(p.clone().setY(p.y + 0.5), 0x2bf0ff); starBurst(p.clone().setY(Math.max(0.6, p.y)), 0x2bf0ff, 1.2); sfx('zap', 1.2);
     if (!n.byBot && SW()) swarmSplash(p, 4.5, 25, dir);
+    if (!n.byBot && TM()) squadSplash(p, 4.5, 25, dir);
     if (!n.byBot && !bot.dead && botCenter().distanceTo(p) < 4.5 && !blocked(p.clone().setY(Math.max(p.y, 0.3)), botCenter())) { damageBot(25, false, botCenter(), dir); bot.stun = Math.max(bot.stun || 0, 1.3); bot.seeTime = 0; }
     if (pl(4.5)) { hurtPlayer(n.byBot ? 25 : 10, p, false); player.shockT = 1.5; }
   } else if (n.type === 'molotov') {
