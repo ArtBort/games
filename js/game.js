@@ -1834,17 +1834,17 @@ const match = { you: 0, bot: 0, round: 1, state: 'menu', timer: 0 };
 
 // STATIC ARCADE and FURNACE DEPOT: built on the same yard floor, kept apart from the shared street clutter by the walls
 const MAPS = {
-  yard: { name: 'LOCKDOWN YARD', jp: '封鎖ヤード', tag: 'TOWERS · CELL SHACK · CONTAINERS',
+  yard: { name: 'CELLBLOCK ZERO', jp: '独房ゼロ', tag: 'TOWERS · CELL SHACK · CONTAINERS',
     mood: { bg: 0x07080f, fog: 0x0f1222, hemi: [0x5c6aa8, 0x16131f], sun: 0x9aa8d8, ground: 0xffffff, pools: [[0xb6ff2e, -10, -8], [0x2bf0ff, 9, 9], [0xff2e93, -11, 10], [0xffa21a, 11, -9], [0xffd400, 0, 1], [0xff2e55, 0, -15]] } },
-  arcade: { name: 'STATIC ARCADE', jp: '雑音アーケード', tag: 'CABINET LANES · PRIZE COUNTER · DJ STAGES',
+  arcade: { name: 'LAST LIFE ARCADE', jp: '残機アーケード', tag: 'CABINET LANES · PRIZE COUNTER · DJ STAGES',
     mood: { bg: 0x0a0614, fog: 0x1c0b2c, hemi: [0x8a4cc8, 0x1a0f26], sun: 0xc8a0ff, ground: 0xc4b4ea, pools: [[0xff2e93, -9, -6], [0x2bf0ff, 9, 6], [0xb04cff, -12, 12], [0x2bf0ff, 12, -12], [0xff2e93, 0, 0], [0x7a5cff, 0, -16]] } },
-  furnace: { name: 'FURNACE DEPOT', jp: '溶鉱炉デポ', tag: 'BOILERS · PIPE RUNS · CATWALKS',
+  furnace: { name: 'MELTDOWN FOUNDRY', jp: 'メルトダウン鋳造所', tag: 'BOILERS · PIPE RUNS · CATWALKS',
     mood: { bg: 0x0e0606, fog: 0x26100a, hemi: [0xb0603a, 0x1e0c0a], sun: 0xffb070, ground: 0xecc8ae, pools: [[0xffa21a, -9, -9], [0xff5a1f, 9, 9], [0xffd400, -12, 8], [0xff2e2e, 12, -8], [0xffa21a, 0, 0], [0xffd400, 0, -16]] } },
-  crossing: { name: 'NEON CROSSING', jp: 'ネオン交差点', tag: 'TOWER BLOCKS · FOUR-WAY JUNCTION · PARKED CARS', city: true,
+  crossing: { name: 'PRIME TIME JUNCTION', jp: 'ゴールデン交差点', tag: 'TOWER BLOCKS · FOUR-WAY JUNCTION · PARKED CARS', city: true,
     mood: { bg: 0x05060c, fog: 0x0e1426, hemi: [0x4a5a98, 0x100e18], sun: 0x8fa0d8, ground: 0x8c8ca4, pools: [[0xff2e93, 0, -8], [0x2bf0ff, 0, 8], [0xffe03a, -9, 0], [0xb04cff, 9, 0], [0xff2e93, 15, -15], [0x2bf0ff, -15, 15]] } },
-  alleys: { name: 'BACK ALLEYS', jp: '路地裏', tag: 'NARROW LANES · DUMPSTERS · FIRE ESCAPES', city: true,
+  alleys: { name: 'BLACKOUT ALLEY', jp: '停電横丁', tag: 'NARROW LANES · DUMPSTERS · FIRE ESCAPES', city: true,
     mood: { bg: 0x050509, fog: 0x12101c, hemi: [0x5a4a88, 0x0e0c14], sun: 0x9a8ac8, ground: 0x84809a, pools: [[0xff7a1a, -11, -11], [0x2bf0ff, 11, 11], [0xff2e93, 0, 0], [0x3aff7a, 20, -10], [0xff7a1a, -20, 10], [0xb04cff, 0, -16]] } },
-  market: { name: 'MARKET STREET', jp: '商店街', tag: 'STALLS · SIDE STREETS · FOUNTAIN PLAZA', city: true,
+  market: { name: 'BARGAIN BIN BOULEVARD', jp: '特売通り', tag: 'STALLS · SIDE STREETS · FOUNTAIN PLAZA', city: true,
     mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },
 };
 {
@@ -2370,7 +2370,7 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
     if (nadesReady && !Object.keys(L.nades).length) issues.push(`throwable never used (${NADES[nadeId].name})`);
     if (Object.values(weapons).some((x) => !Number.isFinite(x.dmg) || x.hits > x.shots)) issues.push('odd weapon numbers (NaN or hits > shots)');
     if (result !== 'abandoned' && !m.waves && !m.gungame && !m.drones && match.you === match.bot) issues.push('ended level');
-    const rec = { v: 1, date: L.date, mode: match.mode, map: match.map || 'yard', length_s: len, result, winner: result === 'abandoned' ? 'none' : result === 'win' ? 'you' : 'rival',
+    const rec = { v: 1, date: L.date, mode: match.mode, map: match.map || 'yard', map_name: MAPS[match.map || 'yard']?.name, length_s: len, result, winner: result === 'abandoned' ? 'none' : result === 'win' ? 'you' : 'rival',
       score: `${match.you}-${match.bot}`, diff: match.baseDiff || 'normal',
       you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), weapon_name: m.gungame ? 'GUN GAME' : W().name, throwable: nadeId },
       rival: { name: rival.name, kind: rival.kind, mine: !!rival.mine },
@@ -2390,11 +2390,11 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
 }
 addEventListener('pagehide', () => { if (match.mlog && !match.mlog.done && ['countdown', 'playing', 'roundEnd'].includes(match.state)) mlogFinish('abandoned'); });
 function mlogCSV(all) {
-  const cols = ['date', 'mode', 'map', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'weapon_name', 'custom', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'stims_used', 'drone_score', 'drone_wave', 'drone_kills', 'drone_best_combo', 'issues'];
+  const cols = ['date', 'mode', 'map', 'map_name', 'map_vote', 'length_s', 'result', 'winner', 'score', 'diff', 'you_name', 'you_kind', 'you_weapon', 'you_throwable', 'rival_name', 'rival_kind', 'rival_mine', 'weapon', 'weapon_name', 'custom', 'kills', 'shots', 'hits', 'acc', 'dmg', 'heads', 'throws', 'stims_used', 'drone_score', 'drone_wave', 'drone_kills', 'drone_best_combo', 'issues'];
   const q = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const rows = [cols.join(',')];
   for (const r of all) for (const [w, x] of Object.entries(r.weapons || { '': {} }))
-    rows.push([r.date, r.mode, r.map, r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.name || w, x.custom ? 'yes' : '', x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
+    rows.push([r.date, r.mode, r.map, MAPS[r.map]?.name || r.map_name || r.map, r.map_vote || '', r.length_s, r.result, r.winner, r.score, r.diff, r.you?.name, r.you?.kind, r.you?.weapon, r.you?.throwable, r.rival?.name, r.rival?.kind, r.rival?.mine, w, x.name || w, x.custom ? 'yes' : '', x.kills, x.shots, x.hits, x.acc, x.dmg, x.heads,
       Object.entries(r.throwables || {}).map(([k, n]) => `${k}:${n}`).join(' '), r.stims_used ?? '', r.drones?.score ?? '', r.drones?.wave ?? '', r.drones?.kills ?? '', r.drones?.best_combo ?? '', (r.issues || []).join(' | ')].map(q).join(','));
   return rows.join('\n');
 }
@@ -2404,6 +2404,12 @@ function mlogDownload(kind) {
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: kind === 'csv' ? 'text/csv' : 'application/x-ndjson' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { /* blocked */ }
   navigator.clipboard?.writeText(txt).catch(() => {});
   $('stMsg').textContent = `Saved ${name} (${all.length} matches). Also copied to the clipboard.`;
+}
+function mapVoteTable(all) { // played / wins / thumbs per map, most wanted first
+  const V = mapVotesLoad(), P = {}; for (const r of all) { const p = (P[r.map || 'yard'] = P[r.map || 'yard'] || { n: 0, w: 0 }); p.n++; if (r.result === 'win') p.w++; }
+  const rows = Object.keys(MAPS).map((k) => { const v = V[k] || {}, up = v.up || 0, dn = v.down || 0; return { k, up, dn, net: up - dn, n: P[k]?.n || 0, w: P[k]?.w || 0 }; }).sort((a, b) => b.net - a.net || b.up - a.up || b.n - a.n);
+  return `<h4>MAP VOTES (MOST WANTED FIRST)</h4><table><thead><tr><th>MAP</th><th>👍</th><th>👎</th><th>SCORE</th><th>LIKED</th><th>PLAYED</th><th>WINS</th></tr></thead><tbody>` +
+    rows.map((x) => `<tr><td>${MAPS[x.k].name}</td><td>${x.up}</td><td>${x.dn}</td><td><b>${x.net > 0 ? '+' : ''}${x.net}</b></td><td>${x.up + x.dn ? Math.round(100 * x.up / (x.up + x.dn)) + '%' : '—'}</td><td>${x.n}</td><td>${x.w}</td></tr>`).join('') + '</tbody></table>';
 }
 function renderStatsView() {
   const all = mlogLoad(), W = {}, M = {}, N = {}; let picks = {}; try { picks = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); } catch (e) { /* none */ }
@@ -2417,9 +2423,10 @@ function renderStatsView() {
   const wname = (w) => (WEAPONS[w]?.name || names[w] || w) + (w.startsWith('g_') ? ' (homemade)' : '');
   const unusedW = GEAR_ORDER.filter((w) => !(W[w]?.shots)), unusedN = NADE_ORDER.filter((n) => !N[n]);
   const recent = all.slice(-30).reverse().filter((r) => (r.issues || []).length).slice(0, 8);
-  $('stBody').innerHTML = !all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' :
+  $('stBody').innerHTML = !all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' + mapVoteTable(all) :
     `<h4>WIN RATE PER MODE</h4><table><thead><tr><th>MODE</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th><th>LEFT EARLY</th></tr></thead><tbody>` +
     Object.entries(M).map(([k, x]) => `<tr><td>${MODES[k]?.name || k}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pct(x.w, x.n - x.ab)}</b></td><td>${x.ab}</td></tr>`).join('') + `</tbody></table>
+    ${mapVoteTable(all)}
     <h4>TOTALS PER WEAPON</h4><table><thead><tr><th>WEAPON</th><th>MATCHES</th><th>PICKED</th><th>KILLS</th><th>SHOTS</th><th>HITS</th><th>ACC</th><th>DAMAGE</th></tr></thead><tbody>` +
     Object.entries(W).sort((a, b) => b[1].kills - a[1].kills).map(([w, x]) => `<tr><td>${wname(w)}</td><td>${x.matches}</td><td>${picks['w:' + w] || 0}</td><td><b>${x.kills}</b></td><td>${x.shots}</td><td>${x.hits}</td><td>${pct(x.hits, x.shots)}</td><td>${Math.round(x.dmg)}</td></tr>`).join('') + `</tbody></table>
     <h4>THROWABLES</h4><p>${NADE_ORDER.map((n) => `${NADES[n].name}: ${N[n] || 0} thrown, picked ${picks['n:' + n] || 0}×`).join(' · ')}</p>
@@ -2428,6 +2435,27 @@ function renderStatsView() {
   $('stCount').textContent = `${all.length} MATCHES LOGGED`;
 }
 function commitMatch(won) { mlogFinish(won ? 'win' : 'loss'); if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
+// MAP VOTES: thumbs up/down after each match, tallied per map in localStorage (deadair.mapvotes) and written into the match log
+const MAPVOTE_KEY = 'deadair.mapvotes';
+function mapVotesLoad() { try { const o = JSON.parse(localStorage.getItem(MAPVOTE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+function mapVote(v) { // v: 'up' | 'down'; pressing again or switching moves your one vote for this match
+  const id = match.map || curMap, prev = match.mapVote; if (!MAPS[id] || prev === v) return;
+  try {
+    const all = mapVotesLoad(), t = (all[id] = all[id] || { up: 0, down: 0 });
+    if (prev) t[prev] = Math.max(0, (t[prev] || 0) - 1);
+    t[v] = (t[v] || 0) + 1; localStorage.setItem(MAPVOTE_KEY, JSON.stringify(all));
+    const log = mlogLoad(), last = log[log.length - 1];
+    if (last && match.mlog && last.date === match.mlog.date) { last.map_vote = v; localStorage.setItem(MLOG_KEY, JSON.stringify(log)); }
+  } catch (e) { /* storage unavailable */ }
+  match.mapVote = v; uiSound('click'); renderMapVote();
+}
+function renderMapVote() {
+  const M = MAPS[match.map || curMap]; if (!M) return;
+  $('pmMapName').textContent = M.name;
+  $('pmUp').classList.toggle('on', match.mapVote === 'up'); $('pmDown').classList.toggle('on', match.mapVote === 'down');
+  $('pmVoteMsg').textContent = match.mapVote ? 'VOTE COUNTED' : '';
+}
+$('pmUp').onclick = () => mapVote('up'); $('pmDown').onclick = () => mapVote('down');
 // After the final round: REMATCH, CHANGE WEAPONS or MAIN MENU (the board stays up until you pick)
 function showPostMatch() {
   match.post = true; banner(''); setPaused(false); player.mouseDown = false; touch.mx = touch.my = 0;
@@ -2443,6 +2471,7 @@ function showPostMatch() {
     else { if (won) $('pmTitle').textContent = 'CHAMPION'; tour.stage = 0; tour.beaten = []; tour.pts = 0; again = 'NEW TOURNAMENT'; }
   }
   $('pmRematch').innerHTML = `${again} <span>▶</span>`;
+  match.mapVote = null; renderMapVote();
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
@@ -7001,7 +7030,7 @@ $('openStats').onclick = () => { lbOpen('stats'); lbTab('settings'); };
 $('stJson').onclick = () => mlogDownload('jsonl'); $('stCsv').onclick = () => mlogDownload('csv');
 $('stBack').onclick = () => lbOpen('settings');
 $('stClear').onclick = () => { if ($('stClear').dataset.c !== '1') { $('stClear').dataset.c = '1'; $('stClear').textContent = 'CONFIRM CLEAR?'; setTimeout(() => { $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; }, 3000); return; }
-  try { localStorage.removeItem(MLOG_KEY); localStorage.removeItem(PICK_KEY); } catch (e) { /* storage unavailable */ } $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; renderStatsView(); };
+  try { localStorage.removeItem(MLOG_KEY); localStorage.removeItem(PICK_KEY); localStorage.removeItem(MAPVOTE_KEY); } catch (e) { /* storage unavailable */ } $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; renderStatsView(); };
 document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
 // one tab system: the bar is always on top, any tab jumps straight to any other, ✕ / Esc / BACK all return to the lobby
 let lbCur = 'lobby';

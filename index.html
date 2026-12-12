@@ -479,6 +479,9 @@
   #postMatch { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%) rotate(-1deg); z-index: 30; pointer-events: auto; text-align: center; background: rgba(20,16,30,.96); border: 3px solid #fff; box-shadow: 7px 7px 0 #ff2e93; padding: 10px 22px 8px; color: #fff; }
   #postMatch h2 { margin: 0; font-family: var(--disp); font-weight: normal; font-size: clamp(26px, 3.6vw, 44px); transform: skewX(-8deg); text-shadow: 3px 3px 0 #000; } #postMatch h2.won { color: #7dffc4; } #postMatch h2.lost { color: #ff2e55; }
   #postMatch p { margin: 2px 0 10px; font-family: var(--mono); font-size: 14px; letter-spacing: 1px; } #postMatch small { display: block; margin-top: 6px; font-family: var(--jp); font-size: 10px; color: #ffffff88; }
+  .pm-vote { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 0 0 9px; font-family: var(--mono); font-size: 13px; letter-spacing: 1px; } .pm-vote b { color: #ffe03a; font-weight: normal; }
+  #postMatch .pm-vote button { font-size: 18px; line-height: 1; padding: 3px 12px; background: #2a2440; border: 2px solid #ffffff55; color: #fff; cursor: pointer; transform: none; box-shadow: none; filter: grayscale(.6); } #postMatch .pm-vote button.on { background: #ffe03a; border-color: #fff; filter: none; } #pmDown.on { background: #ff2e55 !important; }
+  .pm-vote em { min-width: 98px; text-align: left; font-style: normal; font-size: 11px; color: #7dffc4; }
   .pm-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .pm-row button { font-family: var(--disp); font-style: normal; font-size: 20px; padding: 5px 18px; border: 3px solid #14101e; cursor: pointer; transform: skewX(-8deg); box-shadow: 4px 4px 0 #0a0616; }
   #pmRematch { background: #ffe03a; color: #14101e; } #pmRematch span { color: #ff2e93; } #pmWeapons { background: #2bf0ff; color: #14101e; } #pmMenu { background: #fff; color: #14101e; }
@@ -1131,6 +1134,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
   <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div><div id="nadeHud"></div></div>
   <div id="postMatch" class="hidden"><h2 id="pmTitle">PARDON GRANTED</h2><p id="pmSub"></p>
+    <div class="pm-vote"><span>RATE <b id="pmMapName"></b></span><button id="pmUp" type="button" aria-label="Thumbs up for this map">👍</button><button id="pmDown" type="button" aria-label="Thumbs down for this map">👎</button><em id="pmVoteMsg"></em></div>
     <div class="pm-row"><button id="pmRematch" type="button">REMATCH <span>▶</span></button><button id="pmWeapons" type="button">CHANGE WEAPONS</button><button id="pmMenu" type="button">◀ MAIN MENU</button></div><small>試合終了 · MATCH OVER</small></div>
   <div id="beatPop" class="ink"></div>
   <div id="flashFx"></div>
