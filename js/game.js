@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js'; // all sound lives in js/audio.js
 
 // ---------- Config ----------
 const ARENA = 30;              // half-size of the square arena
@@ -807,74 +808,7 @@ function blocked(from, to) {
 
 // ---------- Audio (synthesized) ----------
 let actx = null;
-function sfx(type, vol = 1) {
-  if (!actx) return;
-  const t = actx.currentTime;
-  if (WSFX[type]) { WSFX[type](t, vol); return; }
-  if (type === 'shot') {
-    const len = 0.18, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-    const src = actx.createBufferSource(); src.buffer = buf;
-    const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
-    const g = actx.createGain(); g.gain.value = 0.35 * vol;
-    src.connect(f).connect(g).connect(actx.destination); src.start(t);
-  } else if (type === 'boom' || type === 'splash') { // low thump / wet hiss
-    const o = actx.createOscillator(), g = actx.createGain(); o.type = type === 'boom' ? 'sine' : 'triangle';
-    o.frequency.setValueAtTime(type === 'boom' ? 120 : 520, t); o.frequency.exponentialRampToValueAtTime(type === 'boom' ? 40 : 140, t + 0.25);
-    g.gain.setValueAtTime(0.25 * vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.32);
-  } else if (type === 'clang') { // metallic impact: inharmonic ringing partials + a hard click
-    for (const [f, a, d] of [[1870, 0.09, 0.28], [2630, 0.06, 0.2], [4210, 0.04, 0.12], [620, 0.08, 0.1]]) {
-      const o = actx.createOscillator(), g = actx.createGain(); o.type = f === 620 ? 'square' : 'sine'; o.frequency.value = f * (0.97 + Math.random() * 0.06);
-      g.gain.setValueAtTime(a * vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + d); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + 0.02);
-    }
-  } else if (type === 'disc' || type === 'flash' || type === 'pon') { // scratch / flash whine / capsule pop
-    const o = actx.createOscillator(), g = actx.createGain(); o.type = type === 'disc' ? 'sawtooth' : 'sine';
-    const [a, b] = { disc: [300, 1400], flash: [900, 3200], pon: [700, 350] }[type];
-    o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + 0.12);
-    g.gain.setValueAtTime(0.07 * vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.18);
-  } else {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type === 'hit' || type === 'magout' || type === 'magin' || type === 'rack' ? 'square' : 'sine';
-    o.frequency.value = { hit: 900, head: 1400, magout: 420, magin: 760, rack: 1500 }[type] ?? 220;
-    g.gain.setValueAtTime(0.08 * vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.1);
-  }
-}
-
-// Weapon voices: each gun has its own signature (all synthesized, no samples)
-function noiseBurst(t, len, pow, ftype, f0, f1, gain, q = 1) {
-  const buf = actx.createBuffer(1, Math.max(1, actx.sampleRate * len), actx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, pow);
-  const src = actx.createBufferSource(); src.buffer = buf;
-  const f = actx.createBiquadFilter(); f.type = ftype; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + len);
-  const g = actx.createGain(); g.gain.value = gain; src.connect(f).connect(g).connect(actx.destination); src.start(t);
-}
-function tone(t, type, f0, f1, len, gain, delay = 0) {
-  const o = actx.createOscillator(), g = actx.createGain(); o.type = type;
-  o.frequency.setValueAtTime(f0, t + delay); o.frequency.exponentialRampToValueAtTime(f1, t + delay + len);
-  g.gain.setValueAtTime(0.0001, t); g.gain.setValueAtTime(gain, t + delay); g.gain.exponentialRampToValueAtTime(0.0008, t + delay + len);
-  o.connect(g).connect(actx.destination); o.start(t + delay); o.stop(t + delay + len + 0.02);
-}
-const WSFX = {
-  slide: (t, v) => { noiseBurst(t, 0.45, 1.2, 'bandpass', 900, 300, 0.22 * v, 0.8); }, // grit scrape
-  hop: (t, v) => { noiseBurst(t, 0.08, 3, 'lowpass', 1200, 300, 0.18 * v); tone(t, 'sine', 140, 70, 0.08, 0.1 * v); }, // boot push-off
-  rifle: (t, v) => { noiseBurst(t, 0.12, 3, 'lowpass', 3200, 500, 0.5 * v); tone(t, 'square', 160, 60, 0.07, 0.12 * v); tone(t, 'sine', 90, 40, 0.1, 0.18 * v); }, // punchy rifle crack
-  smg: (t, v) => { noiseBurst(t, 0.07, 3, 'bandpass', 2600, 900, 0.4 * v, 1.2); tone(t, 'square', 240, 110, 0.04, 0.08 * v); }, // fast rattle
-  plasma: (t, v) => { tone(t, 'sawtooth', 900, 240, 0.11, 0.07 * v); tone(t, 'sine', 1800, 500, 0.08, 0.06 * v); noiseBurst(t, 0.05, 2, 'highpass', 3000, 6000, 0.08 * v); }, // energy spit
-  slug: (t, v) => { noiseBurst(t, 0.55, 2.5, 'lowpass', 1400, 120, 0.7 * v); tone(t, 'sine', 90, 32, 0.5, 0.45 * v); tone(t, 'square', 260, 80, 0.06, 0.08 * v); }, // cannon thump + body
-  crank: (t, v) => { for (const [d, f] of [[0, 1300], [0.07, 900], [0.16, 1600]]) tone(t, 'square', f, f * 0.7, 0.04, 0.05 * v, d); noiseBurst(t + 0.16, 0.08, 1, 'highpass', 2000, 3000, 0.12 * v); }, // ratchet + breech slam
-  rail: (t, v) => { noiseBurst(t, 0.16, 4, 'highpass', 5000, 1500, 0.5 * v); tone(t, 'sawtooth', 3400, 420, 0.28, 0.09 * v); tone(t, 'sine', 160, 50, 0.22, 0.25 * v); }, // supersonic crack + zip
-  railCharge: (t, v) => { tone(t, 'sine', 420, 2600, 0.3, 0.07 * v); tone(t, 'triangle', 210, 1300, 0.3, 0.04 * v); }, // coil whine
-  orb: (t, v) => { tone(t, 'square', 180, 640, 0.16, 0.08 * v); tone(t, 'sine', 90, 260, 0.18, 0.2 * v); noiseBurst(t, 0.1, 2, 'bandpass', 900, 2400, 0.12 * v, 3); }, // plasma thwoop
-  orbPop: (t, v) => { tone(t, 'sine', 520, 90, 0.2, 0.16 * v); noiseBurst(t, 0.14, 3, 'bandpass', 2600, 600, 0.25 * v, 2); },
-  glob: (t, v) => { noiseBurst(t, 0.22, 1.5, 'bandpass', 2400, 500, 0.35 * v, 2); tone(t, 'triangle', 340, 110, 0.2, 0.12 * v); }, // pressurized pfft
-  splat: (t, v) => { noiseBurst(t, 0.3, 2, 'lowpass', 1800, 300, 0.35 * v); tone(t, 'sine', 220, 70, 0.2, 0.14 * v); noiseBurst(t + 0.05, 0.6, 1, 'highpass', 3000, 5000, 0.05 * v); }, // wet slap + hiss
-  flak: (t, v) => { noiseBurst(t, 0.3, 3, 'lowpass', 4200, 400, 0.75 * v); tone(t, 'sine', 120, 45, 0.2, 0.3 * v); for (let i = 0; i < 4; i++) tone(t, 'square', 2400 + i * 500, 1600, 0.03, 0.02 * v, 0.03 + i * 0.025); }, // blast + rattling shrapnel
-  zap: (t, v) => { const f = 90 + Math.random() * 40; tone(t, 'sawtooth', f, f * 1.1, 0.1, 0.05 * v); noiseBurst(t, 0.08, 1, 'bandpass', 3000 + Math.random() * 2000, 2000, 0.07 * v, 4); }, // live-wire buzz
-  vent: (t, v) => { noiseBurst(t, 0.9, 1, 'highpass', 4000, 1200, 0.18 * v); tone(t, 'sine', 900, 300, 0.4, 0.05 * v); }, // steam vent
-};
+// Sound effects, music and volume: see js/audio.js
 
 // ---------- Rival character: "VOLT", an original street skater ----------
 // Character shading: hard 3-band toon ramp + high self-illumination + a crisp rim light so fighters pop off dark backdrops.
@@ -1597,13 +1531,13 @@ const MC_CLIPS = []; // MC DECIBEL clips (audio/mc) are no longer loaded: the Wa
 const clipBuf = {}; let clipSrc = null, mcBus = null;
 function loadVoice() {
   if (!actx || mcBus) return;
-  mcBus = actx.createGain(); mcBus.gain.value = 1.0; mcBus.connect(actx.destination);
+  mcBus = actx.createGain(); mcBus.gain.value = 1.0; mcBus.connect(voiceOut());
   for (const id of MC_CLIPS) {
     fetch(`audio/mc/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
   }
   loadWarden();
 }
-function wakeAudio() { if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } } actx.resume?.(); loadVoice(); }
+function wakeAudio() { actx = initAudio(); if (actx) loadVoice(); }
 function say(id) { // MC DECIBEL retired: old cues route to the Warden, the rest stay silent
   const w = WMAP[id] || (WARDEN_IDS.includes(id) ? id : null); if (w) wardenSay(w, { urgent: true });
 }
@@ -1642,7 +1576,7 @@ function wardenSay(id, { urgent = false, start = false } = {}) {
   caster.talk = warden.on;
   if (!caster.voice || !actx || !buf) return true;
   try { clipSrc?.stop(); } catch (e) { /* not playing */ }
-  const src = actx.createBufferSource(); src.buffer = buf; src.connect(warden.an); warden.an.connect(mcBus); src.start();
+  const src = actx.createBufferSource(); src.buffer = buf; src.connect(warden.an); warden.an.connect(mcBus); src.start(); duckMusic(buf.duration + 0.3);
   caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
   clipSrc = src; return true;
 }
@@ -2349,8 +2283,7 @@ function startMatch(diff, mode = 'duel') {
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
   document.body.classList.add('ingame'); if (IS_TOUCH) $('touch').classList.remove('hidden');
   paused = false;
-  if (!actx) { try { actx = new AudioContext(); } catch (e) { /* no audio */ } }
-  actx?.resume?.(); loadVoice(); stopVoice(); warden.on = 0; caster.talk = 0;
+  actx = initAudio(); if (actx) loadVoice(); stopVoice(); warden.on = 0; caster.talk = 0;
   resetRound();
 }
 // ---------- Background weapon stats, per player preset (saved convict or preset fighter) ----------
@@ -2677,11 +2610,11 @@ function tryJump() {
     player.vel.x -= Math.min(0, into) * w.nx; player.vel.z -= Math.min(0, into) * w.nz; // cancel the push into the wall, keep the run along it
     player.vel.x += w.nx * MOVE.wallJumpOut; player.vel.z += w.nz * MOVE.wallJumpOut;
     const sp = Math.hypot(player.vel.x, player.vel.z), cap = Math.max(run, MOVE.sprint) * 1.15; if (sp > cap) { player.vel.x *= cap / sp; player.vel.z *= cap / sp; }
-    player.vy = MOVE.wallJumpUp; player.runJump = true; boostRing(player.pos, 0xffe03a); dustPuff(new THREE.Vector3(player.pos.x - w.nx * PLAYER_R, player.pos.y + 1, player.pos.z - w.nz * PLAYER_R), 4, 0.14); sfx('hop'); addShake(0.03);
+    player.vy = MOVE.wallJumpUp; player.runJump = true; boostRing(player.pos, 0xffe03a); dustPuff(new THREE.Vector3(player.pos.x - w.nx * PLAYER_R, player.pos.y + 1, player.pos.z - w.nz * PLAYER_R), 4, 0.14); jumpSound(1.1); addShake(0.03);
     return;
   }
   player.jumpBuf = 0; player.coyote = 0;
-  player.vy = MOVE.jump * (player.slide > 0 ? 0.92 : 1); boostRing(player.pos); sfx('hop');
+  player.vy = MOVE.jump * (player.slide > 0 ? 0.92 : 1); boostRing(player.pos); jumpSound();
   const run = Math.hypot(player.vel.x, player.vel.z); if (run > MOVE.walk + 0.5) { player.vel.x *= 1.12; player.vel.z *= 1.12; player.runJump = true; } // running jump: carry the speed further
   if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(MOVE.slideJump); player.runJump = true; beatPop('SLIDE JUMP'); } // slide-jump: keeps the slide speed plus a kick
 }
@@ -2693,7 +2626,7 @@ function slideOrCrouch() {
     player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd;
     player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize();
     player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat, MOVE.slide));
-    player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2); sfx('slide');
+    player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2);
   } else player.crouch = !player.crouch;
 }
 addEventListener('keydown', (e) => {
@@ -2981,7 +2914,7 @@ function updatePlayer(dt) {
     player.vel.set(0, 0, 0); player.vy = 0;
     if (u >= 1) { player.climb = null; player.ground = k.top; const f = new THREE.Vector3(k.x - k.x0, 0, k.z - k.z0).normalize(); player.vel.copy(f).multiplyScalar(MOVE.walk * 0.8); }
     player.camY = player.camY == null ? player.pos.y : player.camY + (player.pos.y - player.camY) * Math.min(1, dt * 16);
-    camera.position.set(player.pos.x, player.camY + player.eye, player.pos.z); camera.rotation.set(player.pitch, player.yaw, 0); return;
+    camera.position.set(player.pos.x, player.camY + player.eye, player.pos.z); camera.rotation.set(player.pitch, player.yaw, 0); slideLoop(false); return;
   }
   player.coyote = grounded ? MOVE.coyote : Math.max(0, (player.coyote || 0) - dt);
   if (player.slide > 0) { // slide: momentum bleeds off, a little steering
@@ -3009,15 +2942,18 @@ function updatePlayer(dt) {
   if (player.pos.y + BODY_H > ceil && player.vy > 0) { player.vy = 0; player.pos.y = ceil - BODY_H; }
   const gnd = groundAt(player.pos.x, player.pos.z, player.pos.y, PLAYER_R, reach);
   if (player.pos.y <= gnd) {
-    if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); }
+    if (player.vy < -2.5) { player.land = 0.16; dustPuff(player.pos, 4, 0.16); landSound(-player.vy); }
     if (player.slideBuf > 0 && player.air) { // landed with a slide queued: go straight into it, carrying the jump speed
       const flat = Math.hypot(player.vel.x, player.vel.z); player.slideBuf = 0;
-      if (flat > MOVE.walk * 0.6) { player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd; player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize(); player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat * MOVE.landSlide, MOVE.slide)); player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2); sfx('slide'); beatPop('JUMP SLIDE'); }
+      if (flat > MOVE.walk * 0.6) { player.slide = MOVE.slideT; player.slideCd = MOVE.slideT + MOVE.slideCd; player.slideDir = new THREE.Vector3(player.vel.x, 0, player.vel.z).normalize(); player.vel.copy(player.slideDir).multiplyScalar(Math.max(flat * MOVE.landSlide, MOVE.slide)); player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2); beatPop('JUMP SLIDE'); }
     }
     if (gnd - player.pos.y > 0.35 && !grounded) sfx('hop', 0.5); // mantled up onto a ledge
     player.pos.y = gnd; player.vy = 0;
   }
   player.ground = gnd; player.air = player.pos.y > gnd + 0.02;
+  { const flat = Math.hypot(player.vel.x, player.vel.z); // movement audio: footsteps while on foot, scrape loop while sliding
+    slideLoop(player.slide > 0 && !player.air && player.hp > 0, flat);
+    footsteps(dt, flat, !player.air && !(player.slide > 0) && player.hp > 0 && canMove); }
   player.land = Math.max(0, (player.land || 0) - dt);
   player.camY = player.camY == null || Math.abs(player.camY - player.pos.y) > 3 ? player.pos.y : player.camY + (player.pos.y - player.camY) * Math.min(1, dt * (player.pos.y > player.camY ? 14 : 30));
 
@@ -5207,32 +5143,6 @@ function updateMelee(dt) {
 }
 const STAT_NAMES = ['DAMAGE', 'FIRE RATE', 'RANGE', 'HANDLING'];
 const lo = { sel: 0, open: false, rdr: null, scene: null, cam: null, holder: null, model: null, spring: 0, t: 0, labels: [] };
-function uiSound(type) {
-  if (!actx) { try { actx = new AudioContext(); } catch (e) { return; } }
-  actx.resume?.(); const t = actx.currentTime;
-  if (type === 'scratch') { // vinyl scratch: band-passed noise with a fast pitch swoop
-    const len = 0.22, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / d.length) * Math.PI);
-    const src = actx.createBufferSource(); src.buffer = buf;
-    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
-    f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(3200, t + 0.08); f.frequency.exponentialRampToValueAtTime(400, t + 0.2);
-    const g = actx.createGain(); g.gain.value = 0.5;
-    src.connect(f).connect(g).connect(actx.destination); src.start(t);
-  } else if (type === 'static') { // CRT static burst: high-passed white noise
-    const len = 0.35, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-    const src = actx.createBufferSource(); src.buffer = buf;
-    const f = actx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1400;
-    const g = actx.createGain(); g.gain.value = 0.18;
-    src.connect(f).connect(g).connect(actx.destination); src.start(t);
-  } else { // cassette click: two short clacks
-    for (const [dt, fr] of [[0, 1800], [0.045, 900]]) {
-      const o = actx.createOscillator(), g = actx.createGain(); o.type = 'square'; o.frequency.value = fr;
-      g.gain.setValueAtTime(0.06, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.03);
-      o.connect(g).connect(actx.destination); o.start(t + dt); o.stop(t + dt + 0.04);
-    }
-  }
-}
 function svg(inner, vb = '0 0 64 40') { return `<svg viewBox="${vb}" aria-hidden="true">${inner}</svg>`; }
 function buildLoadoutList() {
   $('loList').innerHTML = GEAR_ORDER.map((id, i) => {
