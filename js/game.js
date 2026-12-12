@@ -2504,12 +2504,12 @@ function resetRound() {
   deathTv(false); player.leanA = 0; bot.leanA = 0; bot.leans = 0; player.meleeT = 0; player.meleeSwing = 0; bot.meleeCd = 0;
   if (match.state !== 'menu') restorePrimary();
   let flip = match.round % 2 === 0; // swap sides each round
-  if (NET.on && !NET.host) flip = !flip; // online: the guest starts where the host's rival stands
+  if (NET.on && !NET.host && !coop()) flip = !flip; // online: the guest starts where the host's rival stands
   const ps = SPAWNS[flip ? 1 : 0], bs = SPAWNS[flip ? 0 : 1];
   Object.assign(player, { hp: MAX_HP, ammo: magSize(), orbChain: 0, tether: 0, tetherOff: 0, railCharge: 0, slugRun: 0, reload: 0, cd: 0, vy: 0, yaw: ps.yaw, pitch: 0, recoil: 0 });
   if (nadesReady) { player.nades = NADE_COUNT; bot.nades = NADE_COUNT; bot.nadeCd = 4; clearNades(); }
   if (match.round === 1 || !MODE().waves) { player.stims = STIM.count; } player.stimJab = 0; player.stimHeal = 0; bot.stims = STIM.count; bot.stimHeal = 0; bot.stimCd = 0; // STIM PACKS
-  player.pos.set(ps.x, 0, ps.z); player.vel.set(0, 0, 0); player.ground = 0; player.camY = null; player.air = false;
+  player.pos.set(ps.x + (NET.on && coop() ? (NET.host ? -1.5 : 1.5) : 0), 0, ps.z); player.vel.set(0, 0, 0); player.down = false; player.ground = 0; player.camY = null; player.air = false;
   bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   clearProjs();
@@ -2574,7 +2574,8 @@ function setBoard(on) { if (on) renderBoard(); $('board').classList.toggle('hidd
 // ---------- Random rival: a new AI convict (look, name, gear) every match ----------
 const rival = { name: 'VOLT', tag: 'INMATE #0001 · GRID SABOTAGE', css: ['#ff2e93', '#14101e', '#ffe03a'] };
 function rollRival() {
-  if (NET.on) { netDressRival(); return; } // online: the rival is your friend's convict
+  if (NET.on && !coop()) { netDressRival(); return; } // online duel: the rival is your friend's convict
+  if (NET.on && coop() && !NET.host) { if (NET.erival) coopApplyRival(NET.erival); return; } // co-op guest: the host picks the enemies
   let f, name;
   const presets = Object.keys(FIGHTERS).filter((id) => id !== 'custom' && id !== fighterId);
   const mine = roster.filter((e) => !(fighterId === 'custom' && e.id === rosterSlot)); // your own convicts, never the one you're playing
@@ -2592,6 +2593,7 @@ function rollRival() {
   rival.f = f; if (MODE().gungame) w = GG[Math.min(GG.length - 1, match.bot || 0)];
   dressBot(w);
   $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
+  coopSendRival();
 }
 function dressBot(w) { // (re)build the rival's body holding weapon w
   bot.gun = WEAPONS[w] ? w : null; // its magazine and reload follow the gun it carries
@@ -2632,7 +2634,7 @@ function waveScale() { // ENDLESS WAVES: every rival a bit tougher than the last
   bot.waveK = Math.min(1.5, 1 + 0.04 * k); bot.hp = Math.round(MODE().hp * Math.min(1.7, 1 + 0.06 * k));
 }
 function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight (GUN GAME: same rival respawns)
-  if (NET.on) { // online GUN GAME: your friend respawns on their side; just bring the body back
+  if (NET.on && !coop()) { // online GUN GAME: your friend respawns on their side; just bring the body back
     Object.assign(bot, { hp: MODE().hp, dead: false, death: null }); NET.botHp = bot.hp; NET.tgt = null; resetPose(botMesh); botMesh.visible = true; botMesh.rotation.set(0, bot.yaw, 0); match.lowBot = false; return;
   }
   if (!MODE().gungame) rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
@@ -2644,7 +2646,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
   if (MODE().gungame) { bot.diff = DIFF[match.baseDiff || 'normal']; bot.waveK = 1; return; }
-  waveScale();
+  waveScale(); coopSendRival();
   banner(rival.name); hype(0.5, 'pink'); sfx('boom', 0.8);
   setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
 }
@@ -2859,6 +2861,7 @@ function showPostMatch() {
   $('postMatch').classList.remove('hidden');
 }
 function leaveMatch(then) {
+  MATE.mesh.visible = false; player.down = false;
   if (NET.on) { NET.on = false; if (!NET.quiet) netSend({ t: 'lobby' }); NET.quiet = false; }
   deathTv(false); restorePrimary();
   setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
@@ -2885,7 +2888,9 @@ function deathTv(on) {
   })(0);
 }
 function endRound(playerWon) {
-  if (NET.on && !playerWon) { netFlush(); netSend({ t: 'died' }); }
+  if (NET.on && !playerWon && !coop()) { netFlush(); netSend({ t: 'died' }); }
+  if (coop() && !playerWon && !NET.overForce && coopDown()) return; // co-op: down, not out (unless the friend is down too)
+  if (coop() && playerWon && NET.host) { netSend({ t: 'wv', n: match.you + 1 }); coopRevive(); }
   if (!playerWon) { deathTv(true); if (MODE().gungame) setTimeout(() => { if (match.state === 'playing') deathTv(false); }, 1100); }
   commitRound(playerWon);
   if (playerWon) match.you++; else match.bot++;
@@ -3245,7 +3250,7 @@ function playerShoot() {
   if (player.ammo <= 0) startReload();
 }
 function killBot() {
-  if (NET.on && !NET.forceKill) { netFlush(); NET.botHp = bot.hp = 1; return; } // online: the friend's game says when they die
+  if (NET.on && !NET.forceKill && !(coop() && NET.host)) { netFlush(); NET.botHp = bot.hp = 1; return; } // online: the friend's game says when they die
   bot.dead = true; bot.hp = 0; stats.you.kills++;
   bot.death = startDeath(botMesh, bot.yaw);
   endRound(true);
@@ -3607,7 +3612,10 @@ function updateBot(dt) {
     if (match.respawnT > 0 && match.state === 'playing' && (match.respawnT -= dt) <= 0) spawnNextWave();
     return;
   }
-  if (NET.on) { netAnimRemote(dt); return; } // online: the friend drives this body
+  if (NET.on && coop() && !NET.inAI) { // co-op: the host runs the enemy (sometimes against the friend); the guest shows it
+    if (!NET.host) { netAnimEnemy(dt); return; }
+    if (coopPickMate()) { NET.inAI = true; try { withMate(() => updateBot(dt)); } finally { NET.inAI = false; } return; }
+  } else if (NET.on && !coop()) { netAnimRemote(dt); return; } // online duel: the friend drives this body
   if (match.state !== 'playing') { if (botMesh.userData.rigBody) rigAnimate(botMesh, bot.anim || (bot.anim = {}), _zero3, dt, {}); return; } // victory pose / idle between rounds
   const D = bot.diff;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt); bot.corrode = Math.max(0, (bot.corrode || 0) - dt);
@@ -3773,9 +3781,10 @@ function botShoot(dist, aim, selfSpeed = 0) {
   sfx('shot', vol);
   const end = aim.clone();
   if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.5));
-  tracer(muzzle, end, 0x20e3b2);
+  tracer(muzzle, end, 0x20e3b2); if (NET.on && NET.host && coop()) netSend({ t: 'etr', a: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], b: [r2(end.x), r2(end.y), r2(end.z)] });
   if (hit) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (bot.gk || 1) * (bot.waveK || 1) * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
+    if (NET.proxy) { stats.bot.hits++; player.hp -= dmg; if (head) NET.proxyHead = true; const ch = playerAimPoint(); bloodSpray(ch, ch.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7); return; } // co-op: this shot hit the friend
     stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
     player.hp -= dmg; player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head);
     hurtFlash(head); (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
@@ -7427,7 +7436,7 @@ function netLaunch(map, mode = 'duel') { // both sides: start the match on the h
   if (MAPS[map]) { setMap(map); match.map = map; match.keepMap = true; }
   wakeAudio(); if (NET.host) lockPointer();
   channelSwitch(() => {
-    cancelAnimationFrame(lb.raf); NET.on = true; startMatch('normal', mode); NET.botHp = bot.hp; $('bug').textContent = `● LIVE // ONLINE · ${MODES[mode].name} · ${NET.host ? 'HOST' : 'GUEST'}`;
+    cancelAnimationFrame(lb.raf); NET.on = true; if (mode !== 'duel' && mode !== 'gungame') { MATE.down = false; MATE.death = null; MATE.tgt = null; MATE.key = ''; } startMatch('normal', mode); NET.botHp = bot.hp; if (coop()) { mateDress(); resetPose(MATE.mesh); } $('bug').textContent = `● LIVE // ONLINE · ${MODES[mode].name} · ${NET.host ? 'HOST' : 'GUEST'}`;
     if (!NET.host && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) { setPaused(true); $('pzHint').textContent = 'CLICK RESUME TO TAKE CONTROL · THE MATCH IS LIVE'; }
   }, true);
 }
@@ -7438,20 +7447,22 @@ function netBegin() { // host: new map, tell the friend, go
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
   switch (d.t) {
-    case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) netDressRival(); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
+    case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) (coop() ? mateDress() : netDressRival()); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
     case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
     case 's': { // the friend's convict: position, facing, motion, health
       const p = netV3(d.p); if (!p) break;
+      if (coop()) { MATE.tgt = p; MATE.tYaw = netNum(d.y); MATE.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); MATE.air = !!d.a; MATE.slide = !!d.sl; MATE.lean = netNum(d.l); MATE.hp = netNum(d.hp, MATE.hp); netFlush(); break; }
       NET.tgt = p; NET.tYaw = netNum(d.y); NET.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); NET.rAir = !!d.a; NET.rSlide = !!d.sl; NET.rLean = netNum(d.l);
       netFlush(); // send any damage dealt since the last frame before taking their health
       if (match.state === 'playing' && !bot.dead && performance.now() - NET.dmgT > 400) bot.hp = NET.botHp = Math.max(1, netNum(d.hp, bot.hp));
       break;
     }
     case 'fire': { // the friend fired: tracer from their gun along their aim, plus the bang
-      if (!NET.on || bot.dead) break; const m = netV3(d.m), dir = netV3(d.d); if (!m || !dir || dir.lengthSq() < 0.5) break; dir.normalize();
+      if (!NET.on || (bot.dead && !coop())) break; const m = netV3(d.m), dir = netV3(d.d); if (!m || !dir || dir.lengthSq() < 0.5) break; dir.normalize();
       NET.ray.set(m, dir); NET.ray.far = 120; const h = NET.ray.intersectObjects(solids, true)[0];
       tracer(m, h ? h.point : m.clone().addScaledVector(dir, 120), 0x20e3b2);
+      if (coop()) { MATE.anim.kick = 1; sfx('shot', Math.max(0.15, 1 - MATE.mesh.position.distanceTo(player.pos) / 50)); break; }
       (bot.anim || (bot.anim = {})).kick = 1; stats.bot.shots++;
       sfx('shot', Math.max(0.15, 1 - bot.pos.distanceTo(player.pos) / 50)); break;
     }
@@ -7471,6 +7482,23 @@ function netOnData(d) {
     case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); netLobbyUI(); })); }, 1500); } break;
     case 'bye': netGone(); break;
     case 'hb': case 'hi': break;
+    case 'e': { // co-op guest: the host's enemy
+      const p = netV3(d.p); if (!p || NET.host) break;
+      NET.enemy = { p, y: netNum(d.y), v: new THREE.Vector3(netNum(d.v?.[0]), 0, netNum(d.v?.[1])), a: !!d.a, sl: !!d.sl, l: netNum(d.l), aim: !!d.aim };
+      netFlush(); if (match.state === 'playing' && !bot.dead && performance.now() - NET.dmgT > 400) bot.hp = NET.botHp = Math.max(1, netNum(d.hp, bot.hp));
+      break;
+    }
+    case 'etr': { if (NET.host || !NET.on) break; const a = netV3(d.a), b = netV3(d.b); if (!a || !b) break; tracer(a, b, 0x20e3b2); (bot.anim || (bot.anim = {})).kick = 1; sfx('shot', Math.max(0.15, 1 - bot.pos.distanceTo(player.pos) / 50)); break; }
+    case 'edmg': { // co-op host: the friend hit the enemy
+      if (!NET.host || !coop() || bot.dead || match.state !== 'playing') break;
+      const dmg = Math.min(400, Math.max(0, netNum(d.d))); if (!dmg) break;
+      bot.hp -= dmg; NET.botHp = bot.hp; (bot.anim || (bot.anim = {})).flinch = d.h ? 1.4 : 1; botHurt(); bot.lastSeen = MATE.mesh.position.clone();
+      if (bot.hp <= 0) killBot(); break;
+    }
+    case 'rival': if (NET.host) break; NET.erival = d; if (NET.on && coop() && match.state !== 'menu') coopApplyRival(d); break;
+    case 'wv': if (NET.host || !coop() || match.state === 'menu') break; if (!bot.dead) { NET.forceKill = true; killBot(); NET.forceKill = false; } match.respawnT = 0; match.you = netNum(d.n, match.you); coopRevive(); updateHud(); break;
+    case 'down': if (!coop()) break; MATE.down = true; MATE.death = startDeath(MATE.mesh, MATE.yaw); if (player.down) { netSend({ t: 'over' }); NET.overForce = true; endRound(false); NET.overForce = false; } break;
+    case 'over': if (coop() && player.down && match.state === 'playing') { NET.overForce = true; endRound(false); NET.overForce = false; } break;
     case 'map': if ((d.id === 'random' || MAPS[d.id]) && match.state === 'menu') { mapPickSet(d.id, true); } break;
     case 'mode': if (MODES[d.id] && match.state === 'menu') { modeId = d.id; lbRefresh(); netLobbyUI(); } break;
   }
@@ -7479,12 +7507,96 @@ function netTick(dt) { // every frame in an online match: send my state ~20×/s 
   if (!NET.on || !NET.conn) return;
   netFlush();
   NET.sendT -= dt; if (NET.sendT > 0) return; NET.sendT = 0.05;
+  if (NET.host && coop()) coopSendEnemy(0.05);
   netSend({ t: 's', p: [r2(player.pos.x), r2(player.pos.y), r2(player.pos.z)], y: r2(player.yaw + Math.PI), v: [r2(player.vel.x), r2(player.vel.z)], hp: Math.round(player.hp), a: player.air ? 1 : 0, sl: player.slide > 0 ? 1 : 0, l: r2(player.leanA || 0) });
 }
 function netFlush() { // damage on the rival's body since the last frame goes to the friend (every weapon, splash and melee lands here)
   const d = NET.botHp - bot.hp;
-  if (d > 0.5 && match.state === 'playing') { netSend({ t: 'dmg', d: Math.round(d), h: NET.head ? 1 : 0 }); NET.dmgT = performance.now(); }
+  if (coop() && NET.host) { NET.botHp = bot.hp; NET.head = false; return; } // co-op host: the enemy is mine
+  if (d > 0.5 && match.state === 'playing') { netSend({ t: coop() ? 'edmg' : 'dmg', d: Math.round(d), h: NET.head ? 1 : 0 }); NET.dmgT = performance.now(); }
   NET.head = false; NET.botHp = bot.hp;
+}
+// --- CO-OP (online Endless Waves / Drone Hunt): both players vs the AI. The host runs every enemy and sends it to the guest;
+// the friend shows as a teammate body (MATE) that shots pass through. A downed player gets back up when the wave is cleared;
+// the run ends when both are down.
+const coop = () => NET.on && !!(MODE().waves || MODE().drones);
+const MATE = { mesh: new THREE.Group(), tgt: null, yaw: 0, tYaw: 0, vel: new THREE.Vector3(), hp: MAX_HP, air: false, slide: false, lean: 0, down: false, anim: {}, death: null, key: '' };
+MATE.mesh.visible = false; scene.add(MATE.mesh);
+function mateDress() {
+  const f = netRemoteFighter(), w = NET.remote && GEAR_ORDER.includes(NET.remote.w) ? NET.remote.w : GEAR_ORDER[0], key = f.name + '|' + w + '|' + JSON.stringify(NET.remote?.c || NET.remote?.id || '');
+  if (key === MATE.key) return; MATE.key = key;
+  const m = MATE.mesh; for (const c of [...m.children]) { if (c.userData?.mixer) rigDispose(c); else m.remove(c); }
+  for (const k of Object.keys(m.userData)) delete m.userData[k];
+  const rg = RIG.ready ? makeRig(f, { weapon: WEAPONS[w].model, clip: 'Idle' }) : null;
+  if (rg) { m.add(rg); m.userData.rigBody = rg; }
+  else { const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0x9ff7d8 }); while (r.children.length) m.add(r.children[0]); Object.assign(m.userData, r.userData); }
+  MATE.anim = {};
+}
+function updateMate(dt) {
+  const m = MATE.mesh; m.visible = coop() && match.state !== 'menu' && !!NET.conn;
+  if (!m.visible) return;
+  if (MATE.death) { updateDeath(m, MATE.death, dt); return; }
+  if (MATE.tgt) { if (m.position.distanceTo(MATE.tgt) > 4) m.position.copy(MATE.tgt); else m.position.lerp(MATE.tgt, Math.min(1, dt * 14)); }
+  let dy = MATE.tYaw - MATE.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); MATE.yaw += dy * Math.min(1, dt * 16);
+  m.rotation.set(0, MATE.yaw, -MATE.lean * LEAN.botRoll);
+  animateBody(m, MATE.anim, match.state === 'playing' ? MATE.vel : _zero3, dt, { air: MATE.air, slide: MATE.slide, aim: match.state === 'playing' });
+}
+function coopDown() { // I went down: tell the friend; if they are down too, the run is over
+  netSend({ t: 'down' }); player.down = true; deathTv(true);
+  if (MATE.down) { netSend({ t: 'over' }); return false; }
+  banner('YOU ARE DOWN', 'YOUR PARTNER HAS TO CLEAR THE WAVE TO GET YOU BACK UP'); return true;
+}
+function coopRevive() { // a wave was cleared: everyone gets back up
+  if (player.down) {
+    player.down = false; player.hp = Math.round(pMax() * 0.5); player.death = null; player.hurtT = 0; deathTv(false); resetPose(playerMesh);
+    banner('BACK UP', 'YOUR PARTNER CLEARED THE WAVE'); setTimeout(() => { if (match.state === 'playing') banner(''); }, 1400);
+  }
+  if (MATE.down) { MATE.down = false; MATE.death = null; resetPose(MATE.mesh); }
+}
+function coopPickMate() { // host: who the enemy goes after (re-decided every ~2 s)
+  if (player.hp <= 0 || player.down) return (NET.aiMate = !MATE.down);
+  if (MATE.down || !MATE.tgt) return (NET.aiMate = false);
+  NET.aiT = (NET.aiT || 0) - 1;
+  if (NET.aiT <= 0) { NET.aiT = 120; const dP = bot.pos.distanceTo(player.pos), dM = bot.pos.distanceTo(MATE.mesh.position); NET.aiMate = dM < dP * (NET.aiMate ? 1.25 : 0.8); }
+  return NET.aiMate;
+}
+function withMate(fn) { // run enemy code with the friend standing in for me; damage it does goes to the friend
+  const P = player, save = { pos: P.pos.clone(), vel: P.vel.clone(), eye: P.eye, crouch: P.crouch, air: P.air, leanA: P.leanA, hp: P.hp, anim: P.anim };
+  P.pos.copy(MATE.mesh.position); P.vel.copy(MATE.vel); P.eye = EYE_STAND; P.crouch = false; P.air = MATE.air; P.leanA = 0; P.hp = 1e6; P.anim = {};
+  NET.proxy = true; NET.proxyHead = false;
+  try { fn(); } finally {
+    const dealt = 1e6 - P.hp; NET.proxy = false;
+    P.pos.copy(save.pos); P.vel.copy(save.vel); Object.assign(P, { eye: save.eye, crouch: save.crouch, air: save.air, leanA: save.leanA, hp: save.hp, anim: save.anim });
+    if (dealt > 0.5) netSend({ t: 'dmg', d: Math.round(dealt), h: NET.proxyHead ? 1 : 0 });
+  }
+}
+function coopFighterData(f) { // how to rebuild this enemy on the guest
+  const id = Object.keys(FIGHTERS).find((k) => FIGHTERS[k] === f && k !== 'custom');
+  return id ? { id, c: null } : { id: 'custom', c: f?.src || null };
+}
+function coopSendRival() { if (!(NET.on && NET.host && coop())) return; const fd = coopFighterData(rival.f); netSend({ t: 'rival', ...fd, n: netClean(rival.name), w: rival.w, p: [r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z)], y: r2(bot.yaw) }); }
+function coopApplyRival(d) { // guest: the host's next enemy
+  let f = null;
+  if (d.id === 'custom' && d.c && typeof d.c === 'object') { try { f = customFighter(JSON.parse(JSON.stringify(d.c))); } catch (e) { f = null; } }
+  else if (FIGHTERS[d.id] && d.id !== 'custom') f = FIGHTERS[d.id];
+  f = f || FIGHTERS.mochi || Object.values(FIGHTERS)[0];
+  Object.assign(rival, { name: netClean(d.n || f.name) || 'CONVICT', tag: netClean(f.tag, 60), css: f.css, kind: f.kind, mine: false }); rival.f = f;
+  dressBot(GEAR_ORDER.includes(d.w) ? d.w : GEAR_ORDER[0]); $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
+  const p = netV3(d.p); if (p) bot.pos.copy(p); bot.yaw = netNum(d.y, bot.yaw);
+  Object.assign(bot, { hp: MODE().hp, dead: false, death: null }); NET.botHp = bot.hp; NET.etgt = null; resetPose(botMesh); botMesh.visible = true; botMesh.rotation.set(0, bot.yaw, 0); match.lowBot = false;
+}
+function netAnimEnemy(dt) { // guest: the host's enemy, smoothed between packets
+  const E = NET.enemy; if (!E) return;
+  if (bot.pos.distanceTo(E.p) > 4) bot.pos.copy(E.p); else bot.pos.lerp(E.p, Math.min(1, dt * 14));
+  let dy = E.y - bot.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); bot.yaw += dy * Math.min(1, dt * 16); bot.baseY = bot.pos.y;
+  botMesh.rotation.y = bot.yaw; botMesh.rotation.z = -(E.l || 0) * LEAN.botRoll; bot.leanA = E.l || 0;
+  animateBody(botMesh, bot.anim || (bot.anim = {}), match.state === 'playing' ? E.v : _zero3, dt, { air: E.a, slide: E.sl, aim: E.aim && match.state === 'playing' });
+}
+const _eLast = new THREE.Vector3(), _eVel = new THREE.Vector3();
+function coopSendEnemy(dt) { // host: the enemy's state, 20×/s
+  _eVel.subVectors(bot.pos, _eLast).divideScalar(Math.max(dt, 0.016)).setY(0); _eLast.copy(bot.pos);
+  if (MODE().drones) return; // Drone Hunt sends the swarm instead
+  netSend({ t: 'e', p: [r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z)], y: r2(bot.yaw), v: [r2(_eVel.x), r2(_eVel.z)], hp: Math.round(bot.hp), a: bot.hop > 0 ? 1 : 0, sl: bot.slide > 0 ? 1 : 0, l: r2(bot.leanA || 0), aim: bot.seeTime > 0 ? 1 : 0 });
 }
 function netAnimRemote(dt) { // the friend's convict, smoothed between packets
   if (NET.tgt) {
@@ -7513,7 +7625,7 @@ function mapPickSet(id, fromNet) {
   sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
   sel.addEventListener('keydown', (e) => e.stopPropagation());
 }
-const NET_MODES = ['duel', 'gungame']; // modes that work online so far
+const NET_MODES = ['duel', 'gungame', 'waves']; // modes that work online so far
 let netMeSent = '';
 function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY starting the online match
   const on = !!NET.conn?.open, bar = $('netBar'), pb = $('playBot');
@@ -7521,7 +7633,7 @@ function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY start
   if (!on) { pb.textContent = 'PLAY'; pb.classList.remove('net-wait'); return; }
   const friend = NET.remote?.n || 'your friend', ok = NET_MODES.includes(modeId);
   $('nbTxt').textContent = `WITH ${friend} · ${NET.host ? 'YOU HOST' : 'FRIEND HOSTS'} · ${NET.via === 'relay' ? 'RELAY' : 'DIRECT'}`;
-  pb.textContent = !ok ? 'DUEL / GUN GAME ONLY' : NET.host ? 'PLAY ONLINE' : 'HOST STARTS';
+  pb.textContent = !ok ? 'NOT ONLINE YET' : NET.host ? 'PLAY ONLINE' : 'HOST STARTS';
   pb.classList.toggle('net-wait', !ok || !NET.host);
 }
 setInterval(() => { // in the lobby: keep the friend up to date with my convict and weapon
@@ -7577,7 +7689,7 @@ function tick() {
       if (match.timer <= 0 && !match.post) showPostMatch();
     }
     updatePlayer(dt);
-    updateBot(dt); netTick(dt);
+    updateBot(dt); netTick(dt); updateMate(dt);
     if (!paused) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); }
     updateHud();
   } else {
@@ -8179,6 +8291,7 @@ function updateNades(dt) {
   }
 }
 function hurtPlayer(dmg, from, big) {
+  if (NET.proxy) { player.hp -= dmg; return; } // co-op: the enemy hit the friend
   if (player.hp <= 0 || match.state !== 'playing') return;
   dmg *= (F().kind === 'Robot' ? 0.85 : 1);
   player.hp -= dmg; player.hurtT = 0; hitDir(from, big); hurtFlash(big); sfx('hurt'); addShake(big ? 0.2 : 0.1);
@@ -8218,6 +8331,7 @@ function detonate(n) {
 }
 // The rival throws too: frag/fire at you when you hide, smoke when it's hurt and backing off, flash/shock before a push
 function botMaybeThrow(dt, sees, dist) {
+  if (coop()) return; // co-op: no enemy grenades (they would not show on the friend's screen)
   bot.nadeCd = (bot.nadeCd ?? 4) - dt;
   if (!(bot.nades > 0) || bot.nadeCd > 0 || bot.dead || bot.blind > 0 || bot.stun > 0 || match.state !== 'playing') return;
   const t = bot.nadeType || (bot.nadeType = oneOf(NADE_ORDER)), D = bot.diff;
@@ -8239,7 +8353,7 @@ window.__dustline.NET = NET;
   const solo = $('playBot').onclick;
   $('playBot').onclick = (e) => {
     if (!NET.conn?.open) return solo(e);
-    if (!NET_MODES.includes(modeId)) { uiSound('click'); netMsg('Online works in 1V1 PARDON DUEL and GUN GAME for now.'); openNet(); return; }
+    if (!NET_MODES.includes(modeId)) { uiSound('click'); netMsg('This mode does not work online yet.'); openNet(); return; }
     if (!NET.host) { uiSound('click'); return; }
     uiSound('scratch'); netBegin();
   };
