@@ -1,0 +1,6 @@
+THE WARDEN voice lines (DEAD AIR)
+Generated with Piper TTS (https://github.com/rhasspy/piper), voice en-us-libritts-high, speaker 92,
+then filtered (band-pass, compression, soft clip, short slap echo) for a pirate-radio sound.
+Voice model trained on LibriTTS (http://www.openslr.org/60/), licensed CC BY 4.0.
+Line text: DEAD AIR design doc, "Warden lines (32)".
+Extra line rs_filed ("Fresh meat, logged in the system...") written for the roster save.
