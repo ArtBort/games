@@ -7184,6 +7184,8 @@ const netClean = (s, n = 20) => String(s ?? '').replace(/[<>&"'`\\]/g, '').slice
 const netNum = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
 const netV3 = (a) => (Array.isArray(a) && a.length === 3 && a.every((x) => Number.isFinite(+x)) ? new THREE.Vector3(+a[0], +a[1], +a[2]) : null);
 const r2 = (x) => Math.round(x * 100) / 100;
+const NET_DIAG = { direct: '-', relay: '-' };
+function netDiag(k, v) { NET_DIAG[k] = v; let el = $('npDiag'); if (!el) { el = document.createElement('small'); el.id = 'npDiag'; el.style.cssText = 'display:block;opacity:.55;font-size:11px;margin:-4px 0 8px'; $('npMsg').after(el); } el.textContent = `net v3 · direct: ${NET_DIAG.direct} · relay: ${NET_DIAG.relay}`; }
 function netMsg(t, cls = '') { const el = $('npMsg'); if (!el) return; el.textContent = t; el.className = cls; }
 function netLoadLib() {
   if (window.Peer) return Promise.resolve(window.Peer);
@@ -7247,8 +7249,10 @@ function netReset() { // forget the connection (the match, if any, ends elsewher
 async function netRelayUp(side, code, onData) { // connect to every broker that answers (host) or the first one (guest)
   const ok = [];
   for (const url of NET_BROKERS) {
-    const cli = mqttClient(url);
-    try { await cli.ready; } catch (e) { continue; }
+    const cli = mqttClient(url), host = url.replace(/^wss?:\/\//, '').split(/[:/]/)[0];
+    netDiag('relay', 'trying ' + host);
+    try { await cli.ready; } catch (e) { netDiag('relay', host + ' failed (' + (e.message || e) + ')'); continue; }
+    netDiag('relay', 'on ' + host);
     cli.onmsg = (topic, text) => { let d; try { d = JSON.parse(text); } catch (e) { return; } onData(cli, d); };
     cli.sub(netTopic(code, side)); NET.relays.push(cli); ok.push(cli);
     if (side === 'g') break;
@@ -7256,7 +7260,7 @@ async function netRelayUp(side, code, onData) { // connect to every broker that 
   return ok;
 }
 function netAdopt(c, how) { // a link is live: use it (first one wins)
-  if (NET.conn && NET.conn.open) return false;
+  if (NET.conn && NET.conn.open) return false; netDiag(how === 'relay' ? 'relay' : 'direct', 'CONNECTED');
   NET.conn = c; NET.lastRx = performance.now(); NET.via = how; clearTimeout(NET.fallT);
   netSend(netMe());
   netMsg((NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
@@ -7277,9 +7281,10 @@ async function netHost(tries = 0) {
   let Peer; try { Peer = await netLoadLib(); } catch (e) { return; }
   if (NET.code !== code) return;
   const peer = new Peer('deadair-' + code.toLowerCase(), netPeerOpts()); NET.peer = peer;
-  peer.on('open', shown);
+  peer.on('open', () => { netDiag('direct', 'room open'); shown(); });
   peer.on('connection', (c) => { c.on('open', () => { if (!netAdopt(c, 'direct')) { if (NET.conn?.relay) { /* direct link came up late: keep the relay that already works */ } c.close(); return; } netWire(c); }); });
   peer.on('error', (e) => {
+    netDiag('direct', 'error ' + (e.type || e.message));
     if (e.type === 'unavailable-id' && tries < 4) { netHost(tries + 1); return; }
     if (NET.peer !== peer || !$('npCodeBox').hidden) return;
     setTimeout(() => { if (NET.code === code && $('npCodeBox').hidden) { netMsg('Cannot reach the online service. Check your internet and try again.', 'err'); $('npHost').disabled = false; } }, 8000);
@@ -7311,11 +7316,12 @@ async function netJoin(code) {
   if (NET.code !== code) return;
   const peer = new Peer(undefined, netPeerOpts()); NET.peer = peer;
   peer.on('open', () => {
-    const c = peer.connect('deadair-' + code.toLowerCase(), { reliable: true, serialization: 'json' });
+    netDiag('direct', 'calling host'); const c = peer.connect('deadair-' + code.toLowerCase(), { reliable: true, serialization: 'json' });
+    setTimeout(() => { try { const pc = c.peerConnection; if (pc && !c.open) { netDiag('direct', 'ice ' + pc.iceConnectionState); pc.addEventListener('iceconnectionstatechange', () => netDiag('direct', 'ice ' + pc.iceConnectionState)); } } catch (e) { /* none */ } }, 500);
     c.on('open', () => { if (netAdopt(c, 'direct')) netWire(c); else c.close(); });
     c.on('error', () => tryRelay());
   });
-  peer.on('error', () => { if (NET.peer !== peer) return; clearTimeout(NET.fallT); tryRelay(); });
+  peer.on('error', (e) => { netDiag('direct', 'error ' + (e.type || e.message)); if (NET.peer !== peer) return; clearTimeout(NET.fallT); tryRelay(); });
 }
 function netWire(c) { // PeerJS link events
   c.on('data', (d) => { if (NET.conn !== c) return; NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } });
