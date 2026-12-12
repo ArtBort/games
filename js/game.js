@@ -2111,6 +2111,18 @@ function bloodSpray(point, dir, amount = 10) {
   for (let i = 0; i < 2; i++) groundSplat(point.x + dir.x * (0.4 + Math.random()) + (Math.random() - 0.5) * 0.5, point.z + dir.z * (0.4 + Math.random()) + (Math.random() - 0.5) * 0.5, 0.08 + Math.random() * 0.16);
 }
 function clearBlood() { for (const d of decals) { scene.remove(d); d.geometry.dispose(); } decals.length = 0; }
+// Dead bodies stay where they fell until the round / match resets (waves and gun game respawn the rival, so its body is copied first).
+// A frozen copy shares the live body's geometry and materials; capped for phones.
+const corpses = [], CORPSE_MAX = IS_TOUCH ? 3 : 8;
+function leaveCorpse(mesh) {
+  if (!mesh || !mesh.visible) return;
+  const kept = []; mesh.traverse((o) => { kept.push([o, o.userData]); o.userData = {}; }); // userData holds the mixer (circular): clone without it
+  let c; try { c = SkeletonUtils.clone(mesh); } finally { for (const [o, u] of kept) o.userData = u; }
+  c.traverse((o) => { o.frustumCulled = false; });
+  c.matrixAutoUpdate = false; c.updateMatrix(); c.updateMatrixWorld(true); scene.add(c); corpses.push(c);
+  while (corpses.length > CORPSE_MAX) scene.remove(corpses.shift());
+}
+function clearCorpses() { for (const c of corpses) scene.remove(c); corpses.length = 0; }
 function updateFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt; f.obj.material.opacity = Math.max(0, f.life / f.max);
@@ -2515,7 +2527,7 @@ function resetRound() {
   clearProjs();
   Object.assign(bot, { baseY: 0, blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0 });
   botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true; bot.death = null; player.death = null;
-  resetPose(botMesh); resetPose(playerMesh); clearBlood();
+  resetPose(botMesh); resetPose(playerMesh); clearBlood(); clearCorpses();
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].grow) fx.splice(i, 1);
   match.state = 'countdown'; match.lowYou = match.lowBot = false; match.quiet = 0; match.stalled = match.sd10 = match.sd3 = match.wasLow = match.timeout = false; match.clock = MODE().clock; match.sd = false; player.hp = pMax(); bot.hp = MODE().hp; player.hurtT = 0; document.body.classList.remove('deadair');
   if (MODE().waves && match.nextWave) {
@@ -2634,6 +2646,7 @@ function waveScale() { // ENDLESS WAVES: every rival a bit tougher than the last
   bot.waveK = Math.min(1.5, 1 + 0.04 * k); bot.hp = Math.round(MODE().hp * Math.min(1.7, 1 + 0.06 * k));
 }
 function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight (GUN GAME: same rival respawns)
+  if (bot.death) leaveCorpse(botMesh); // the old body stays down
   if (NET.on && !coop()) { // online GUN GAME: your friend respawns on their side; just bring the body back
     Object.assign(bot, { hp: MODE().hp, dead: false, death: null }); NET.botHp = bot.hp; NET.tgt = null; resetPose(botMesh); botMesh.visible = true; botMesh.rotation.set(0, bot.yaw, 0); match.lowBot = false; return;
   }
@@ -2866,7 +2879,7 @@ function leaveMatch(then) {
   deathTv(false); restorePrimary();
   setTimeout(() => { if (match.state === 'menu') setMap('yard'); }, 0); // the lobby corner lives in the yard
   if (match.mlog && !match.mlog.done) { const sn = match.snap || blank(), d = {}; for (const k of ['shots', 'hits', 'dmg', 'heads', 'kills']) d[k] = Math.max(0, (stats.you[k] || 0) - (sn[k] || 0)); mlogWeapon(wid(), d, false); mlogFinish('abandoned'); }
-  match.state = 'menu'; ggRestore(); updateGG(); swarmClear(); updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
+  match.state = 'menu'; clearCorpses(); ggRestore(); updateGG(); swarmClear(); updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
   modeId = match.mode || modeId; then();
@@ -3280,27 +3293,67 @@ function updateDeath(mesh, d, dt) {
     pool.scale.set(0.05, 0.05, 1); fx.push({ obj: pool, life: 1, max: 1, grow: 1.1, keep: true });
   }
 }
-// Rigged convicts: pick an attitude clip from movement + state, then layer punchy recoil, flinch and air tuck on the bones
+// Rigged convicts: pick an attitude clip from movement + state, then layer the aim hold, aim pitch, recoil, flinch and air tuck on the bones.
+// AIM_POSE: two-handed hold with the gun up at the shoulder, laid over the Aim / RunAim clips (their baked arms held it low at the chest).
+const AIM_POSE = {
+  Spine2: [0.04, -0.2, 0], Neck: [0.02, 0.14, 0], Head: [0.04, 0.08, 0],
+  RightShoulder: [0, 0, 0.12], RightArm: [-0.75, 0.2, 0.45], RightForeArm: [-1.5, 0, 0], RightHand: [0.6, 0, 0], // elbow tucked, stock at the shoulder
+  LeftShoulder: [0, 0, -0.08], LeftArm: [-1.3, -0.9, 0.1], LeftForeArm: [-0.75, 0, 0], LeftHand: [0.1, 0, 0.3], // support hand under the barrel
+};
+const _aq = new THREE.Quaternion(), _ae = new THREE.Euler();
 function rigAnimate(mesh, st, vel, dt, opt = {}) {
   const r = mesh.userData.rigBody, U = r.userData, B = U.bones, yaw = mesh.rotation.y;
   const sp = Math.hypot(vel.x, vel.z), fwd = vel.x * Math.sin(yaw) + vel.z * Math.cos(yaw);
   const isBot = mesh === botMesh, ended = ['roundEnd', 'matchEnd'].includes(match.state);
   const won = ended && (isBot ? player.hp <= 0 && !bot.dead : bot.dead && player.hp > 0);
   const run = sp > 1.2 && !opt.air && !opt.slide;
-  const clip = won ? 'Victory' : run ? (opt.aim ? 'RunAim' : 'Run') : opt.aim ? 'Aim' : 'Idle';
+  // keep the gun up for a moment after each shot, so tapping a semi-auto doesn't bob the arms up and down every shot
+  st.aimT = opt.aim ? 0.9 : Math.max(0, (st.aimT || 0) - dt); const aiming = st.aimT > 0 && !opt.heal;
+  const clip = won ? 'Victory' : run ? (aiming ? 'RunAim' : 'Run') : aiming ? 'Aim' : 'Idle';
   U.play(clip);
   if (U.cur) U.cur.timeScale = run ? Math.sign(fwd || 1) * Math.max(0.7, sp / 7.5) : 1;
   U.mixer.update(dt);
-  st.flinch = Math.max(0, (st.flinch || 0) - dt * 4); st.kick = Math.max(0, (st.kick || 0) - dt * 9);
-  const rec = Math.max(opt.recoil || 0, st.kick);
-  if (B.Spine2) B.Spine2.rotation.x -= rec * 0.14 + st.flinch * 0.22;
-  if (B.RightArm) B.RightArm.rotation.x -= rec * 0.3; if (B.LeftArm) B.LeftArm.rotation.x -= rec * 0.2;
+  const A = U.actions, aw = Math.min(1, [A.Aim, A.RunAim].reduce((s, a) => s + (a && a.isRunning() ? a.getEffectiveWeight() : 0), 0));
+  if (aw > 0.01) for (const n in AIM_POSE) { const b = B[n]; if (b) b.quaternion.slerp(_aq.setFromEuler(_ae.set(...AIM_POSE[n])), aw); }
+  // aim pitch: the chest follows where the gun points (split over the spine so it bends, not snaps)
+  const pitch = Math.max(-0.8, Math.min(0.8, opt.pitch || 0)) * aw;
+  if (pitch) for (const n of ['Spine1', 'Spine2']) if (B[n]) B[n].rotateX(-pitch * 0.5);
+  // recoil: one short kick per shot. Both arms and the chest move together, so the hands stay on the gun
+  if ((opt.recoil || 0) > (st.lastRec || 0) + 0.005) st.kick = 1; st.lastRec = opt.recoil || 0;
+  st.flinch = Math.max(0, (st.flinch || 0) - dt * 4); st.kick = Math.max(0, (st.kick || 0) - dt * 10);
+  const kk = st.kick * st.kick * (aw > 0.3 ? 1 : 0.5);
+  if (B.Spine2) B.Spine2.rotation.x -= kk * 0.07 + st.flinch * 0.22;
+  if (B.RightArm) B.RightArm.rotation.x -= kk * 0.06; if (B.LeftArm) B.LeftArm.rotation.x -= kk * 0.06;
   if (B.Head) B.Head.rotation.x -= st.flinch * 0.35;
   if (opt.air) for (const S of ['Left', 'Right']) { if (B[S + 'UpLeg']) B[S + 'UpLeg'].rotation.x -= 0.55; if (B[S + 'Leg']) B[S + 'Leg'].rotation.x += 0.9; }
   if (opt.slide && B.Spine) { B.Spine.rotation.x -= 0.35; for (const S of ['Left', 'Right']) if (B[S + 'UpLeg']) B[S + 'UpLeg'].rotation.x -= S === 'Left' ? 1.1 : 0.3; }
   if (opt.twitch && B.Spine) B.Spine.rotation.z += opt.twitch;
+  if (opt.heal) rigHeal(B, opt.heal);
   return 0;
 }
+// STIM jab on the rigged body (0..1): syringe comes up in the left hand, then drives down into the thigh; chest hunches, head looks down.
+const STIM_GEO = { body: new THREE.CylinderGeometry(0.018, 0.018, 0.11, 10), fluid: new THREE.CylinderGeometry(0.013, 0.013, 0.085, 10), cap: new THREE.CylinderGeometry(0.022, 0.022, 0.016, 10), needle: new THREE.CylinderGeometry(0.0025, 0.0025, 0.05, 4) };
+function stimProp(scale = 1) { // a glowing green auto-injector, needle along -y
+  const g = new THREE.Group(), add = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; g.add(m); return m; };
+  add(STIM_GEO.body, new THREE.MeshBasicMaterial({ color: 0xd8f5e0, transparent: true, opacity: 0.45, depthWrite: false }), 0);
+  const fl = add(STIM_GEO.fluid, new THREE.MeshBasicMaterial({ color: 0x3aff7a }), -0.004); g.userData.fluid = fl;
+  add(STIM_GEO.cap, celMat(0x24202c, { skinned: false }), 0.062); add(STIM_GEO.cap, celMat(0x3aff7a, { skinned: false }), -0.058);
+  add(STIM_GEO.needle, new THREE.MeshBasicMaterial({ color: 0xc8ccd4 }), -0.09);
+  g.scale.setScalar(scale); return g;
+}
+function rigHeal(B, k) {
+  const hand = B.LeftHand; if (!hand) return;
+  let sy = hand.userData.stim; if (!sy) { sy = hand.userData.stim = stimProp(1.7 / RIG.scale); sy.position.set(0, -0.1, 0.02); hand.add(sy); /* hand +y runs back up the wrist: the needle points out past the fingers */ }
+  sy.visible = k > 0 && k < 0.98; sy.userData.fluid.scale.y = Math.max(0.05, 1 - Math.max(0, (k - 0.45) / 0.35));
+  const ss = (a, b) => { const x = Math.min(1, Math.max(0, (k - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const up = ss(0, 0.3) * (1 - ss(0.32, 0.45)), stab = ss(0.32, 0.45) * (1 - ss(0.8, 1)), w = Math.sin(Math.min(1, k) * Math.PI) ** 0.5; // envelope
+  const set = (n, e) => { const b = B[n]; if (b) b.quaternion.slerp(_aq.setFromEuler(_ae.set(...e)), w); };
+  set('LeftArm', [-0.95 * up - 0.45 * stab, -0.25 * up, -0.2 * up + 0.2 * stab]);
+  set('LeftForeArm', [-1.35 * up - 0.55 * stab, 0, 0]); set('LeftHand', [0.2 * up + 0.6 * stab, 0, 0]); // stab: fist on the front of the thigh, needle in
+  if (B.Spine2) B.Spine2.rotateX(0.18 * stab * w); if (B.Spine1) B.Spine1.rotateX(0.12 * stab * w);
+  if (B.Head) B.Head.rotateX(0.35 * stab * w);
+}
+const healK = (t) => (t > 0 ? Math.min(1, 1 - t / STIM.jab) : 0);
 // Procedural body motion (shared by the player's body and the rival): distance-driven gait with weight shift,
 // lean into acceleration, strafe steps, a gun held at the shoulder, breathing at rest, and a flinch on every hit.
 const _zero3 = new THREE.Vector3();
@@ -3449,7 +3502,7 @@ function updatePlayer(dt) {
     const air = player.air ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
     playerMesh.scale.set(1 / Math.sqrt(st), (player.slide > 0 ? 1 : player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
-    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.air, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, keepArms: player.reload > 0 });
+    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.air, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, pitch: player.pitch, heal: healK(player.stimJab), keepArms: player.reload > 0 });
     if (player.hp > 0 && !playerMesh.userData.rigBody) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
       playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
@@ -3472,6 +3525,7 @@ function updatePlayer(dt) {
   viewGun.position.lerp(target, Math.min(1, dt * 14));
   updateMelee(dt);
   applyReloadPose();
+  updateViewStim();
   const sl = $('speed'); const fast = (sprint || player.slide > 0) && player.vel.length() > 6.5;
   sl.style.opacity = fast ? 0.55 : 0; if (fast) sl.style.transform = `rotate(${(Math.random() * 6) | 0}deg) scale(1.2)`;
   camera.fov += ((player.ads ? SG().fov + (thirdPerson ? (SG().fov < 40 ? 12 : 8) : 0) : player.slide > 0 ? 78 : sprint ? 74 : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
@@ -3759,7 +3813,7 @@ function updateBot(dt) {
   bot.stuckT += dt;
   if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
-  const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3 });
+  const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3, pitch: Math.atan2(player.pos.y - bot.pos.y, Math.hypot(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z) + 0.01), heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
   bot.pos.y = bot.baseY + (bot.hop > 0 ? 0 : Math.max(0, bob));
 }
 function botShoot(dist, aim, selfSpeed = 0) {
@@ -5587,6 +5641,19 @@ let meleeId = 'pipe';
 try { const v = localStorage.getItem('deadair.melee'); if (MELEE[v]) meleeId = v; } catch (e) { /* storage unavailable */ }
 function setMelee(id) { if (!MELEE[id]) return; meleeId = id; buildViewMelee(); try { localStorage.setItem('deadair.melee', id); } catch (e) { /* storage unavailable */ } }
 const viewMelee = new THREE.Group(); viewMelee.visible = false; camera.add(viewMelee);
+// first-person STIM jab: left fist brings the injector up into view, then punches it down into the thigh; the gun dips out of the way
+const viewStim = new THREE.Group(); viewStim.visible = false; camera.add(viewStim);
+{ const fist = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.09), toon(0x1a1820)); outline(fist, 0.006); viewStim.add(fist);
+  const sy = stimProp(2.4); sy.position.set(0, 0.1, 0.005); viewStim.add(sy); viewStim.userData.sy = sy; }
+function updateViewStim() {
+  const k = healK(player.stimJab), on = k > 0 && !thirdPerson && player.hp > 0; viewStim.visible = on; if (!on) return;
+  const ss = (a, b) => { const x = Math.min(1, Math.max(0, (k - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const up = ss(0, 0.3), stab = ss(0.34, 0.48), out = ss(0.82, 1);
+  viewStim.position.set(-0.24 + 0.1 * up, -0.5 + 0.36 * up - 0.3 * stab - 0.2 * out, -0.42 + 0.06 * stab);
+  viewStim.rotation.set(0.25 * up - 0.5 * stab, 0, -0.4 + 0.3 * up);
+  viewStim.userData.sy.userData.fluid.scale.y = Math.max(0.05, 1 - ss(0.45, 0.8));
+  const dip = Math.sin(Math.min(1, k * 1.2) * Math.PI); viewGun.position.y -= 0.1 * dip; viewGun.rotation.z += 0.35 * dip;
+}
 function buildViewMelee() {
   viewMelee.clear(); const M = MELEE[meleeId], mk = (geo, col, x, y, z, glow) => { const m = new THREE.Mesh(geo, glow ? new THREE.MeshBasicMaterial({ color: col }) : toon(col)); m.position.set(x, y, z); outline(m, 0.006); viewMelee.add(m); return m; };
   mk(new THREE.CylinderGeometry(0.022, 0.025, 0.14, 8), 0x26262b, 0, -0.05, 0); // grip
@@ -7455,6 +7522,7 @@ function netBegin() { // host: new map, tell the friend, go
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
   switch (d.t) {
+    case 'stim': if (coop()) { MATE.stimJab = STIM.jab; if (MATE.mesh) boostRing(MATE.mesh.position, 0x3aff7a); } else { bot.stimJab = STIM.jab; boostRing(bot.pos, 0x3aff7a); } break; // the friend jabbed a stim
     case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) (coop() ? mateDress() : netDressRival()); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
     case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
@@ -7552,7 +7620,7 @@ function updateMate(dt) {
   if (MATE.tgt) { if (m.position.distanceTo(MATE.tgt) > 4) m.position.copy(MATE.tgt); else m.position.lerp(MATE.tgt, Math.min(1, dt * 14)); }
   let dy = MATE.tYaw - MATE.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); MATE.yaw += dy * Math.min(1, dt * 16);
   m.rotation.set(0, MATE.yaw, -MATE.lean * LEAN.botRoll);
-  animateBody(m, MATE.anim, match.state === 'playing' ? MATE.vel : _zero3, dt, { air: MATE.air, slide: MATE.slide, aim: match.state === 'playing' });
+  animateBody(m, MATE.anim, match.state === 'playing' ? MATE.vel : _zero3, dt, { air: MATE.air, slide: MATE.slide, aim: match.state === 'playing', heal: healK(MATE.stimJab = Math.max(0, (MATE.stimJab || 0) - dt)) });
 }
 function coopDown() { // I went down: tell the friend; if they are down too, the run is over
   netSend({ t: 'down' }); player.down = true; deathTv(true);
@@ -7675,7 +7743,7 @@ function netAnimRemote(dt) { // the friend's convict, smoothed between packets
   }
   botMesh.rotation.y = bot.yaw; botMesh.rotation.z = -(NET.rLean || 0) * LEAN.botRoll;
   bot.leanA = NET.rLean || 0;
-  animateBody(botMesh, bot.anim || (bot.anim = {}), match.state === 'playing' ? NET.vel : _zero3, dt, { air: NET.rAir, slide: NET.rSlide, aim: match.state === 'playing' });
+  animateBody(botMesh, bot.anim || (bot.anim = {}), match.state === 'playing' ? NET.vel : _zero3, dt, { air: NET.rAir, slide: NET.rSlide, aim: match.state === 'playing', heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
 }
 function netSendFire(muzzle, dir) { netSend({ t: 'fire', m: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], d: [r2(dir.x), r2(dir.y), r2(dir.z)] }); }
 function netRematch() { NET.again = true; netSend({ t: 'again' }); $('pmRematch').innerHTML = NET.remAgain ? 'STARTING…' : 'WAITING FOR FRIEND…'; if (NET.host && NET.remAgain) netBegin(); }
@@ -7792,7 +7860,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { pm: () => playerMesh, AIM_POSE, corpses, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
 const lb = { rdr: null, scene: null, cam: null, mesh: null, key: '', raf: 0 };
@@ -8320,7 +8388,7 @@ function clearNades() { for (const n of nades) scene.remove(n.mesh); nades.lengt
 // a 0.5 s jab (walk speed, no shooting), then +50 HP over 2.5 s. The rival carries them too. ----------
 function useStim() {
   if (match.state !== 'playing' || player.hp <= 0 || !(player.stims > 0) || player.stimJab > 0 || player.hp >= pMax() - 1) return;
-  player.stims--; player.stimJab = STIM.jab; player.mouseDown = false; sfx('crank', 0.8); updateHud();
+  player.stims--; player.stimJab = STIM.jab; player.mouseDown = false; sfx('crank', 0.8); updateHud(); if (NET.on) netSend({ t: 'stim' });
   if (match.mlog) match.mlog.stims = (match.mlog.stims || 0) + 1;
 }
 function updateStims(dt) {
@@ -8329,7 +8397,7 @@ function updateStims(dt) {
   if (player.stimHeal > 0 && player.hp > 0) { const k = Math.min(dt, player.stimHeal); player.stimHeal -= k; player.hp = Math.min(pMax(), player.hp + STIM.heal * k / STIM.over); }
   // rival: jabs one when low and not under fire this instant
   if (!bot.dead && !MODE().drones && bot.stims > 0 && !(bot.stimHeal > 0) && bot.hp < MODE().hp * 0.38 && (bot.stimCd = (bot.stimCd || 0) - dt) <= 0) {
-    bot.stims--; bot.stimHeal = STIM.over; bot.stimCd = 4; boostRing(bot.pos, 0x3aff7a);
+    bot.stims--; bot.stimHeal = STIM.over; bot.stimCd = 4; bot.stimJab = STIM.jab; boostRing(bot.pos, 0x3aff7a);
   }
   if (bot.stimHeal > 0 && !bot.dead) { const k = Math.min(dt, bot.stimHeal); bot.stimHeal -= k; bot.hp = Math.min(MODE().hp, bot.hp + STIM.heal * k / STIM.over); }
 }
