@@ -6,7 +6,8 @@ import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
 import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js'; // all sound lives in js/audio.js
 
 // ---------- Config ----------
-const ARENA = 30;              // half-size of the square arena
+let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
+const ARENA_STD = 30, BIG_HALF = 56; let BIG_BUILD = false;
 const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
 const PLAYER_R = 0.4;
@@ -2221,12 +2222,15 @@ const MAPS = {
   alleys: { name: 'BLACKOUT ALLEY', jp: '停電横丁', tag: 'NARROW LANES · DUMPSTERS · FIRE ESCAPES', city: true,
     mood: { bg: 0x050509, fog: 0x12101c, hemi: [0x5a4a88, 0x0e0c14], sun: 0x9a8ac8, ground: 0x84809a, pools: [[0xff7a1a, -11, -11], [0x2bf0ff, 11, 11], [0xff2e93, 0, 0], [0x3aff7a, 20, -10], [0xff7a1a, -20, 10], [0xb04cff, 0, -16]] } },
   market: { name: 'BARGAIN BIN BOULEVARD', jp: '特売通り', tag: 'STALLS · SIDE STREETS · FOUNTAIN PLAZA', city: true,
-    mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },
+    mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },  // the big map: only for the team modes (TEAM DEATHMATCH, CAPTURE THE FLAG), never in the duel rotation
+  district: { name: 'BROADCAST DISTRICT', jp: '放送地区', tag: 'TWO STUDIO LOTS · THREE LANES · BROADCAST MAST', city: true, big: true, half: BIG_HALF,
+    mood: { bg: 0x05060c, fog: 0x0e1226, fogNear: 34, fogFar: 120, hemi: [0x56649e, 0x120f1c], sun: 0x9aa6d8, ground: 0x8a88a2, pools: [[0x20e3b2, 0, -12], [0xff2e93, 0, 12], [0x2bf0ff, -12, 0], [0xb04cff, 12, 0], [0xffe03a, 0, 0], [0x2bf0ff, 6, -6]] } },
 };
 {
   const yardSet = new Set(mapReg.yard.colliders);
   const mark = () => ({ sc: scene.children.length, col: colliders.length, sol: solids.length, st: STRUCTS.length });
   const fits = (x0, x1, z0, z1) => { // keep clear of shared street clutter, the walls and both spawns
+    if (BIG_BUILD) return Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < 62; // the big map has its own edges
     if (Math.max(Math.abs(x0), Math.abs(x1)) > ARENA - 2.5 || Math.max(Math.abs(z0), Math.abs(z1)) > ARENA - 2.5) return false;
     if (x1 > -4.5 && x0 < 4.5 && Math.max(Math.abs(z0), Math.abs(z1)) > 21) return false;
     for (const c of colliders) if (!yardSet.has(c) && !c.mapPiece && x0 < c.maxX + 0.9 && x1 > c.minX - 0.9 && z0 < c.maxZ + 0.9 && z1 > c.minZ - 0.9) return false;
@@ -2459,29 +2463,182 @@ const MAPS = {
         if (fitsC(-1.6, 1.6, -1.6, 1.6)) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.7, 0.85, 24), toon(0x6c6876)); b.position.y = 0.42; outline(b, 0.03); g.add(b);
           const w = new THREE.Mesh(new THREE.CircleGeometry(1.45, 24), glowM(0x2bb8ff)); w.rotation.x = -Math.PI / 2; w.position.y = 0.8; g.add(w);
           const p = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.6, 10), toon(0x8d8a94)); p.position.y = 1.2; g.add(p); solid(g, -1.6, 1.6, -1.6, 1.6, 0.9); } } });
+    // ===== BROADCAST DISTRICT: the big map (112 x 112 m) for TEAM DEATHMATCH and CAPTURE THE FLAG =====
+    // What the small maps taught us: three lanes (night-market alley / boulevard / freight yard) so no single sightline owns
+    // the map; blocks split by 3-4 m alleys for flanks; waist-high cover every ~8 m on long streets; point symmetry so both
+    // teams get the same map; walled studio lots as bases with three ways out. Shared materials keep draw calls low on phones.
+    {
+      const mk = mark(); BIG_BUILD = true; seed = 101; cur = [];
+      const H = BIG_HALF, TEAMC = [0x20e3b2, 0xff2e93];
+      const fcache = {}, scache = {}, gcache = {};
+      const facadeS = (style, w, h) => { const rx = Math.max(1, Math.round(w / 6)), ry = Math.max(1, Math.round(h / 9)), k = style + rx + 'x' + ry;
+        if (!fcache[k]) { const T = facadeTex[style], m = T.map.clone(), e = T.glow.clone(); m.needsUpdate = e.needsUpdate = true; m.repeat.set(rx, ry); e.repeat.copy(m.repeat);
+          const mat = toon(0xffffff, m); mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = e; mat.emissiveIntensity = 0.85; fcache[k] = mat; }
+        return fcache[k]; };
+      const shopS = (len) => { const r = Math.max(1, Math.round(len / 4)); if (!scache[r]) { const st = shopTex.clone(); st.needsUpdate = true; st.repeat.set(r, 1); scache[r] = new THREE.MeshBasicMaterial({ map: st }); } return scache[r]; };
+      const glowS = (c) => gcache[c] || (gcache[c] = new THREE.MeshBasicMaterial({ color: c }));
+      const signS = signTex.map((t) => new THREE.MeshBasicMaterial({ map: t }));
+      const box2 = (s, x0, x1, z0, z1) => { const a = [s * x0, s * x1].sort((p, q) => p - q), b = [s * z0, s * z1].sort((p, q) => p - q); return [a[0], a[1], b[0], b[1]]; };
+      // one city building; only faces that look into the play space get shopfronts, signs and fire escapes
+      const bTower = (x0, x1, z0, z1, h, style, m = 0.7) => {
+        if (!fitsC(x0, x1, z0, z1, m)) return false;
+        const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, g = new THREE.Group();
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), facadeS(style, Math.max(w, d), h)); b.position.y = h / 2; outline(b, 0.05); g.add(b);
+        const par = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.5, d + 0.3), trimM); par.position.y = h + 0.1; g.add(par);
+        if (rnd() < 0.6) { const ac = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2, w * 0.3), 1, Math.min(1.6, d * 0.3)), metalM); ac.position.set(-w * 0.2, h + 0.8, d * 0.15); g.add(ac); }
+        for (const [nx, nz, len] of [[1, 0, d], [-1, 0, d], [0, 1, w], [0, -1, w]]) {
+          const fx = nx * (w / 2 + 0.02), fz = nz * (d / 2 + 0.02), ox = cx + fx, oz = cz + fz;
+          if (Math.abs(ox) > 40.5 || Math.abs(oz) > H - 2.4 || (nx && Math.sign(nx) === Math.sign(cx) && Math.abs(cx) > 40) ) continue; // faces nobody can see
+          const rotY = nx ? nx * Math.PI / 2 : nz > 0 ? 0 : Math.PI;
+          const shop = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.6, 2.6), shopS(len)); shop.position.set(fx, 1.5, fz); shop.rotation.y = rotY; g.add(shop);
+          const aw = new THREE.Mesh(new THREE.BoxGeometry(len - 0.4, 0.12, 0.9), glowS(NEON[(rnd() * NEON.length) | 0])); aw.position.set(fx + nx * 0.45, 3.05, fz + nz * 0.45); aw.rotation.y = nx ? Math.PI / 2 : 0; g.add(aw);
+          if (rnd() < 0.75) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), signS[(rnd() * signS.length) | 0]); sg.position.set(fx + nx * 0.03, 3.8, fz + nz * 0.03); sg.rotation.y = rotY; g.add(sg); }
+          if (rnd() < 0.4 && h > 9) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.2, 1), glowS(NEON[(rnd() * NEON.length) | 0])); const u = (rnd() - 0.5) * (len - 2);
+            bl.position.set(fx + nx * 0.6 + (nz ? u : 0), 6 + rnd() * 3, fz + nz * 0.6 + (nx ? u : 0)); bl.rotation.y = nx ? 0 : Math.PI / 2; g.add(bl); }
+          if (rnd() < 0.3 && len > 5) { const u = (rnd() - 0.5) * (len - 4);
+            for (let y = 4.2; y < Math.min(h - 1, 14); y += 3) { const ln = new THREE.Mesh(new THREE.BoxGeometry(nx ? 1 : 2.4, 0.08, nx ? 2.4 : 1), ironM); ln.position.set(fx + nx * 0.5 + (nz ? u : 0), y, fz + nz * 0.5 + (nx ? u : 0)); g.add(ln);
+              const rl = new THREE.Mesh(new THREE.BoxGeometry(nx ? 0.05 : 2.4, 0.9, nx ? 2.4 : 0.05), ironM); rl.position.set(fx + nx * 1 + (nz ? u : 0), y + 0.45, fz + nz * 1 + (nx ? u : 0)); g.add(rl); } }
+        }
+        g.position.set(cx, 0, cz); solid(g, x0, x1, z0, z1, h); lots.push(['ok', x0, x1, z0, z1]); return true;
+      };
+      const T = (s, x0, x1, z0, z1, h, st, m) => { const [a, b, c, d] = box2(s, x0, x1, z0, z1); return bTower(a, b, c, d, h, st, m); };
+      const wallM = toon(0x34323e), wallTop = toon(0x24222c);
+      const wall = (s, x0, x1, z0, z1, h, team) => { const [a, b, c, d] = box2(s, x0, x1, z0, z1); if (!fitsC(a, b, c, d, 0)) return; const g = new THREE.Group();
+        const m = new THREE.Mesh(new RoundedBoxGeometry(b - a, h, d - c, 2, 0.06), wallM); m.position.y = h / 2; outline(m, 0.03); g.add(m);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(b - a + 0.1, 0.12, d - c + 0.1), wallTop); cap.position.y = h + 0.04; g.add(cap);
+        if (team !== undefined) { const st = new THREE.Mesh(new THREE.BoxGeometry(b - a + 0.04, 0.1, d - c + 0.04), glowS(TEAMC[team])); st.position.y = h * 0.62; g.add(st); }
+        g.position.set((a + b) / 2, 0, (c + d) / 2); solid(g, a, b, c, d, h); };
+      const P = (s, fn, x, z, ...rest) => fn(s * x, s * z, ...rest);
+      const cont = (s, x, z, alongZ, col) => { const w = alongZ ? 2.4 : 6, d = alongZ ? 6 : 2.4, X = s * x, Z = s * z; if (!fitsC(X - w / 2, X + w / 2, Z - d / 2, Z + d / 2)) return; addBox(X, Z, w, d, 2.6, 'container'); };
+      const crate = (s, x, z, h = 1.4) => { const X = s * x, Z = s * z; if (fitsC(X - 0.7, X + 0.7, Z - 0.7, Z + 0.7, 0.3)) addBox(X, Z, 1.4, 1.4, h, 'crate'); };
+      const barrier = (s, x, z, alongX, len = 3) => { const X = s * x, Z = s * z, w = alongX ? len : 0.9, d = alongX ? 0.9 : len; if (fitsC(X - w / 2, X + w / 2, Z - d / 2, Z + d / 2, 0.4)) addBox(X, Z, w, d, 1.1, 'barrier'); };
+      const dock = (s, px0, pz0) => { // a climbable 2.2 m loading dock with rails and a stair run (players can take the high ground)
+        const px = s * px0, pz = s * pz0, top = 2.2; if (!fitsC(px - 1.4, px + 1.4, Math.min(pz - 4, pz + 4) - (s > 0 ? 3.5 : 0), Math.max(pz - 4, pz + 4) + (s < 0 ? 3.5 : 0))) return;
+        addBox(px, pz, 2.8, 8, top, 'dock');
+        for (const sz of [-1, 1]) addBox(px + s * 1.35, pz + sz * 2, 0.15, 3.5, top + 0.95, 'rail', top);
+        const path = stairs(px, pz - s * 4, 0, -s, 1.6, 3, top); path.push(new THREE.Vector3(px, top, pz));
+        STRUCTS.push({ minX: px - 1.4, maxX: px + 1.4, minZ: pz - 4, maxZ: pz + 4, top, path });
+      };
+      // a waveform screen (the Warden's feed: no text, just the signal) for the bases and the centre mast
+      const waveTex = (col) => canvasTex(256, 96, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#06050c'; g.fillRect(0, 0, w, h);
+        g.strokeStyle = col + '55'; g.lineWidth = 1; for (let y = 12; y < h; y += 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+        g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); for (let x = 0; x <= w; x += 2) { const a = Math.sin(x * 0.09) * Math.sin(x * 0.023 + 1) * 30 + Math.sin(x * 0.31) * 6; x ? g.lineTo(x, h / 2 + a) : g.moveTo(x, h / 2 + a); } g.stroke(); });
+      const waveM = ['#20e3b2', '#ff2e93', '#2bf0ff'].map((c) => new THREE.MeshBasicMaterial({ map: waveTex(c) }));
+
+      sym((s) => {
+        const team = s > 0 ? 0 : 1; // s = 1 builds the south half (MINT base), s = -1 mirrors it into the north half (PINK base)
+        // --- skyline: tall blocks along both long edges and behind the bases keep the fight inside ---
+        for (const [x0, x1, z0, z1, h, st] of [[40, 58, -60, -41, 26, 'glass'], [40, 58, -41, -25, 18, 'brick'], [40, 58, -25, -9, 24, 'concrete'], [40, 58, -9, 9, 16, 'tile'],
+          [40, 58, 9, 25, 22, 'brick'], [40, 58, 25, 41, 28, 'glass'], [40, 58, 41, 60, 20, 'concrete'], [24, 40, -60, -53.5, 12, 'brick'], [-40, -24, -60, -53.5, 13, 'tile']]) T(s, x0, x1, z0, z1, h, st, 0);
+        // --- the base: a walled studio lot, backdrop building with the team's neon, three ways out ---
+        if (T(s, -24, 24, -60, -53.5, 15, 'concrete', 0)) {
+          const sb = new THREE.Group(); sb.position.set(0, 0, s * -53.45); sb.rotation.y = s > 0 ? 0 : Math.PI;
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(46, 0.35, 0.12), glowS(TEAMC[team])); stripe.position.y = 5.2; sb.add(stripe);
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(14, 5.2), waveM[team]); scr.position.set(0, 9.4, 0.08); sb.add(scr);
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(14.6, 5.8, 0.1), toon(0x14121c)); fr.position.set(0, 9.4, 0.02); sb.add(fr);
+          scene.add(sb);
+        }
+        wall(s, 23.5, 24.5, -53.5, -46, 3.2, team); wall(s, -24.5, -23.5, -53.5, -46, 3.2, team); // side walls (open toward the lanes at z -46..-38.5)
+        wall(s, -24.5, -6.2, -39, -38, 2.4, team); wall(s, 6.2, 24.5, -39, -38, 2.4, team); // front wall, 10 m gate in the middle
+        for (const gx of [-5.6, 5.6]) { const X = s * gx, Z = s * -38.5; if (fitsC(X - 0.6, X + 0.6, Z - 0.6, Z + 0.6, 0)) { const g = new THREE.Group();
+          const p = new THREE.Mesh(new RoundedBoxGeometry(1.2, 5.4, 1.2, 2, 0.08), wallM); p.position.y = 2.7; outline(p, 0.03); g.add(p); g.position.set(X, 0, Z); solid(g, X - 0.6, X + 0.6, Z - 0.6, Z + 0.6, 5.4); } }
+        { const arch = new THREE.Group(); const beam = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.8, 1), wallTop); beam.position.y = 5.6; arch.add(beam);
+          const neon = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.14, 1.04), glowS(TEAMC[team])); neon.position.y = 5.3; arch.add(neon); arch.position.set(0, 0, s * -38.5); scene.add(arch); }
+        // inside the lot: the flag pad stays clear, cover around it, guard booths in the corners
+        barrier(s, -6.5, -43, true); barrier(s, 6.5, -43, true); barrier(s, -12, -49, false); barrier(s, 12, -49, false);
+        P(s, kiosk, -18, -50); P(s, kiosk, 18, -44); crate(s, 19.5, -51); crate(s, 21, -51, 1.1); crate(s, -20.5, -42);
+        { const pad = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 40), glowS(TEAMC[team])); pad.rotation.x = -Math.PI / 2; pad.position.set(0, 0.03, s * -47); scene.add(pad);
+          const disc = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), new THREE.MeshBasicMaterial({ color: TEAMC[team], transparent: true, opacity: 0.12, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.set(0, 0.025, s * -47); scene.add(disc); }
+        // --- the boulevard (centre lane): parked cars, a kiosk and planters, long but broken sightlines ---
+        P(s, car, 2.9, -31, true); P(s, car, -2.9, -21, true); P(s, kiosk, 0, -13.5); P(s, planter, 0, -33.5, 2.4, 1.2); barrier(s, 2.4, -9, true, 2.6); P(s, planter, -1, -26.5, 1.4, 1.4);
+        for (const z of [-34, -24, -14]) { P(s, lampPost, 4.6, z); P(s, lampPost, -4.6, z + 5); }
+        dashes(0, 0, s * -37, s * -7); crosswalk(0, s * -36.5, true, 10); crosswalk(0, s * -7.5, true, 10);
+        // --- city blocks either side of the boulevard, split by alleys ---
+        T(s, 6, 12.5, -36, -25, 13, 'glass'); T(s, 16, 22, -36, -29.5, 10, 'brick');                 // block A + courtyard
+        crate(s, 18, -26.5); crate(s, 19.5, -26.5, 1.1); P(s, dumpster, 20, -24.8);
+        T(s, 6, 22, -20, -15.5, 15, 'concrete'); T(s, 6, 12.5, -12, -7, 11, 'tile'); T(s, 16, 22, -12, -7, 12, 'brick'); // block B: E-W alley + N-S cut
+        P(s, dumpster, 14.2, -9.5);
+        T(s, -22, -14, -36, -28, 14, 'tile'); T(s, -10.5, -6, -36, -25, 12, 'concrete');             // block C
+        P(s, planter, -18, -25.5, 2.4, 1.2); P(s, kiosk, -13.5, -25.5);
+        T(s, -22, -16, -20, -7, 17, 'glass'); T(s, -12, -6, -20, -14.5, 10, 'brick');                // block D + parking lot
+        P(s, car, -9, -10, false); crate(s, -13.5, -8.2);
+        dashes(s * -22, s * 22, s * -22, s * -22);
+        // --- east lane (freight yard): containers to weave between, a climbable dock overlooking the middle street ---
+        cont(s, 31, -47, true); cont(s, 36.5, -40, false); cont(s, 27.5, -31, true); cont(s, 35, -24, false); cont(s, 30.5, -14, false); cont(s, 37, -9, true);
+        crate(s, 27, -42); crate(s, 28.6, -42, 1.1); crate(s, 34, -33); crate(s, 26.5, -20); crate(s, 38, -17); crate(s, 33.5, -6.5);
+        dock(s, 37, -30); barrier(s, 25.5, -50, false);
+        // --- west lane (night market): shops crowd the lane, stalls and dumpsters for close fights ---
+        T(s, -40, -33, -38, -26, 12, 'brick', 0); T(s, -40, -34, -17, -8, 14, 'tile', 0);
+        P(s, stall, -27.5, -45); P(s, stall, -30, -22); P(s, stall, -27, -14); P(s, dumpster, -30.5, -31); P(s, dumpster, -36.5, -20.5);
+        P(s, car, -28.5, -34.5, true); crate(s, -37.5, -45); crate(s, -37.5, -43.4, 1.1);
+        for (const [x, z] of [[-25.5, -40], [-25.5, -26], [-25.5, -12], [-38.6, -4]]) P(s, lampPost, x, z);
+        // --- the cross street through the middle (z -6..6): cars and barriers, wide open in the centre ---
+        P(s, car, 12, -2.6, false); P(s, car, -21, -3, false); barrier(s, 6.5, -1.5, false, 2.6); barrier(s, -27, -1, false, 2.6);
+        P(s, planter, 27, -2, 2.4, 1.2); crate(s, 34, -1.5); crate(s, 35.5, -2.5, 1.1); P(s, lampPost, 17, -5.2); P(s, lampPost, -33, -5.2);
+        dashes(s * -40, s * -4, 0, 0);
+      });
+      // centre: the broadcast mast (waist-high plinth you can fight around, screens up top, no text)
+      if (fitsC(-2.4, 2.4, -2.4, 2.4, 0)) { const g = new THREE.Group();
+        const pl = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 1.1, 8), toon(0x3a3846)); pl.position.y = 0.55; outline(pl, 0.03); g.add(pl);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.05, 6, 8).rotateX(Math.PI / 2), glowS(0x2bf0ff)); ring.position.y = 1.1; g.add(ring);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 13, 8), ironM); mast.position.y = 7.6; outline(mast, 0.03); g.add(mast);
+        for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, sc = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.6), waveM[2]); sc.position.set(Math.sin(a) * 1.25, 10.5, Math.cos(a) * 1.25); sc.rotation.y = a; g.add(sc);
+          const bk = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.8, 0.12), toon(0x14121c)); bk.position.set(Math.sin(a) * 1.18, 10.5, Math.cos(a) * 1.18); bk.rotation.y = a; g.add(bk); }
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), glowS(0xff2e55)); tip.position.y = 14.3; g.add(tip);
+        solid(g, -2.4, 2.4, -2.4, 2.4, 1.1); colliders.push({ minX: -0.6, maxX: 0.6, minZ: -0.6, maxZ: 0.6, h: 14, mapPiece: true }); }
+      for (const L of lots) if (L[0] === 'ok' && Math.max(Math.abs(L[1]), Math.abs(L[2])) < 41 && Math.max(Math.abs(L[3]), Math.abs(L[4])) < 54) sidewalk(L[1], L[2], L[3], L[4]);
+      lots.length = 0;
+      for (const [x0, x1, z0, z1] of [[H, H + 3, -H - 3, H + 3], [-H - 3, -H, -H - 3, H + 3], [-H, H, H, H + 3], [-H, H, -H - 3, -H], [40, H, -H, H], [-H, -40, -H, H]]) colliders.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, h: 60, mapPiece: true }); // hard edge
+      BIG_BUILD = false; mapCollect('district', mk); mapReg.district.lots = [];
+    }
   }
   for (const id of Object.keys(mapReg)) for (const c of mapReg[id].colliders) c.mapPiece = true;
 }
 let curMap = 'yard';
 const _mapCols = new Set(), _mapSols = new Set(), _mapSts = new Set();
 for (const r of Object.values(mapReg)) { r.colliders.forEach((c) => _mapCols.add(c)); r.solids.forEach((c) => _mapSols.add(c)); r.structs.forEach((c) => _mapSts.add(c)); }
+// The big map is wider than the stadium: while it is up, the stadium shell (outer walls, stands, rigs, shared clutter)
+// is hidden and its colliders are taken out. Meshes that hold lights are hidden piece by piece so the light count never changes.
+const shell = { ready: false, group: null, meshes: [], cols: [], sols: [], on: true };
+function shellSet(on) {
+  if (!shell.ready) {
+    shell.ready = true; shell.group = new THREE.Group(); shell.group.userData.shell = true;
+    const groups = new Set(Object.values(mapReg).map((r) => r.group)), fxSet = new Set(fx.map((f) => f.obj));
+    const skip = new Set([camera, ground, botMesh, playerMesh, botBar, ...(typeof MATE !== 'undefined' ? [MATE.mesh] : [])]);
+    for (const o of [...scene.children]) {
+      if (groups.has(o) || skip.has(o) || fxSet.has(o) || o.isLight || !o.visible || o.userData.dynamic || o.userData.squad) continue;
+      let lit = false; o.traverse((c) => { if (c.isLight) lit = true; });
+      if (lit) o.traverse((c) => { if (c.isMesh && c.visible) shell.meshes.push(c); }); else shell.group.add(o);
+    }
+    scene.add(shell.group);
+    shell.cols = colliders.filter((c) => !_mapCols.has(c)); shell.sols = solids.filter((s) => !_mapSols.has(s));
+  }
+  if (shell.on === on) return; shell.on = on;
+  shell.group.visible = on; for (const m of shell.meshes) m.visible = on;
+  const cs = new Set(shell.cols), ss = new Set(shell.sols);
+  const rest = (arr, set, add) => { const keep = arr.filter((x) => !set.has(x)); arr.length = 0; arr.push(...(add ? [...set] : []), ...keep); };
+  rest(colliders, cs, on); rest(solids, ss, on);
+}
 function setMap(id) {
   if (!mapReg[id]) id = 'yard'; curMap = id;
+  const big = !!MAPS[id].big; if (big || shell.ready) shellSet(!big); ARENA = MAPS[id].half || ARENA_STD;
   const keep = (arr, set, add) => { const base = arr.filter((x) => !set.has(x)); arr.length = 0; arr.push(...base, ...add); };
   keep(colliders, _mapCols, mapReg[id].colliders); keep(solids, _mapSols, mapReg[id].solids); keep(STRUCTS, _mapSts, mapReg[id].structs);
   for (const [k, r] of Object.entries(mapReg)) r.group.visible = k === id;
   const M = MAPS[id].mood;
-  scene.background.set(M.bg); scene.fog.color.set(M.fog);
+  scene.background.set(M.bg); scene.fog.color.set(M.fog); scene.fog.near = M.fogNear || 38; scene.fog.far = M.fogFar || 92;
+  if (!big) { sun.position.set(6, 30, 4); sun.target.position.set(0, 0, 0); sun.target.updateMatrixWorld(); }
   const hemi = scene.children.find((o) => o.isHemisphereLight); if (hemi) { hemi.color.set(M.hemi[0]); hemi.groundColor.set(M.hemi[1]); }
   sun.color.set(M.sun); ground.material.color.set(M.ground);
   stadium.spots.forEach((sp, i) => { const [col, x, z] = M.pools[(i * (IS_TOUCH ? 2 : 1)) % M.pools.length]; sp.spot.color.set(col); sp.beam.material.color.set(col); sp.lens.material.color.set(col); sp.fixed?.set(x, 0, z); });
   rebuildWaypoints();
 }
-function pickMap() { // the map picked in the lobby, or random every match (never the same one twice in a row)
+function pickMap(mode) { // the map picked in the lobby, or random every match (never the same one twice in a row)
+  if (MODES[mode || match.mode || modeId]?.team) return 'district'; // team modes always play the big map
   const want = (() => { try { return localStorage.getItem('deadair.mapPick'); } catch (e) { return null; } })();
-  if (want && MAPS[want]) return want;
+  if (want && MAPS[want] && !MAPS[want].big) return want;
   let last = null; try { last = localStorage.getItem('deadair.lastMap'); } catch (e) { /* storage unavailable */ }
-  const ids = Object.keys(MAPS).filter((k) => k !== last), id = ids[(Math.random() * ids.length) | 0];
+  const ids = Object.keys(MAPS).filter((k) => k !== last && !MAPS[k].big), id = ids[(Math.random() * ids.length) | 0];
   try { localStorage.setItem('deadair.lastMap', id); } catch (e) { /* storage unavailable */ }
   return id;
 }
@@ -7450,7 +7607,7 @@ function netLaunch(map, mode = 'duel') { // both sides: start the match on the h
 }
 function netBegin() { // host: new map, tell the friend, go
   if (!NET.host || !NET.conn?.open) return;
-  const mode = NET_MODES.includes(modeId) ? modeId : 'duel', map = pickMap(); netSend({ ...netMe(), t: 'start', map, mode }); netLaunch(map, mode);
+  const mode = NET_MODES.includes(modeId) ? modeId : 'duel', map = pickMap(mode); netSend({ ...netMe(), t: 'start', map, mode }); netLaunch(map, mode);
 }
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
@@ -7688,7 +7845,7 @@ function mapPickSet(id, fromNet) {
 }
 {
   const sel = $('lbMap');
-  sel.innerHTML = '<option value="random">RANDOM</option>' + Object.entries(MAPS).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('');
+  sel.innerHTML = '<option value="random">RANDOM</option>' + Object.entries(MAPS).filter(([, m]) => !m.big).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('');
   let cur = 'random'; try { cur = localStorage.getItem('deadair.mapPick') || 'random'; } catch (e) { /* storage unavailable */ }
   sel.value = MAPS[cur] ? cur : 'random';
   sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
