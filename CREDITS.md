@@ -33,3 +33,6 @@ Every third-party asset in this repo, where it came from and its license. Add a 
 | Poly Pizza | Mixed (CC0 and CC BY per model: check each one) | Site refused the connection from the build machine. |
 | OpenGameArt | Mixed (use CC0 only) | Reachable. Nothing taken yet. |
 | Mixamo | Adobe terms: free to use in games, but raw files may not be redistributed, and an Adobe login is needed | Not used. Animations are original instead. |
+
+## Online play
+- PeerJS 1.5.5 (MIT, vendor/peerjs.min.js, licence in vendor/PEERJS-LICENSE). Uses the free public PeerJS broker (0.peerjs.com) and its STUN/TURN servers to connect two players directly.
