@@ -1941,7 +1941,57 @@ function loadWarden() {
   if (!actx || warden.an) return;
   warden.an = actx.createAnalyser(); warden.an.fftSize = 512; warden.data = new Uint8Array(warden.an.fftSize);
   for (const id of WARDEN_IDS) fetch(`audio/warden/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
+  fetch('audio/warden/fn/index.json').then((r) => r.json()).then((ids) => { for (const id of ids) fetch(`audio/warden/fn/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf['fn/' + id] = buf; }).catch(() => {}); }).catch(() => {});
 }
+// ---------- FIGHT NIGHT INTRO: "In the red corner..." (you) / "And in the blue corner..." (the rival) ----------
+// Stitched from audio/warden/fn clips (tools/warden_fightnight.py): corner + species line, name, crime.
+const FN_CRIME = { 'PIRATE BROADCASTING': 'c_pirate', 'MEGACORP DATA HEIST': 'c_heist', 'ILLEGAL CHASSIS MODS': 'c_chassis', 'VANDALIZING OMNIPARDON PROPERTY': 'c_vandal',
+  'CONTRABAND MUSIC RUNNING': 'c_music', 'SABOTAGING THE CORP VENDING GRID': 'c_vending', 'PHOTOGRAPHING CLASSIFIED SITES': 'c_photo', 'RIGGING THE STATE LOTTERY': 'c_lottery',
+  'ILLEGAL BIO-MODIFICATION': 'c_biomod', 'ROGUE AI · REFUSED SHUTDOWN': 'c_shutdown' };
+const fnHas = (id) => !!clipBuf['fn/' + id];
+function fnNum(n) { // 1-99 as spoken number clips
+  if (n < 20) return ['n_' + n];
+  const t = n - (n % 10); return n % 10 ? ['n_' + t, 'n_' + (n % 10)] : ['n_' + t];
+}
+function fnName(f) { // the convict's name as clips; unknown words fall back to "Inmate number 0-4-5-1"
+  const name = String(f?.name || '').toUpperCase().trim();
+  const whole = 'p_' + name.toLowerCase().replace(/\s+/g, '_');
+  if (fnHas(whole)) return [whole];
+  const out = [];
+  for (const tk of name.replace(/LO-FI/g, 'LO~FI').split(/[\s-]+/).filter(Boolean)) {
+    const w = 'w_' + tk.toLowerCase().replace('~', '-');
+    if (fnHas(w)) out.push(w);
+    else if (/^\d{1,2}$/.test(tk) && +tk > 0) out.push(...fnNum(+tk));
+    else if (/^\d+$/.test(tk)) out.push(...[...tk].map((d) => 'n_' + d));
+    else { out.length = 0; break; }
+  }
+  if (out.length) return out;
+  const num = String(f?.inmate || '').replace(/\D/g, '');
+  return num ? ['inmate', ...[...num].map((d) => 'n_' + d)] : [];
+}
+function fnBuild(maxDur = 99) { // one AudioBuffer for the whole intro, or null if the clips aren't loaded
+  if (!actx) return null;
+  const P = F(), R = rival.f || rival;
+  const side = (f, c) => { const k = String(f?.kind || 'Human').toLowerCase(), cr = FN_CRIME[f?.crime]; return [[`${c}_${KINDS.map((x) => x.toLowerCase()).includes(k) ? k : 'human'}`], fnName(f), cr ? [cr] : []].filter((g) => g.length); };
+  const groups = [...side(P, 'red'), ...side(R, 'blue')]; // the countdown is the closer
+  if (groups.flat().some((id) => !fnHas(id))) return null;
+  const GAP = 0.2, WGAP = 0.03, rate = actx.sampleRate;
+  const dur = (gs) => gs.reduce((a, g) => a + g.reduce((b, id) => b + clipBuf['fn/' + id].duration + WGAP, 0) + GAP, 0);
+  while (groups.length > 1 && dur(groups) > maxDur) groups.splice(groups.length - 1, 1); // online: trim from the end to fit the shared countdown
+  const out = actx.createBuffer(1, Math.ceil(dur(groups) * rate), rate), d = out.getChannelData(0);
+  let at = 0;
+  for (const g of groups) { for (const id of g) { const b = clipBuf['fn/' + id]; d.set(b.getChannelData(0).subarray(0, Math.min(b.length, d.length - at)), at); at += b.length + Math.round(WGAP * rate); } at += Math.round(GAP * rate); }
+  return out;
+}
+function wardenPlay(buf) { // play a stitched buffer on the Warden feed (waveform + ducking), ignores the in-match silence rule
+  warden.last = performance.now() / 1000; warden.on = buf.duration + 0.4; warden.cut = 1; caster.talk = warden.on;
+  if (!caster.voice || !actx) return;
+  try { clipSrc?.stop(); } catch (e) { /* not playing */ }
+  const src = actx.createBufferSource(); src.buffer = buf; src.connect(warden.an); warden.an.connect(mcBus); src.start(); duckMusic(buf.duration + 0.3);
+  caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
+  clipSrc = src;
+}
+const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // Play a Warden line and cut the feed in for its length. Rate-limited to one cut-in per 6 s unless urgent.
 function wardenSay(id, { urgent = false, start = false } = {}) {
   if (['countdown', 'playing', 'roundEnd'].includes(match.state) && !(start && match.state === 'countdown')) return false; // silent during the match; only the opening announcement plays in the first countdown
@@ -2527,13 +2577,10 @@ function resetRound() {
     match.timer = 4;
     match.intro = [{ t: 3.9, b: rival.name, say: 'pink', team: 'pink', hype: 0.4 }];
   } else if (n === 1) {
-    match.timer = 12;
-    match.intro = [
-      { t: 11.9, say: 'intro', hype: 0.5 }, // less text before the fight: one name card, then just the count
-      { t: 8.0, b: `${F().name} VS ${rival.name}`, say: 'mint', team: 'mint' },
-      { t: 5.5, b: '', say: 'pink', team: 'pink' },
-      { t: 2.1, say: 'round1' },
-    ];
+    // fight-night intro: one red-vs-blue name card while the Warden calls both corners, then the bare count
+    match.fn = caster.voice ? fnBuild(NET.on ? 8.6 : 99) : null;
+    match.timer = NET.on ? 12 : match.fn ? Math.min(18, match.fn.duration + 3.2) : 7;
+    match.intro = [{ t: match.timer - 0.05, b: `<span class="fn-red">${escH(F().name)}</span> <i class="fn-vs">VS</i> <span class="fn-blue">${escH(rival.name)}</span>`, fn: true, hype: 0.5 }];
   } else {
     match.timer = 4;
     match.intro = [{ t: 3.9, say: n >= 3 ? 'final' : 'round2', hype: 0.4 }];
@@ -7739,6 +7786,7 @@ function tick() {
       while (match.intro?.length && match.timer <= match.intro[0].t) {
         const e = match.intro.shift();
         if (e.say) say(e.say, { urgent: true });
+        if (e.fn && match.fn) { wardenPlay(match.fn); match.announced = true; }
         if (e.b === 'YOU' || e.b === rival.name) { /* fighter intro */ }
         if (e.b !== undefined) banner(e.b, e.sub);
         if (e.hype) hype(e.hype);
