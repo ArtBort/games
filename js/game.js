@@ -7301,6 +7301,7 @@ async function netHost(tries = 0) {
 async function netJoin(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   if (code.length !== 5) { netMsg('Type the 5-letter room code.', 'err'); return; }
+  if (NET.host && code === NET.code && $('npCodeBox').hidden === false) { netMsg('That is your own room. Type this code on your FRIEND\'s device instead, and wait here.', 'err'); return; }
   netReset(); netMsg('Joining ' + code + '…'); $('npJoin').disabled = true;
   NET.host = false; NET.code = code;
   let relayCli = null, triedRelay = false;
