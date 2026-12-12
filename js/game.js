@@ -2551,10 +2551,11 @@ function lockPointer() {
   if (IS_TOUCH) { goFullscreenLandscape(); return; }
   try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => {}); } catch (e) { /* refused */ }
 }
+{ const setLbH = () => { const b = document.getElementById('lbBar'); if (b) document.documentElement.style.setProperty('--lbH', Math.ceil(b.getBoundingClientRect().bottom) + 'px'); }; addEventListener('resize', setLbH); setInterval(setLbH, 1000); setLbH(); } // settings panel sits below the lobby bar
 function setPaused(on) {
   if (on && (match.state === 'menu' || match.post)) on = false; // only a live match can pause
   paused = on; hud.pause.classList.toggle('hidden', !on);
-  if (on) { player.mouseDown = false; touch.mx = touch.my = 0; $('pzSub').textContent = `${MODES[match.mode]?.name || ''}${MODE().drones ? ` · WAVE ${Math.max(1, swarm.wave)}` : ''}`; $('pzHint').textContent = IS_TOUCH ? 'TAP RESUME TO CARRY ON' : 'ESC TO RESUME'; }
+  if (on) { if (document.pointerLockElement) document.exitPointerLock?.(); /* free the cursor so the pause menu (volume sliders) can be clicked */ player.mouseDown = false; touch.mx = touch.my = 0; $('pzSub').textContent = `${MODES[match.mode]?.name || ''}${MODE().drones ? ` · WAVE ${Math.max(1, swarm.wave)}` : ''}`; $('pzHint').textContent = IS_TOUCH ? 'TAP RESUME TO CARRY ON' : 'ESC TO RESUME'; }
 }
 // PAUSE MENU: Esc in a match opens it, Esc / RESUME closes it
 function resumeGame() {

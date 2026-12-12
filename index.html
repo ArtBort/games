@@ -989,6 +989,9 @@ label.vol > span { width: 4.2em; }
 label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mono", monospace; color: #ffe03a; }
 .pz-vol { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; min-width: 260px; }
 .pz-vol button { font-size: 13px; }
+/* settings panel: start below the lobby bar and scroll inside, so nothing (like the volume sliders) hides under the bar */
+#menu.lobby #settings { top: calc(var(--lbH, 110px) + 10px) !important; transform: translateX(-50%) !important; max-height: calc(100vh - var(--lbH, 110px) - 20px) !important; overflow-y: auto; }
+@media (max-height: 520px), (max-width: 820px) { #menu.lobby #settings { top: var(--lbH, 36px) !important; transform: none !important; max-height: none !important; } }
 </style>
 </head>
 <body>
