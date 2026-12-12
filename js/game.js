@@ -807,21 +807,6 @@ function blocked(from, to) {
 
 // ---------- Audio (synthesized) ----------
 let actx = null;
-let crowdGain = null, crowdT = 0;
-function crowdSound() {
-  if (!actx || (crowdT += 1) % 6) return;
-  if (!crowdGain) { // looping filtered noise = crowd roar; its volume follows the hype
-    const len = 2 * actx.sampleRate, buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 850; bp.Q.value = 0.7;
-    crowdGain = actx.createGain(); crowdGain.gain.value = 0;
-    src.connect(bp).connect(crowdGain).connect(actx.destination); src.start();
-  }
-  const h = Math.min(1, crowd.excite + Math.max(crowd.mint, crowd.pink) * 0.7);
-  const duck = caster.playing ? 0.35 : 1;
-  crowdGain.gain.setTargetAtTime(match.state === 'menu' || paused ? 0 : (0.008 + h * h * 0.07) * duck, actx.currentTime, 0.3);
-}
 function sfx(type, vol = 1) {
   if (!actx) return;
   const t = actx.currentTime;
@@ -1571,7 +1556,6 @@ function updateCrowd(dt) {
     _p.y += hype > 0.45 ? 0.3 * f.s : -0.4 * f.s; crowd.arms.setMatrixAt(i, _m.compose(_p, _q, _s));
   });
   crowd.bodies.instanceMatrix.needsUpdate = crowd.heads.instanceMatrix.needsUpdate = crowd.arms.instanceMatrix.needsUpdate = true;
-  crowdSound();
 }
 // team: 'mint' (player's fans), 'pink' (VOLT's fans) or null for everyone
 function hype(amount, team = null) {
@@ -1632,7 +1616,6 @@ function sayMC(id, { urgent = false } = {}) {
   const src = actx.createBufferSource(); src.buffer = buf; src.connect(mcBus); src.start();
   caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
   clipSrc = src;
-  if (crowdGain) crowdGain.gain.setTargetAtTime(0.01, actx.currentTime, 0.1); // duck the crowd under the MC
 }
 function stopVoice() { try { clipSrc?.stop(); } catch (e) { /* not playing */ } caster.playing = false; }
 const oneOf = (a) => a[(Math.random() * a.length) | 0];
