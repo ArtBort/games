@@ -1274,9 +1274,10 @@ function makeRig(f, { weapon = null, clip = 'Idle' } = {}) {
     const FF = faceOf(look), fm = new Set(look.faceMarks || []);
     RIG.faces = RIG.faces || {}; RIG.faces[fk] = RIG.faces[fk] || faceTex(look.iris ?? '#20e3b2', FF, { lens: f.kind === 'Humanoid', seam: f.kind === 'Humanoid', tired: fm.has('tired'), bruise: fm.has('bruise'), cheektape: fm.has('cheektape'), noBrow: qBrow, browCol: '#' + new THREE.Color(look.hair ?? 0x1a1416).multiplyScalar(0.55).getHexString() });
     if (robot) RIG.faces[fk] = RIG.faces['robot|' + (look.visor ?? 0x2bf0ff)] || (RIG.faces['robot|' + (look.visor ?? 0x2bf0ff)] = visorTex('#' + new THREE.Color(look.visor ?? 0x2bf0ff).getHexString()));
-    const ft = RIG.faces[fk]; ft.wrapS = ft.wrapT = THREE.ClampToEdgeWrapping; ft.flipY = !robot; ft.needsUpdate = true; // the base head's Face UVs run bottom-up: painted faces need flipY (they were upside down); the visor keeps its old mapping
+    const rc = robot && c, rh = rc ? RHEAD[c.rhead] || RHEAD.dome : null; // robot convicts: chassis kit (ROBOT CHASSIS KIT block)
+    const ft = rc ? robotFaceTex(c.rface || 'visor', colHex(c.rglow ?? 0, RGLOW)) : RIG.faces[fk]; if (!rc) { ft.wrapS = ft.wrapT = THREE.ClampToEdgeWrapping; ft.flipY = !robot; ft.needsUpdate = true; } // the base head's Face UVs run bottom-up: painted faces need flipY (they were upside down); the visor keeps its old mapping
     const mats = {
-      Skin: robot ? celMat(skin, { rim: 0x9ff8ff, rimAmt: 0.5 }) : celMat(skin, { rim: 0xffc890, rimAmt: 0.35, deep: [0.8, 0.74, 1.0] }),
+      Skin: robot && c ? celMat(0xffffff, { map: robotPaintTex(c.rpaint || 'panels', colHex(SKINS.Robot[c.skin]?.[0] || '#8a8e98'), colHex(c.rcol2 ?? 3), c.rwear || 'scuffed'), rim: 0x9ff8ff, rimAmt: 0.5 }) : robot ? celMat(skin, { rim: 0x9ff8ff, rimAmt: 0.5 }) : celMat(skin, { rim: 0xffc890, rimAmt: 0.35, deep: [0.8, 0.74, 1.0] }),
       Hair: celMat(look.hair ?? 0x1a1416, { rimAmt: 0.3 }),
       Top: celMat(pr ? 0xffffff : c ? wash('shirtCol', 0x4f6a8c) : (look.jacket ?? 0x4f6a8c), { map: pr ? printTex(pr, c ? colHex(c.shirtCol ?? 0) : '#4f6a8c', c ? colHex(c.hatCol ?? 0) : '#ff2e93') : null }),
       Bottom: celMat(ppr ? 0xffffff : c ? wash('pantsCol', 0x5a6040) : (look.pants ?? 0x3a3e30), { map: ppr ? printTex(ppr, c ? colHex(c.pantsCol ?? 0) : '#3a3e30', c ? colHex(c.shoesCol ?? 0) : '#ffe03a') : null }),
@@ -1297,9 +1298,10 @@ function makeRig(f, { weapon = null, clip = 'Idle' } = {}) {
     if (c) meshes.forEach((o) => { // geometry variants: sleeveless tops, low / boot / steel-toe shoes
       if (o.name === 'Top' && bare) o.geometry = geoVariant(o, 'noarms', (g, bn) => dropArms(g, bn));
       if (o.name === 'Shoes' || o.name === 'Soles') o.geometry = geoVariant(o, 'shoe|' + c.shoes, (g) => shoeShape(g, c.shoes));
+      if (rc && !rh.keep && o.name === 'Skin') o.geometry = geoVariant(o, 'nohead', (g, bn) => dropHead(g, bn)); // shell heads replace the base head
     });
     meshes.forEach((o) => {
-      if (o.name === 'Face') { o.material = new THREE.MeshBasicMaterial({ map: ft, transparent: true, alphaTest: 0.04, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); o.renderOrder = 2; return; }
+      if (o.name === 'Face') { o.visible = !rc || rh.keep; o.material = new THREE.MeshBasicMaterial({ map: ft, transparent: true, alphaTest: 0.04, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); o.renderOrder = 2; return; }
       if (mats[o.name]) o.material = mats[o.name];
       if (o.name === 'Sleeves') o.visible = longS && !bare;
       if (o.name === 'Hood') o.visible = hood && sh !== 'hoodup'; // hood up is its own shell (fitHood)
@@ -1670,6 +1672,13 @@ function dropArms(geo, bn, inflate = 0) { // sleeveless (tank, jersey, vest): dr
   geo.setIndex(out);
   if (inflate) { geo.computeVertexNormals(); const p = geo.attributes.position, nn = geo.attributes.normal; for (let i = 0; i < n; i++) p.setXYZ(i, p.getX(i) + nn.getX(i) * inflate, p.getY(i) + nn.getY(i) * inflate, p.getZ(i) + nn.getZ(i) * inflate); p.needsUpdate = true; }
 }
+function dropHead(geo, bn) { // robot shell heads: remove the skull + ears (all-Head-weighted triangles above the neck)
+  const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, p = geo.attributes.position, n = si.count, hd = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { let w = 0; for (let k = 0; k < 4; k++) if (bn[si.getComponent(i, k)] === 'Head') w += sw.getComponent(i, k); hd[i] = w > 0.97 && p.getY(i) > 1.5 ? 1 : 0; }
+  const src = geo.index ? Array.from(geo.index.array) : [...Array(n).keys()], out = [];
+  for (let i = 0; i < src.length; i += 3) if (!(hd[src[i]] && hd[src[i + 1]] && hd[src[i + 2]])) out.push(src[i], src[i + 1], src[i + 2]);
+  geo.setIndex(out);
+}
 function shoeShape(geo, kind) {
   const p = geo.attributes.position, low = SHOE_LOW.includes(kind), boot = SHOE_BOOT[kind], H = 0.122;
   for (let i = 0; i < p.count; i++) { let y = p.getY(i), x = p.getX(i), z = p.getZ(i);
@@ -1708,6 +1717,137 @@ function fitBody(root, B, c, look) {
   if (pants === 'coverall') { const m = celMat(hexN(colHex(c.pantsCol ?? 0)), { skinned: false }); const t = put('Hips', new THREE.TorusGeometry(1, 0.026, 8, 30).rotateX(Math.PI / 2), m, 0, 1.0, 0.0); if (t) t.scale.set(hipX + 0.03, 1, 0.13);
     for (const s of [-1, 1]) { const sl = put('Hips', new THREE.CapsuleGeometry(0.024, 0.11, 4, 8), m, s * 0.035, 0.94, 0.135); if (sl) sl.rotation.z = s * 0.25; } put('Hips', new THREE.IcosahedronGeometry(0.03, 1), m, 0, 1.0, 0.135); }
   if (c.shoes === 'bball') for (const [S, s] of [['Left', 1], ['Right', -1]]) { const st = put(S + 'Foot', new THREE.TorusGeometry(0.072, 0.012, 6, 20, Math.PI).rotateX(Math.PI / 2), acc, s * 0.1, 0.13, 0.0); if (st) st.rotation.set(0, 0, 0); }
+}
+// ---------- ROBOT CHASSIS KIT (2026-12-12): heads, screen faces, antennas, ear units, chest/limb hardware, paint, decals, wear ----------
+// All original, flat cel colours + ink. Glow parts never animate (no strobing). Robot slots live in WARD (r* ids) and show in the CHASSIS tab.
+const RGLOW = [['#2bf0ff', 'CYAN'], ['#ffb02e', 'AMBER'], ['#ff2e4a', 'RED'], ['#3aff7a', 'GREEN'], ['#b06aff', 'VIOLET'], ['#f4f1ea', 'WHITE']];
+const RHEAD = { // top: antenna base height, ear: ear-unit x, keep: the base head stays (shell heads replace it)
+  dome: { top: 0.142, ear: 0.113, keep: true }, skull: { top: 0.15, ear: 0.118, keep: true }, tank: { top: 0.185, ear: 0.17, keep: true },
+  crt: { top: 0.125, ear: 0.142 }, bucket: { top: 0.165, ear: 0.142 }, cam: { top: 0.1, ear: 0.112 }, mono: { top: 0.145, ear: 0.142 },
+};
+const rFaceC = {};
+function robotFaceTex(kind, hex, screen = false) { // 512x320, same frame as the painted human face (eyes around y 150)
+  const key = kind + hex + screen; if (rFaceC[key]) return rFaceC[key];
+  const t = canvasTex(512, 320, (g, w, h) => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
+    const ink = '#0c0a12', glow = hex, dim = hex + '55';
+    if (screen) { g.fillStyle = '#0e1418'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.05)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 2); }
+    const plate = (x, y, ww, hh, r) => { g.fillStyle = ink; g.beginPath(); g.roundRect(x, y, ww, hh, r); g.fill(); };
+    const pill = (x, y, ww, hh) => { g.fillStyle = glow; g.beginPath(); g.roundRect(x - ww / 2, y - hh / 2, ww, hh, hh / 2); g.fill(); g.fillStyle = 'rgba(255,255,255,.65)'; g.fillRect(x - ww / 2 + 8, y - hh / 2 + 5, ww * 0.3, 5); };
+    const dot = (x, y, r, c = glow) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    if (kind === 'visor') { if (!screen) plate(70, 100, 372, 100, 46); for (const x of [170, 342]) pill(x, 150, 104, 36); g.fillStyle = dim; for (let k = 0; k < 5; k++) g.fillRect(208 + k * 21, 236, 12, 8); }
+    if (kind === 'eyes') for (const x of [168, 344]) { dot(x, 150, 50, ink); dot(x, 150, 34); dot(x - 10, 140, 9, 'rgba(255,255,255,.75)'); }
+    if (kind === 'mono') { dot(256, 150, 74, ink); dot(256, 150, 52, dim); dot(256, 150, 34); dot(256, 150, 12, ink); dot(242, 136, 8, 'rgba(255,255,255,.8)'); }
+    if (kind === 'grid') { if (!screen) plate(80, 92, 352, 176, 26); g.fillStyle = glow; for (const cx of [176, 336]) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (i || j || true) g.fillRect(cx + i * 20 - 7, 140 + j * 20 - 7, 14, 14);
+      for (let k = -3; k <= 3; k++) g.fillRect(256 + k * 20 - 7, 232 - (3 - Math.abs(k)) * 0 + (Math.abs(k) === 3 ? -14 : 0), 14, 14); }
+    if (kind === 'x') { if (!screen) plate(90, 100, 332, 110, 40); g.strokeStyle = glow; g.lineWidth = 18; for (const x of [176, 336]) { g.beginPath(); g.moveTo(x - 28, 122); g.lineTo(x + 28, 178); g.moveTo(x + 28, 122); g.lineTo(x - 28, 178); g.stroke(); } g.lineWidth = 10; g.beginPath(); g.moveTo(216, 244); g.lineTo(296, 244); g.stroke(); }
+    if (kind === 'angry') { if (!screen) plate(80, 100, 352, 110, 30); g.fillStyle = glow; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(256 + s * 44, 156); g.lineTo(256 + s * 140, 124); g.lineTo(256 + s * 140, 150); g.lineTo(256 + s * 44, 176); g.closePath(); g.fill(); }
+      g.strokeStyle = glow; g.lineWidth = 9; g.beginPath(); g.moveTo(200, 248); for (let k = 0; k < 6; k++) g.lineTo(212 + k * 18, k % 2 ? 236 : 252); g.stroke(); }
+    if (kind === 'scan') { if (!screen) plate(60, 122, 392, 58, 29); g.fillStyle = dim; g.fillRect(80, 145, 352, 12); g.fillStyle = glow; g.beginPath(); g.roundRect(286, 136, 110, 30, 15); g.fill(); g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(300, 142, 40, 6); }
+    if (kind === 'glitch') { if (!screen) plate(70, 96, 372, 120, 20); for (const [x, y, ww, c] of [[130, 128, 90, glow], [300, 132, 96, glow], [118, 150, 70, '#ff2e93'], [316, 154, 80, '#ff2e93'], [150, 170, 40, dim], [340, 176, 56, dim], [200, 112, 26, '#ffffff']]) { g.fillStyle = c; g.fillRect(x, y, ww, 16); }
+      g.fillStyle = dim; for (let k = 0; k < 4; k++) g.fillRect(212 + k * 24, 240, 16, 8); }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.flipY = true; t.needsUpdate = true;
+  return (rFaceC[key] = t);
+}
+// chassis paint on the base Skin UVs (head: u around / v up; limbs: u around / v along): scheme + second colour + wear
+function robotPaintTex(paint, base, c2, wear) {
+  return clothTex(`rpaint|${paint}|${base}|${c2}|${wear}`, (g) => {
+    g.fillStyle = base; g.fillRect(0, 0, 256, 256); const dk = shadeC(base, 0.62), lt = shadeC(base, 1.3);
+    if (paint === 'twotone') { g.fillStyle = c2; g.fillRect(0, 0, 256, 112); g.fillStyle = dk; g.fillRect(0, 110, 256, 4); }
+    if (paint === 'hazard') { g.save(); g.beginPath(); g.rect(0, 96, 256, 64); g.clip(); g.fillStyle = '#14101e'; g.fillRect(0, 96, 256, 64); g.fillStyle = c2; for (let x = -64; x < 320; x += 32) { g.beginPath(); g.moveTo(x, 160); g.lineTo(x + 16, 160); g.lineTo(x + 80, 96); g.lineTo(x + 64, 96); g.fill(); } g.restore(); }
+    if (paint === 'racing') for (const x of [64, 128, 192]) { g.fillStyle = c2; g.fillRect(x - 10, 0, 20, 256); g.fillStyle = '#f4f1ea'; g.fillRect(x - 2, 0, 4, 256); }
+    if (paint === 'camo') { const B = [[30, 40, 36], [120, 20, 30], [200, 70, 40], [60, 150, 44], [170, 170, 34], [240, 230, 30], [20, 230, 28], [110, 100, 26]]; for (const [x, y, r] of B) { g.fillStyle = c2; g.beginPath(); g.ellipse(x, y, r, r * 0.6, x * 0.03, 0, 7); g.fill(); g.fillStyle = dk; g.beginPath(); g.ellipse(x + r * 0.7, y + r * 0.4, r * 0.45, r * 0.3, 0.4, 0, 7); g.fill(); } }
+    if (paint === 'checker') { g.fillStyle = c2; for (let x = 0; x < 256; x += 32) for (let y = 0; y < 64; y += 32) if (((x + y) / 32) % 2 === 0) g.fillRect(x, y, 32, 32); g.fillStyle = '#14101e'; for (let x = 0; x < 256; x += 32) for (let y = 0; y < 64; y += 32) if (((x + y) / 32) % 2 === 1) g.fillRect(x, y, 32, 32); }
+    if (paint !== 'solid') { g.fillStyle = dk; for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 2, 256); for (const y of [44, 128, 210]) g.fillRect(0, y, 256, 2); g.fillStyle = lt; for (let x = 2; x < 256; x += 64) g.fillRect(x, 0, 1, 256); // panel seams + rivets
+      g.fillStyle = shadeC(base, 0.5); for (let x = 8; x < 256; x += 64) for (const y of [52, 136, 218]) { g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); } }
+    if (wear !== 'mint') { g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1.2; for (let i = 0; i < 26; i++) { const x = (i * 83) % 256, y = (i * 47) % 256; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 + (i % 5) * 4, y + (i % 3) - 1); g.stroke(); } }
+    if (wear === 'rusty' || wear === 'battle') for (let i = 0; i < 11; i++) { const x = (i * 97 + 13) % 256, y = (i * 61 + 30) % 256, r = 6 + (i % 4) * 5; g.fillStyle = 'rgba(138,74,42,.75)'; g.beginPath(); g.ellipse(x, y, r, r * 0.7, i, 0, 7); g.fill(); g.fillStyle = 'rgba(90,44,24,.6)'; g.beginPath(); g.ellipse(x + 2, y + 1, r * 0.5, r * 0.35, i, 0, 7); g.fill(); g.fillStyle = 'rgba(138,74,42,.5)'; g.fillRect(x, y, 2, r * 2.4); }
+    if (wear === 'battle') { for (let i = 0; i < 6; i++) { const x = (i * 71 + 40) % 256, y = (i * 113 + 70) % 256, rg = g.createRadialGradient(x, y, 2, x, y, 16); rg.addColorStop(0, 'rgba(10,8,12,.6)'); rg.addColorStop(1, 'rgba(10,8,12,0)'); g.fillStyle = rg; g.fillRect(x - 26, y - 26, 52, 52); }
+      g.strokeStyle = '#0c0a12'; g.lineWidth = 2; for (let i = 0; i < 4; i++) { const x = (i * 59 + 90) % 256, y = (i * 89 + 20) % 256; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8, y + 10); g.lineTo(x + 3, y + 18); g.lineTo(x + 12, y + 28); g.stroke(); } }
+  });
+}
+function rDecalTex(id) {
+  if (DECALS.some((d) => d[0] === id)) return decalTex(id);
+  return clothTex('rdecal|' + id, (g) => {
+    g.clearRect(0, 0, 256, 256); g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (id === 'unit') { g.fillStyle = '#f4f1ea'; g.font = "bold 96px 'Russo One', Impact, sans-serif"; g.fillText('U-' + (10 + (id.length * 7) % 89), 128, 128); g.fillStyle = '#14101e'; g.fillRect(40, 180, 176, 10); }
+    if (id === 'hazard') { g.fillStyle = '#ffe03a'; g.beginPath(); g.moveTo(128, 24); g.lineTo(236, 220); g.lineTo(20, 220); g.closePath(); g.fill(); g.strokeStyle = '#14101e'; g.lineWidth = 12; g.stroke(); g.fillStyle = '#14101e'; g.fillRect(118, 90, 20, 80); g.fillRect(118, 182, 20, 20); }
+    if (id === 'barcode') { g.fillStyle = '#f4f1ea'; g.fillRect(28, 60, 200, 136); g.fillStyle = '#14101e'; for (let x = 40, k = 0; x < 216; x += 6 + (k % 3) * 3, k++) g.fillRect(x, 72, 2 + (k % 4), 96); g.font = 'bold 20px monospace'; g.fillText('D-ROW 042', 128, 184); }
+  });
+}
+// robot head unit, ear units and antenna in the skull frame; returns { top, ear } for later parts
+function fitRobotHead(sk, c, M) {
+  const h = c.rhead in RHEAD ? c.rhead : 'dome', H = RHEAD[h], { paint, dark, glow, metal } = M, face = c.rface || 'visor', glowHex = colHex(c.rglow ?? 0, RGLOW);
+  const box = (w, hh, d, r, mat, x, y, z) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, hh, d, 3, r), mat); m.position.set(x, y, z); sk.add(m); outline(m, 0.006); return m; };
+  const screen = (w, hh, z, y = 0) => { const s = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), new THREE.MeshBasicMaterial({ map: robotFaceTex(face, glowHex, true) })); s.position.set(0, y, z); sk.add(s); return s; };
+  if (h === 'crt') { box(0.28, 0.25, 0.25, 0.03, paint, 0, 0.0, -0.005); box(0.2, 0.17, 0.12, 0.02, dark, 0, 0.0, -0.17); box(0.236, 0.186, 0.02, 0.012, dark, 0, 0.004, 0.118); screen(0.214, 0.164, 0.129, 0.004);
+    for (const y of [-0.06, -0.02]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 12).rotateZ(Math.PI / 2), metal); k.position.set(0.146, y, 0.06); sk.add(k); } }
+  if (h === 'bucket') { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.148, 0.27, 28), paint); b.position.y = 0.01; sk.add(b); outline(b, 0.006); const top = new THREE.Mesh(new THREE.SphereGeometry(0.14, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), paint); top.position.y = 0.145; top.scale.y = 0.18; sk.add(top);
+    box(0.2, 0.034, 0.03, 0.01, dark, 0, 0.02, 0.135); box(0.17, 0.014, 0.012, 0.006, glow, 0, 0.02, 0.15);
+    for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, r = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 5), metal); r.position.set(Math.sin(a) * 0.146, -0.1, Math.cos(a) * 0.146); sk.add(r); } }
+  if (h === 'cam') { box(0.2, 0.17, 0.25, 0.025, paint, 0, -0.02, -0.02); box(0.22, 0.02, 0.2, 0.008, dark, 0, 0.075, 0.03);
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.072, 0.08, 24).rotateX(Math.PI / 2), dark); l.position.set(0, -0.02, 0.135); sk.add(l); outline(l, 0.006);
+    const gl = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(glowHex).multiplyScalar(0.5) })); gl.position.set(0, -0.02, 0.176); sk.add(gl); const iris = new THREE.Mesh(new THREE.CircleGeometry(0.022, 20), new THREE.MeshBasicMaterial({ color: glowHex })); iris.position.set(0, -0.02, 0.177); sk.add(iris);
+    const rec = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2e4a })); rec.position.set(0.07, 0.03, 0.106); sk.add(rec); }
+  if (h === 'mono') { const s = new THREE.Mesh(new THREE.SphereGeometry(0.142, 28, 20), paint); s.scale.set(1, 1.02, 1); sk.add(s); outline(s, 0.006);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.016, 10, 28), dark); ring.position.set(0, 0.0, 0.128); sk.add(ring); const lens = new THREE.Mesh(new THREE.CircleGeometry(0.062, 28), new THREE.MeshBasicMaterial({ color: 0x101018 })); lens.position.set(0, 0, 0.137); sk.add(lens); const halo = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.046, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color(glowHex).multiplyScalar(0.55) })); halo.position.set(0, 0, 0.139); sk.add(halo); const iris = new THREE.Mesh(new THREE.CircleGeometry(0.024, 20), glow); iris.position.set(0, 0, 0.14); sk.add(iris); const glint = new THREE.Mesh(new THREE.CircleGeometry(0.007, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); glint.position.set(-0.012, 0.012, 0.141); sk.add(glint);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.143, 0.005, 6, 40), dark); seam.position.z = -0.01; sk.add(seam); for (const sx of [-1, 1]) { const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 14).rotateZ(Math.PI / 2), metal); bolt.position.set(sx * 0.142, 0, 0); sk.add(bolt); } }
+  if (h === 'tank') { const gl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 28, 20), new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.FrontSide })); gl.position.y = 0.015; gl.renderOrder = 2; sk.add(gl); const shine = new THREE.Mesh(new THREE.SphereGeometry(0.181, 20, 10, -0.9, 0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false })); shine.position.y = 0.015; shine.renderOrder = 3; sk.add(shine);
+    const col = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.012, 10, 32).rotateX(Math.PI / 2), dark); col.position.y = -0.125; sk.add(col); outline(col, 0.005);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), glow); core.position.set(0, 0.155, -0.04); sk.add(core); }
+  if (h === 'skull') { box(0.2, 0.05, 0.05, 0.015, paint, 0, 0.045, 0.105); // brow ridge
+    for (const s of [-1, 1]) { const j = box(0.05, 0.11, 0.1, 0.015, paint, s * 0.1, -0.075, 0.04); j.rotation.y = s * 0.25; for (let k = 0; k < 3; k++) box(0.012, 0.006, 0.04, 0.002, dark, s * 0.127, -0.05 - k * 0.018, 0.04); }
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.2), paint); crest.position.set(0, 0.14, -0.02); sk.add(crest); outline(crest, 0.005);
+    box(0.06, 0.03, 0.03, 0.008, dark, 0, -0.115, 0.1); }
+  // ear units
+  const ex = H.ear, ear = c.rears || 'vents';
+  for (const s of [-1, 1]) {
+    if (ear === 'vents') { const v = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.03, 18).rotateZ(Math.PI / 2), dark); v.position.set(s * (ex + 0.012), -0.01, -0.012); sk.add(v); outline(v, 0.005); for (let k = -1; k <= 1; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.006, 0.04), metal); sl.position.set(s * (ex + 0.028), -0.01 + k * 0.014, -0.012); sk.add(sl); } }
+    if (ear === 'bolts') { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.024, 6).rotateZ(Math.PI / 2), metal); b.position.set(s * (ex + 0.008), -0.01, -0.012); sk.add(b); outline(b, 0.004); }
+    if (ear === 'fins') { const f = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 3).rotateX(-Math.PI / 2 - 0.5), paint); f.scale.set(0.35, 1, 1); f.position.set(s * (ex + 0.008), 0.02, -0.06); sk.add(f); outline(f, 0.005); }
+    if (ear === 'mic' && s > 0) { const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.026, 16).rotateZ(Math.PI / 2), dark); cup.position.set(ex + 0.012, -0.01, -0.012); sk.add(cup); outline(cup, 0.005);
+      rod(sk, new THREE.Vector3(ex + 0.02, -0.03, 0.0), new THREE.Vector3(0.05, -0.085, 0.13), 0.004, dark, false); const m = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), glow); m.position.set(0.045, -0.088, 0.135); sk.add(m); }
+  }
+  // antenna
+  const ant = c.rant || 'whip', T = H.top;
+  if (ant === 'whip') { rod(sk, new THREE.Vector3(0.05, T - 0.01, -0.03), new THREE.Vector3(0.07, T + 0.13, -0.05), 0.0045, metal); const b = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), glow); b.position.set(0.07, T + 0.135, -0.05); sk.add(b); }
+  if (ant === 'twin') for (const s of [-1, 1]) { rod(sk, new THREE.Vector3(s * 0.05, T - 0.01, -0.02), new THREE.Vector3(s * 0.065, T + 0.06, -0.03), 0.005, metal); const b = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), glow); b.position.set(s * 0.065, T + 0.065, -0.03); sk.add(b); }
+  if (ant === 'rabbit') for (const s of [-1, 1]) rod(sk, new THREE.Vector3(s * 0.015, T - 0.005, -0.03), new THREE.Vector3(s * 0.13, T + 0.2, -0.06), 0.004, metal);
+  if (ant === 'fin') { const f = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.012, 3, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), paint); f.position.set(0, T - 0.03, -0.03); f.scale.set(1, 1, 0.9); sk.add(f); outline(f, 0.005); }
+  if (ant === 'beacon') { const base = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.016, 16), dark); base.position.set(0, T + 0.005, -0.01); sk.add(base); const d = new THREE.Mesh(new THREE.SphereGeometry(0.026, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: glowHex, transparent: true, opacity: 0.85 })); d.position.set(0, T + 0.013, -0.01); sk.add(d); outline(d, 0.004); }
+  if (ant === 'dish') { const ex = H.ear, P = new THREE.Vector3(-ex * 0.72, T * 0.68, -0.02), o = new THREE.Vector3(-0.7, 0.72, 0).normalize(), C = P.clone().addScaledVector(o, 0.06);
+    rod(sk, P.clone().addScaledVector(o, -0.01), C, 0.006, dark, false); const dm = metal.clone(); dm.side = THREE.DoubleSide; const d = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.01, 0.026, 20, 1, true), dm); d.position.copy(C).addScaledVector(o, 0.012); d.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), o); sk.add(d); outline(d, 0.004);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), glow); tip.position.copy(C).addScaledVector(o, 0.03); sk.add(tip); }
+  // decal on the left side of the head unit
+  if (c.rdecal && c.rdecal !== 'none') { const shell = !H.keep, dx = h === 'crt' || h === 'bucket' ? 0.146 : h === 'mono' ? 0.128 : h === 'cam' ? 0.104 : 0.1, dy = shell ? 0.05 : 0.065, dm = new THREE.MeshBasicMaterial({ map: rDecalTex(c.rdecal), transparent: true, alphaTest: 0.1, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.062), dm); d.position.set(s * dx, dy, -0.04); d.rotation.z = 0; d.rotation.y = s * Math.PI / 2; sk.add(d); } }
+  return H;
+}
+// chest / back hardware and limb types on bones (bind-pose offsets), over whatever clothes are worn
+function fitRobotBody(B, c, M) {
+  const { paint, dark, glow, metal } = M, fem = c.body === 'f', fz = fem ? 0.024 : 0, ch = c.rchassis || 'bare', lb = c.rlimbs || 'std';
+  const put = (bone, geo, mat, x, y, z, ink = true) => { const b = B(bone); if (!b) return null; const m = new THREE.Mesh(geo, mat); m.position.copy(bindOff(bone, x, y, z)); b.add(m); if (ink) outline(m, 0.006); return m; };
+  const tube = (bone, pts, r, mat) => { const b = B(bone); if (!b) return; const o = bindOff(bone, 0, 0, 0), m = new THREE.Mesh(taperTube(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z).add(o)), () => r, { seg: 20, rad: 6 }), mat); b.add(m); outline(m, 0.004); };
+  const pants = c.pants, slim = ['raw', 'chino', 'moto'].includes(pants), legR = pants === 'shorts' ? 0.05 : slim || pants === 'cutoffs' ? 0.066 : 0.1;
+  if (ch === 'plate' || ch === 'heavy') { put('Spine2', new RoundedBoxGeometry(0.25, 0.17, 0.04, 3, 0.012), paint, 0, 1.31, 0.14 + fz); put('Spine2', new RoundedBoxGeometry(0.26, 0.2, 0.04, 3, 0.012), paint, 0, 1.29, -0.13);
+    for (const s of [-1, 1]) { put('Spine2', new THREE.BoxGeometry(0.018, 0.12, 0.012), dark, s * 0.09, 1.31, 0.162 + fz, false); put('Spine2', new THREE.BoxGeometry(0.034, 0.012, 0.006), glow, s * 0.045, 1.37, 0.163 + fz, false); } }
+  if (ch === 'heavy') for (const [S, s] of [['Left', 1], ['Right', -1]]) { const p = put(S + 'Arm', new THREE.SphereGeometry(0.09, 20, 12, 0, Math.PI * 2, 0, 1.4), paint, s * 0.19, 1.37, -0.005); if (p) { p.scale.set(1.1, 0.8, 1); p.rotation.z = -s * 0.35; } put(S + 'Arm', new THREE.BoxGeometry(0.12, 0.012, 0.1), dark, s * 0.2, 1.33, 0.0, false); }
+  if (ch === 'cage') { for (let k = 0; k < 4; k++) { const r = put('Spine2', new THREE.TorusGeometry(0.16 - k * 0.006, 0.008, 6, 22, Math.PI * 0.9), metal, 0, 1.22 + k * 0.04, 0.0); if (r) { r.rotation.set(Math.PI / 2, 0, Math.PI * 0.05); r.scale.set(1.0, 0.85 + fz * 2, 1); } } put('Spine2', new THREE.BoxGeometry(0.03, 0.2, 0.02), metal, 0, 1.28, 0.145 + fz); }
+  if (ch === 'core') { const ring = put('Spine2', new THREE.TorusGeometry(0.05, 0.014, 8, 24), dark, 0, 1.3, 0.14 + fz); const core = put('Spine2', new THREE.SphereGeometry(0.042, 16, 12), glow, 0, 1.3, 0.13 + fz, false); if (core) core.scale.z = 0.6; for (let k = 0; k < 4; k++) { const b = put('Spine2', new THREE.BoxGeometry(0.006, 0.1, 0.006), metal, -0.03 + k * 0.02, 1.3, 0.152 + fz, false); void b; } void ring; }
+  if (ch === 'reactor') { put('Spine2', new THREE.CylinderGeometry(0.075, 0.075, 0.26, 18), paint, 0, 1.27, -0.2); put('Spine2', new RoundedBoxGeometry(0.06, 0.16, 0.02, 2, 0.006), glow, 0, 1.27, -0.276, false); for (const y of [1.15, 1.39]) put('Spine2', new THREE.TorusGeometry(0.078, 0.012, 6, 20).rotateX(Math.PI / 2), dark, 0, y, -0.2);
+    for (const s of [-1, 1]) { tube('Spine2', [[s * 0.06, 1.38, -0.2], [s * 0.1, 1.42, -0.12], [s * 0.12, 1.38, -0.06]], 0.008, dark); tube('Spine2', [[s * 0.08, 1.4, -0.14], [s * 0.1, 1.47, -0.02], [s * 0.085, 1.42, 0.12 + fz], [s * 0.06, 1.3, 0.155 + fz]], 0.011, dark); }
+    put('Spine2', new RoundedBoxGeometry(0.06, 0.04, 0.02, 2, 0.006), metal, 0, 1.3, 0.16 + fz); put('Spine2', new THREE.BoxGeometry(0.034, 0.012, 0.006), glow, 0, 1.3, 0.171 + fz, false); }
+  for (const [S, s] of [['Left', 1], ['Right', -1]]) {
+    if (lb === 'piston') { const a = new THREE.Vector3(s * 0.19, 1.06, 0.035), b = new THREE.Vector3(s * 0.212, 0.9, 0.04); const fo = B(S + 'ForeArm'); if (fo) { const o = bindOff(S + 'ForeArm', 0, 0, 0); rod(fo, a.clone().add(o), a.clone().lerp(b, 0.55).add(o), 0.013, dark); rod(fo, a.clone().lerp(b, 0.45).add(o), b.clone().add(o), 0.007, metal); }
+      const lg = B(S + 'Leg'); if (lg) { const o = bindOff(S + 'Leg', 0, 0, 0), p = new THREE.Vector3(s * 0.098, 0.46, 0.012 + legR + 0.012), q = new THREE.Vector3(s * 0.1, 0.22, 0.004 + legR + 0.012); rod(lg, p.clone().add(o), p.clone().lerp(q, 0.55).add(o), 0.016, dark); rod(lg, p.clone().lerp(q, 0.45).add(o), q.clone().add(o), 0.009, metal); } }
+    if (lb === 'plated') { const f = put(S + 'ForeArm', new RoundedBoxGeometry(0.075, 0.17, 0.085, 3, 0.02), paint, s * 0.205, 0.97, 0.0); if (f) f.rotation.z = s * 0.1; put(S + 'Leg', new RoundedBoxGeometry(0.1, 0.24, 0.035, 3, 0.012), paint, s * 0.098, 0.33, legR + 0.02); put(S + 'Leg', new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, 0, 1.4).rotateX(Math.PI / 2), dark, s * 0.097, 0.52, legR + 0.012); }
+    if (lb === 'cable') { tube(S + 'ForeArm', [[s * 0.2, 1.08, -0.03], [s * 0.225, 0.99, -0.035], [s * 0.225, 0.88, -0.02]], 0.008, dark); tube(S + 'ForeArm', [[s * 0.18, 1.08, 0.03], [s * 0.2, 0.98, 0.04], [s * 0.212, 0.88, 0.03]], 0.006, glow);
+      tube(S + 'Leg', [[s * 0.1, 0.5, -(legR + 0.008)], [s * 0.104, 0.36, -(legR + 0.014)], [s * 0.1, 0.2, -(legR + 0.004)]], 0.009, dark); }
+    if (lb === 'clamp') { const h = B(S + 'Hand'); if (h) { const o = bindOff(S + 'Hand', s * 0.22, 0.76, 0.012); for (const z of [-0.045, 0.045]) { const p = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.13, 0.028, 2, 0.008), dark); p.position.copy(o).add(new THREE.Vector3(0, 0, z)); p.rotation.x = z > 0 ? 0.25 : -0.25; h.add(p); outline(p, 0.005); }
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 16), metal); w.position.copy(bindOff(S + 'Hand', s * 0.215, 0.84, 0.01)); h.add(w); outline(w, 0.005); } }
+  }
 }
 // modular gear on real bones: restraint collar (Neck), headwear/eyewear/headphones (Head), carry-ons (Hips), weapon (RightHand)
 function rigGear(root, f, B, { weapon }) {
@@ -1754,13 +1894,15 @@ function rigGear(root, f, B, { weapon }) {
       rod(sk, new THREE.Vector3(-0.058, -0.012, ep.position.z - 0.01), new THREE.Vector3(-0.115, -0.006, -0.012), 0.002, bolt, false);
     }
   }
-  if (!robot && c) fitBody(root, B, c, look); // carry-ons, street gear, coverall tie, ball straps
+  if (c) fitBody(root, B, c, look); // carry-ons, street gear, coverall tie, ball straps
   if (c) for (const S of ['Left', 'Right']) { const foot = B(S + 'Foot'); if (c.shoes === 'skates' && foot) { // inline skate frame + four wheels under the sneaker (look only)
     const black = celMat(0x16141c, { skinned: false }); add(foot, new THREE.BoxGeometry(0.03, 0.035, 0.3), black, 0, -0.105, 0.08);
     for (let k = 0; k < 4; k++) add(foot, new THREE.CylinderGeometry(0.03, 0.03, 0.022, 14).rotateZ(Math.PI / 2), celMat(hexN(colHex(c.hatCol ?? 9)), { skinned: false }), 0, -0.125, -0.04 + k * 0.08); } }
-  if (robot && head) { // chassis head details: antenna and ear vents
-    add(head, new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), bolt, 0.06, 0.2, -0.02); add(head, new THREE.SphereGeometry(0.014, 8, 6), glowM, 0.06, 0.26, -0.02, false);
-    for (const sx of [-1, 1]) add(head, new THREE.CylinderGeometry(0.04, 0.04, 0.03, 16).rotateZ(Math.PI / 2), iron, sx * 0.105, 0.1, 0);
+  if (robot && sk) { // chassis kit: head unit, screen face, ear units, antenna, decal; chest + limb hardware (presets get the plain dome)
+    const chassis = c ? hexN(SKINS.Robot[c.skin]?.[0] || '#8a8e98') : (look.jacket ?? 0x8a8e98), gHex = c ? colHex(c.rglow ?? 0, RGLOW) : '#' + new THREE.Color(look.visor ?? 0x2bf0ff).getHexString();
+    const M = { paint: celMat(chassis, { skinned: false, rim: 0x9ff8ff, rimAmt: 0.45 }), dark: celMat(0x24222a, { skinned: false, rimAmt: 0.3 }), metal: celMat(0x9aa0ac, { skinned: false }), glow: new THREE.MeshBasicMaterial({ color: gHex }) };
+    const rcx = c || { rhead: 'dome', rface: 'visor', rant: 'whip', rears: 'vents', rdecal: 'none' };
+    fitRobotHead(sk, rcx, M); if (c) fitRobotBody(B, c, M);
   }
   if (weapon && hand) { // weapon in the right hand: barrel along the forearm, grip in the palm
     const g = new THREE.Group(), w = new THREE.Group(); w.rotation.y = Math.PI; g.add(w);
@@ -1969,7 +2111,57 @@ function loadWarden() {
   if (!actx || warden.an) return;
   warden.an = actx.createAnalyser(); warden.an.fftSize = 512; warden.data = new Uint8Array(warden.an.fftSize);
   for (const id of WARDEN_IDS) fetch(`audio/warden/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf[id] = buf; }).catch(() => {});
+  fetch('audio/warden/fn/index.json').then((r) => r.json()).then((ids) => { for (const id of ids) fetch(`audio/warden/fn/${id}.mp3`).then((r) => r.arrayBuffer()).then((b) => actx.decodeAudioData(b)).then((buf) => { clipBuf['fn/' + id] = buf; }).catch(() => {}); }).catch(() => {});
 }
+// ---------- FIGHT NIGHT INTRO: "In the red corner..." (you) / "And in the blue corner..." (the rival) ----------
+// Stitched from audio/warden/fn clips (tools/warden_fightnight.py): corner + species line, name, crime.
+const FN_CRIME = { 'PIRATE BROADCASTING': 'c_pirate', 'MEGACORP DATA HEIST': 'c_heist', 'ILLEGAL CHASSIS MODS': 'c_chassis', 'VANDALIZING OMNIPARDON PROPERTY': 'c_vandal',
+  'CONTRABAND MUSIC RUNNING': 'c_music', 'SABOTAGING THE CORP VENDING GRID': 'c_vending', 'PHOTOGRAPHING CLASSIFIED SITES': 'c_photo', 'RIGGING THE STATE LOTTERY': 'c_lottery',
+  'ILLEGAL BIO-MODIFICATION': 'c_biomod', 'ROGUE AI · REFUSED SHUTDOWN': 'c_shutdown' };
+const fnHas = (id) => !!clipBuf['fn/' + id];
+function fnNum(n) { // 1-99 as spoken number clips
+  if (n < 20) return ['n_' + n];
+  const t = n - (n % 10); return n % 10 ? ['n_' + t, 'n_' + (n % 10)] : ['n_' + t];
+}
+function fnName(f) { // the convict's name as clips; unknown words fall back to "Inmate number 0-4-5-1"
+  const name = String(f?.name || '').toUpperCase().trim();
+  const whole = 'p_' + name.toLowerCase().replace(/\s+/g, '_');
+  if (fnHas(whole)) return [whole];
+  const out = [];
+  for (const tk of name.replace(/LO-FI/g, 'LO~FI').split(/[\s-]+/).filter(Boolean)) {
+    const w = 'w_' + tk.toLowerCase().replace('~', '-');
+    if (fnHas(w)) out.push(w);
+    else if (/^\d{1,2}$/.test(tk) && +tk > 0) out.push(...fnNum(+tk));
+    else if (/^\d+$/.test(tk)) out.push(...[...tk].map((d) => 'n_' + d));
+    else { out.length = 0; break; }
+  }
+  if (out.length) return out;
+  const num = String(f?.inmate || '').replace(/\D/g, '');
+  return num ? ['inmate', ...[...num].map((d) => 'n_' + d)] : [];
+}
+function fnBuild(maxDur = 99) { // one AudioBuffer for the whole intro, or null if the clips aren't loaded
+  if (!actx) return null;
+  const P = F(), R = rival.f || rival;
+  const side = (f, c) => { const k = String(f?.kind || 'Human').toLowerCase(), cr = FN_CRIME[f?.crime]; return [[`${c}_${KINDS.map((x) => x.toLowerCase()).includes(k) ? k : 'human'}`], fnName(f), cr ? [cr] : []].filter((g) => g.length); };
+  const groups = [...side(P, 'red'), ...side(R, 'blue')]; // the countdown is the closer
+  if (groups.flat().some((id) => !fnHas(id))) return null;
+  const GAP = 0.2, WGAP = 0.03, rate = actx.sampleRate;
+  const dur = (gs) => gs.reduce((a, g) => a + g.reduce((b, id) => b + clipBuf['fn/' + id].duration + WGAP, 0) + GAP, 0);
+  while (groups.length > 1 && dur(groups) > maxDur) groups.splice(groups.length - 1, 1); // online: trim from the end to fit the shared countdown
+  const out = actx.createBuffer(1, Math.ceil(dur(groups) * rate), rate), d = out.getChannelData(0);
+  let at = 0;
+  for (const g of groups) { for (const id of g) { const b = clipBuf['fn/' + id]; d.set(b.getChannelData(0).subarray(0, Math.min(b.length, d.length - at)), at); at += b.length + Math.round(WGAP * rate); } at += Math.round(GAP * rate); }
+  return out;
+}
+function wardenPlay(buf) { // play a stitched buffer on the Warden feed (waveform + ducking), ignores the in-match silence rule
+  warden.last = performance.now() / 1000; warden.on = buf.duration + 0.4; warden.cut = 1; caster.talk = warden.on;
+  if (!caster.voice || !actx) return;
+  try { clipSrc?.stop(); } catch (e) { /* not playing */ }
+  const src = actx.createBufferSource(); src.buffer = buf; src.connect(warden.an); warden.an.connect(mcBus); src.start(); duckMusic(buf.duration + 0.3);
+  caster.playing = true; src.onended = () => { if (clipSrc === src) caster.playing = false; };
+  clipSrc = src;
+}
+const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // Play a Warden line and cut the feed in for its length. Rate-limited to one cut-in per 6 s unless urgent.
 function wardenSay(id, { urgent = false, start = false } = {}) {
   if (['countdown', 'playing', 'roundEnd'].includes(match.state) && !(start && match.state === 'countdown')) return false; // silent during the match; only the opening announcement plays in the first countdown
@@ -2712,13 +2904,10 @@ function resetRound() {
     match.timer = 4;
     match.intro = [{ t: 3.9, b: rival.name, say: 'pink', team: 'pink', hype: 0.4 }];
   } else if (n === 1) {
-    match.timer = 12;
-    match.intro = [
-      { t: 11.9, say: 'intro', hype: 0.5 }, // less text before the fight: one name card, then just the count
-      { t: 8.0, b: `${F().name} VS ${rival.name}`, say: 'mint', team: 'mint' },
-      { t: 5.5, b: '', say: 'pink', team: 'pink' },
-      { t: 2.1, say: 'round1' },
-    ];
+    // fight-night intro: one red-vs-blue name card while the Warden calls both corners, then the bare count
+    match.fn = caster.voice ? fnBuild(NET.on ? 8.6 : 99) : null;
+    match.timer = NET.on ? 12 : match.fn ? Math.min(18, match.fn.duration + 3.2) : 7;
+    match.intro = [{ t: match.timer - 0.05, b: `<span class="fn-red">${escH(F().name)}</span> <i class="fn-vs">VS</i> <span class="fn-blue">${escH(rival.name)}</span>`, fn: true, hype: 0.5 }];
   } else {
     match.timer = 4;
     match.intro = [{ t: 3.9, say: n >= 3 ? 'final' : 'round2', hype: 0.4 }];
@@ -4355,7 +4544,7 @@ function fixCustom(c = custom) { // keep every slot legal for the chosen species
   if (!KINDS.includes(c.kind)) c.kind = 'Human';
   if (!CRIMES[c.crime]) c.crime = 'heist';
   if (!PALETTES[c.pal]) c.pal = 0; if (!SKINS[c.kind][c.skin]) c.skin = 0;
-  for (const [k, L] of [['hairCol', HAIRCOLS], ['hatCol', WASHES], ['shirtCol', WASHES], ['pantsCol', WASHES], ['shoesCol', WASHES], ['led', LEDS]]) if (c[k] !== undefined && !L[c[k]] && !(typeof c[k] === 'string' && /^#[0-9a-f]{6}$/i.test(c[k]))) c[k] = 0; // index or picked hex
+  for (const [k, L] of [['hairCol', HAIRCOLS], ['hatCol', WASHES], ['shirtCol', WASHES], ['pantsCol', WASHES], ['shoesCol', WASHES], ['led', LEDS], ['rglow', RGLOW], ['rcol2', WASHES]]) if (c[k] !== undefined && !L[c[k]] && !(typeof c[k] === 'string' && /^#[0-9a-f]{6}$/i.test(c[k]))) c[k] = 0; // index or picked hex
   c.name = String(c.name || '').toUpperCase().replace(/[^A-Z0-9 \-_.!]/g, '').slice(0, 14); c.inmate = String(c.inmate || '').replace(/\D/g, '').slice(0, 4) || String(1000 + Math.floor(Math.random() * 8999));
   for (const [k, v] of Object.entries(WARD_DEF)) if (c[k] === undefined) c[k] = Array.isArray(v) ? [...v] : v;
   for (const [slot, w] of Object.entries(WARD)) { if (w.multi) c[slot] = (c[slot] || []).filter((id) => w.opts.some((o) => o[0] === id)); else if (!w.opts.some((o) => o[0] === c[slot])) c[slot] = w.opts.some((o) => o[0] === WARD_DEF[slot]) ? WARD_DEF[slot] : w.opts[0][0]; } // removed in editor mode: swap to the default
@@ -4370,6 +4559,7 @@ function randomFit() { // RANDOMIZE FIT: a believable outfit, colors and carry-o
   custom.shirtCol = Math.random() < 0.5 ? SHIRT_WASH[custom.shirt] : (Math.random() * WASHES.length) | 0;
   custom.hairCol = Math.random() < 0.75 ? (Math.random() * 6) | 0 : (Math.random() * HAIRCOLS.length) | 0;
   custom.led = (Math.random() * LEDS.length) | 0;
+  custom.rglow = (Math.random() * RGLOW.length) | 0; custom.rcol2 = (Math.random() * WASHES.length) | 0; if (Math.random() < 0.35) custom.rchassis = 'bare'; if (Math.random() < 0.4) custom.rlimbs = 'std';
 }
 const hexN = (h) => parseInt(h.slice(1), 16);
 const decalCache = {};
@@ -4795,10 +4985,19 @@ const WARD = {
   pprint: { label: 'PANTS PRINT', jp: '柄', opts: [['none', 'PLAIN'], ['tags', 'SCRAWLED TAGS'], ['stars', 'STAR STICKERS'], ['drips', 'PAINT DRIPS'], ['stickers', 'STICKER-BOMBED'], ['check', 'CHECKER BAND'], ['stripes', 'RACING STRIPES']] },
   gear: { label: 'STREET GEAR (PICK ANY · USES HAT COLOR)', jp: '装備', multi: true, opts: [['goggles', 'GOGGLES ON FOREHEAD'], ['backpack', 'BACKPACK'], ['kneepads', 'KNEE PADS'], ['wristbands', 'WRISTBANDS'], ['chainneck', 'CHUNKY GOLD CHAIN']] },
   beard: { label: 'FACIAL HAIR', jp: '髭', opts: [['clean', 'CLEAN-SHAVEN'], ['stubble', 'LIGHT STUBBLE'], ['beard', 'FULL BEARD'], ['goatee', 'MUSTACHE + GOATEE']] },
+  rhead: { label: 'HEAD UNIT', jp: '頭部ユニット', robot: true, opts: [['dome', 'SMOOTH DOME'], ['skull', 'ARMORED SKULL + JAW PLATES'], ['crt', 'BOXY CRT SET'], ['bucket', 'RIOT BUCKET HELM'], ['cam', 'SECURITY CAM BODY'], ['mono', 'CYCLOPS LENS ORB'], ['tank', 'GLASS DOME + CORE']] },
+  rface: { label: 'SCREEN FACE', jp: '画面の顔', robot: true, opts: [['visor', 'LED VISOR BAND'], ['eyes', 'ROUND LAMP EYES'], ['mono', 'SINGLE BIG EYE'], ['grid', 'DOT-MATRIX GRIN'], ['angry', 'ANGRY SLANTS'], ['x', 'X_X KNOCKED OUT'], ['scan', 'SCANNER BAR'], ['glitch', 'BROKEN SIGNAL']] },
+  rant: { label: 'ANTENNA', jp: 'アンテナ', robot: true, opts: [['none', 'NONE'], ['whip', 'WHIP ANTENNA'], ['twin', 'TWIN STUBS'], ['rabbit', 'TV RABBIT EARS'], ['fin', 'BLADE FIN'], ['beacon', 'DOME BEACON (STEADY)'], ['dish', 'SIDE SAT-DISH']] },
+  rears: { label: 'EAR UNITS', jp: '耳', robot: true, opts: [['none', 'NONE'], ['vents', 'COOLING VENTS'], ['bolts', 'HEX NECK BOLTS'], ['fins', 'SWEPT FINS'], ['mic', 'HEADSET + MIC BOOM']] },
+  rchassis: { label: 'CHEST & BACK HARDWARE', jp: '胴体', robot: true, opts: [['bare', 'BARE FRAME'], ['plate', 'BOLTED CHEST + BACK PLATES'], ['heavy', 'PLATES + HEAVY PAULDRONS'], ['cage', 'EXPOSED RIB CAGE'], ['core', 'GLOWING POWER CORE'], ['reactor', 'BACK REACTOR PACK']] },
+  rlimbs: { label: 'LIMB TYPE', jp: '手足', robot: true, opts: [['std', 'STANDARD SERVOS'], ['piston', 'HYDRAULIC PISTONS'], ['plated', 'ARMORED GUARDS'], ['cable', 'EXPOSED CABLE RUNS'], ['clamp', 'INDUSTRIAL CLAMP HANDS']] },
+  rpaint: { label: 'PAINT SCHEME', jp: '塗装', robot: true, opts: [['solid', 'FLAT COAT'], ['panels', 'PANEL LINES + RIVETS'], ['twotone', 'TWO-TONE'], ['hazard', 'HAZARD STRIPES'], ['racing', 'RACING STRIPES'], ['camo', 'SCRAP CAMO'], ['checker', 'CHECKER BAND']] },
+  rdecal: { label: 'DECAL', jp: 'デカール', robot: true, opts: [['none', 'NONE'], ['unit', 'UNIT STENCIL'], ['hazard', 'WARNING SIGN'], ['barcode', 'BARCODE TAG'], ['star', '★ STICKER'], ['kana', 'デッド STICKER'], ['nosig', 'NO SIGNAL'], ['smile', 'SMILE'], ['e404', '404'], ['pardon', 'PARDON ME']] },
+  rwear: { label: 'WEAR & DAMAGE', jp: '損傷', robot: true, opts: [['mint', 'FACTORY MINT'], ['scuffed', 'SCUFFED'], ['rusty', 'RUST PATCHES'], ['battle', 'SCORCHED + CRACKED']] },
   marks: { label: 'MARKINGS (PICK ANY)', jp: '傷跡', multi: true, opts: [['brow', 'EYEBROW SLIT'], ['nose', 'NOSE-BRIDGE BANDAGE'], ['tired', 'TIRED UNDER-EYES'], ['bruise', 'HEALED BRUISE'], ['cheektape', 'CHEEK BANDAGE'], ['tatneck', 'FADED NECK TATTOO'], ['tatarm', 'FADED FOREARM TATTOO']] },
 };
 const WARD_COL = { hair: 'hairCol', hat: 'hatCol', shirt: 'shirtCol', pants: 'pantsCol', shoes: 'shoesCol' };
-const WARD_DEF = { print: 'none', pprint: 'none', gear: [], body: 'm', hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', brows: 'drawn', marks: [], led: 0 };
+const WARD_DEF = { rhead: 'dome', rface: 'visor', rant: 'whip', rears: 'vents', rchassis: 'bare', rlimbs: 'std', rpaint: 'panels', rdecal: 'none', rwear: 'scuffed', rglow: 0, rcol2: 3, print: 'none', pprint: 'none', gear: [], body: 'm', hair: 'crop', hairCol: 0, hat: 'none', hatCol: 0, eyes: 'none', neck: 'phonesneck', shirt: 'hoodie', shirtCol: 4, pants: 'cargo', pantsCol: 2, shoes: 'work', shoesCol: 0, props: ['walkman'], beard: 'stubble', brows: 'drawn', marks: [], led: 0 };
 const SHIRT_WASH = { tee: 8, teetuck: 8, tank: 8, thermal: 4, flannel: 5, hoodie: 4, hoodup: 0, track: 6, denim: 1, canvas: 7, bomber: 0, vest: 2, button: 3, jersey: 5 };
 function wardTex(kind) { // grey value patterns (the wash color tints them) with light wear
   return stickerC['w' + kind] || (stickerC['w' + kind] = pixelTex(32, 32, (g, w, h) => {
@@ -4966,7 +5165,7 @@ function customFighter(src = custom) {
   const c = { ...src }, pal = PALETTES[c.pal].c, [P, S, A] = pal.map(hexN), cr = CRIMES[c.crime];
   const jump = ['jumptied', 'jumpsleeve', 'jumphalf'].includes(c.torso);
   const wash = (k) => hexN(colHex(c[k] ?? 0));
-  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(colHex(c.hairCol ?? 0, HAIRCOLS)), visor: A, glove: S, iris: pal[2], rim: 0xffffff, face: c.face, faceMarks: c.marks, inmate: c.inmate, fem: c.kind !== 'Robot' && c.body === 'f', skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
+  const look = { jacket: c.torso === 'jumptied' ? 0xb8b2a2 : c.torso === 'none' ? wash('shirtCol') : P, pants: jump ? P : wash('pantsCol'), shoe: wash('shoesCol'), stripe: A, hair: hexN(colHex(c.hairCol ?? 0, HAIRCOLS)), visor: A, glove: S, iris: pal[2], rim: 0xffffff, face: c.face, faceMarks: c.marks, inmate: c.inmate, fem: c.body === 'f', skin: hexN(SKINS[c.kind][c.skin][0]), grime: GRIME_LVL[c.grime] ?? 1 };
   return {
     name: c.name || 'NO-NAME', kind: c.kind, inmate: c.inmate, crime: cr.name, crimeId: c.crime, sentence: 'LIVE FOR THE RATINGS', custom: true,
     tag: `INMATE #${c.inmate} · ${cr.name}`, weapon: 'slinger', css: pal, src: c, look, extras: (k) => { buildWardrobe(k, c); buildMods(k, c); },
@@ -6655,15 +6854,17 @@ function channelSwitch(swap, fx = false) {
 
 // ---------- Convict Creator screen: CONVICT INTAKE // BUILD YOUR CONTENDER ----------
 const CR_TABS = [['build', 'BUILD', ['body', 'build', 'skin', 'grime', 'pose']], ['hair', 'HAIR', ['hair', 'hairCol']], ['hats', 'HATS', ['hat', 'hatCol', 'eyes', 'neck']], ['shirts', 'SHIRTS', ['shirt', 'shirtCol', 'print']],
-  ['pants', 'PANTS', ['pants', 'pantsCol', 'pprint']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['gear', 'props']], ['face', 'FACE', ['face', 'brows', 'beard', 'marks', 'led', 'scar']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
+  ['pants', 'PANTS', ['pants', 'pantsCol', 'pprint']], ['shoes', 'SHOES', ['shoes', 'shoesCol']], ['props', 'PROPS', ['gear', 'props']], ['face', 'FACE', ['face', 'brows', 'beard', 'marks', 'led', 'scar']], ['robot', 'HEAD UNIT', ['rhead', 'rface', 'rglow', 'rant', 'rears', 'rdecal']], ['chassis', 'CHASSIS', ['rchassis', 'rlimbs', 'rpaint', 'rcol2', 'rwear']], ['mods', 'MODS', ['head', 'torso', 'arms', 'legs', 'flair', 'pal']]];
+const crTabsFor = (kind) => CR_TABS.filter(([id]) => (kind === 'Robot' ? !['hair', 'hats'].includes(id) : !['robot', 'chassis'].includes(id)));
 const CR_ICON = { // tiny tab pictograms (24x24)
   build: '<path d="M12 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M7 11h10l-2 6h-2v4h-2v-4H9z"/>', hair: '<path d="M4 13C4 6 8 3 12 3s8 3 8 10c-2-3-4-4-8-4s-6 1-8 4z"/>',
   hats: '<path d="M5 14c0-6 3-9 7-9s7 3 7 9zM3 15h18v3H3z"/>', shirts: '<path d="M8 3l-5 4 3 4 2-1v11h8V10l2 1 3-4-5-4c-1 2-2 3-4 3S9 5 8 3z"/>',
   pants: '<path d="M6 3h12l1 18h-5l-2-11-2 11H5z"/>', shoes: '<path d="M3 14l2-8h5l2 4 8 3 1 4H3z"/>', props: '<path d="M7 5h10v14H7zM9 8h6v4H9zM11 14h2v2h-2z"/>',
-  face: '<path d="M12 3c5 0 8 4 8 9s-3 9-8 9-8-4-8-9 3-9 8-9zM8 10h3v2H8zM13 10h3v2h-3zM9 15h6v2H9z"/>', mods: '<path d="M10 2h4l1 3 3-1 2 3-2 2 2 3-2 3-3-1-1 3h-4l-1-3-3 1-2-3 2-3-2-2 2-3 3 1zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
+  face: '<path d="M12 3c5 0 8 4 8 9s-3 9-8 9-8-4-8-9 3-9 8-9zM8 10h3v2H8zM13 10h3v2h-3zM9 15h6v2H9z"/>',
+  robot: '<path d="M11 1h2v3h-2zM4 5h16v13H4zM7 9h4v3H7zM13 9h4v3h-4zM8 14h8v2H8zM1 9h3v5H1zM20 9h3v5h-3z"/>', chassis: '<path d="M7 3h10l3 4v6l-3 2v6H7v-6l-3-2V7zM10 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0M9 12h6v1H9z"/>', mods: '<path d="M10 2h4l1 3 3-1 2 3-2 2 2 3-2 3-3-1-1 3h-4l-1-3-3 1-2-3 2-3-2-2 2-3 3 1zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
 };
-const COL_SLOT = { hairCol: HAIRCOLS, hatCol: WASHES, shirtCol: WASHES, pantsCol: WASHES, shoesCol: WASHES, led: LEDS };
-const HUMAN_ONLY = ['body', 'hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard', 'brows', 'face'];
+const COL_SLOT = { hairCol: HAIRCOLS, hatCol: WASHES, shirtCol: WASHES, pantsCol: WASHES, shoesCol: WASHES, led: LEDS, rglow: RGLOW, rcol2: WASHES };
+const HUMAN_ONLY = ['hair', 'hairCol', 'hat', 'hatCol', 'eyes', 'beard', 'brows', 'face'];
 const cr = { tab: 'build', open: false, rdr: null, t: 0, rot: 0.5, rotT: 0.5, drag: null, mug: false, model: null, idle: 0 };
 const crPresetOn = () => fighterId !== 'custom';
 function saveCustom() { try { localStorage.setItem('deadair.custom', JSON.stringify(custom)); } catch (e) { /* storage unavailable */ } }
@@ -6741,7 +6942,8 @@ function crRender() {
   // mods: tabbed catalog
   const slotHtml = (slot) => {
     if (kind === 'Robot' && HUMAN_ONLY.includes(slot)) return slot === 'hair' || slot === 'hat' || slot === 'beard' ? `<div class="cr-slot"><h4>${WARD[slot].label}<small>${WARD[slot].jp}</small></h4><p class="cr-note">Chassis heads can't wear this. Pick a head in MODS.</p></div>` : '';
-    if (COL_SLOT[slot]) return `<div class="cr-slot"><h4>${slot === 'led' ? 'COLLAR LED STATUS' : slot === 'hairCol' ? 'HAIR COLOR / DYE' : 'COLOR / WASH'}<small>色</small></h4><div class="cr-chips">` +
+    if (kind !== 'Robot' && WARD[slot]?.robot) return '';
+    if (COL_SLOT[slot]) return `<div class="cr-slot"><h4>${slot === 'led' ? 'COLLAR LED STATUS' : slot === 'hairCol' ? 'HAIR COLOR / DYE' : slot === 'rglow' ? 'EYE & LIGHT GLOW' : slot === 'rcol2' ? 'SECOND PAINT COLOR' : 'COLOR / WASH'}<small>色</small></h4><div class="cr-chips">` +
       COL_SLOT[slot].map(([hex, n], i) => chip(slot, i, `<i class="dot" style="background:${hex}"></i>${n}`, (custom[slot] ?? 0) === i)).join('') +
       (slot === 'led' ? '' : `<label class="cr-chip cr-pick ${typeof custom[slot] === 'string' ? 'on' : ''}"><input type="color" data-pick="${slot}" value="${colHex(custom[slot] ?? 0, COL_SLOT[slot])}">PICK ANY COLOR</label>`) + `</div></div>`;
     if (WARD[slot]) { const w = WARD[slot], on = (id) => (w.multi ? (custom[slot] || []).includes(id) : custom[slot] === id);
@@ -6753,8 +6955,8 @@ function crRender() {
     const m = MODS[slot];
     return `<div class="cr-slot"><h4>${m.label}<small>${m.jp}</small></h4><div class="cr-chips">` + (edOn() ? ED_ALL.m[slot] : m.opts).filter((o) => o[2].includes(kind)).map((o) => { const key = `m:${slot}:${o[0]}`; return edOn() && edOff(key) ? edGhost(key, o[1]) : chip(slot, o[0], o[1] + (edOn() ? edX(key) : ''), custom[slot] === o[0]); }).join('') + `</div></div>`;
   };
-  const tab = CR_TABS.find((t) => t[0] === cr.tab) || CR_TABS[0];
-  $('crMods').innerHTML = `<nav class="cr-tabs">${CR_TABS.map(([id, n]) => `<button class="cr-tab ${id === tab[0] ? 'on' : ''}" data-tab="${id}" title="${n}"><svg viewBox="0 0 24 24" aria-hidden="true">${CR_ICON[id]}</svg>${n}</button>`).join('')}</nav>` +
+  const TABS = crTabsFor(kind), tab = TABS.find((t) => t[0] === cr.tab) || TABS[0];
+  $('crMods').innerHTML = `<nav class="cr-tabs">${TABS.map(([id, n]) => `<button class="cr-tab ${id === tab[0] ? 'on' : ''}" data-tab="${id}" title="${n}"><svg viewBox="0 0 24 24" aria-hidden="true">${CR_ICON[id]}</svg>${n}</button>`).join('')}</nav>` +
     `<button class="cr-fit" id="crFit" type="button">⟳ RANDOMIZE FIT</button>` + tab[2].map(slotHtml).join('');
   $('crFit').onclick = () => { randomFit(); uiSound('scratch'); toCustom(false); crChanged(); };
   $('crMods').querySelectorAll('.cr-tab').forEach((b) => b.onclick = () => { cr.tab = b.dataset.tab; uiSound('click'); crRender(); });
@@ -8469,6 +8671,7 @@ function tick() {
       while (match.intro?.length && match.timer <= match.intro[0].t) {
         const e = match.intro.shift();
         if (e.say) say(e.say, { urgent: true });
+        if (e.fn && match.fn) { wardenPlay(match.fn); match.announced = true; }
         if (e.b === 'YOU' || e.b === rival.name) { /* fighter intro */ }
         if (e.b !== undefined) banner(e.b, e.sub);
         if (e.hype) hype(e.hype);
