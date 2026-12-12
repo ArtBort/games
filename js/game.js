@@ -6198,7 +6198,7 @@ function swarmClear() {
   swarm.list.length = 0; swarm.shots.length = 0; swarm.queue.length = 0;
 }
 function swarmReset() {
-  swarmClear(); Object.assign(swarm, { wave: 0, spawnT: 0, breakT: 2.2, combo: 0, lastKill: -9, pts: 0, kills: 0, best: 0, quick: 0, byType: {}, waves: [], cur: null, lastBy: null });
+  swarmClear(); Object.assign(swarm, { qn: 0, hold: 0, wave: 0, spawnT: 0, breakT: 2.2, combo: 0, lastKill: -9, pts: 0, kills: 0, best: 0, quick: 0, byType: {}, waves: [], cur: null, lastBy: null });
   for (const k of Object.keys(DRONE_T)) swarm.byType[k] = { spawned: 0, kills: 0, dmgToYou: 0, shotsAtYou: 0, hitsOnYou: 0 };
   // no convict rival: park the bot out of the arena
   bot.dead = true; bot.death = null; bot.hp = 0; bot.pos.set(0, -50, 0); botMesh.visible = false;
@@ -6228,15 +6228,16 @@ function swarmSpawn(e) {
   const elite = w >= 5 && Math.random() < Math.min(0.4, 0.05 * (w - 4)); // ELITE drones from wave 5: tougher, faster, hit harder
   const hp = Math.round(T.hp * dm.hp * (1 + 0.07 * (w - 1)) * (elite ? 1.8 : 1));
   if (elite) { mesh.scale.setScalar(1.25); mesh.userData.eye = 0xffffff; }
-  swarm.list.push({ type: e.t, T: elite ? { ...T, r: T.r * 1.2, speed: T.speed * 1.2, dmg: T.dmg * 1.4, pts: T.pts * 2 } : T, elite, hp, max: hp, pos, vel: new THREE.Vector3(), mesh, born: swNow(), cd: 1 + Math.random(), side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6, state: 'fly', st: 0, flash: 0, chk: 0, climb: 0, juke: 0 });
+  swarm.list.push({ id: (swarm.nid = (swarm.nid || 0) + 1), type: e.t, T: elite ? { ...T, r: T.r * 1.2, speed: T.speed * 1.2, dmg: T.dmg * 1.4, pts: T.pts * 2 } : T, elite, hp, max: hp, pos, vel: new THREE.Vector3(), mesh, born: swNow(), cd: 1 + Math.random(), side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6, state: 'fly', st: 0, flash: 0, chk: 0, climb: 0, juke: 0 });
   swarm.byType[e.t].spawned++;
 }
 const swSpeed = () => Math.min(1.9, 1 + 0.07 * (swarm.wave - 1)); // faster every wave
 const swSmart = () => Math.min(1, (swarm.wave - 1) / 8); // 0 = dumb homing, 1 = flanks, leads shots, dodges your aim
 const swDmg = (T) => T.dmg * (SW_DIFF[match.baseDiff] || SW_DIFF.normal).dmg * Math.min(1.8, 1 + 0.05 * (swarm.wave - 1));
 function swHurt(d, dmg, big) { swarm.lastBy = d.type; swarm.byType[d.type].dmgToYou += dmg; swarm.byType[d.type].hitsOnYou++; if (swarm.cur) swarm.cur.dmgTaken += dmg; hurtPlayer(dmg, d.pos.clone(), big); }
-function updateSwarm(dt) {
+function updateSwarm(dt, pass = 0) { // pass 1/2: co-op host, drones after me / after my friend
   if (!MODE().drones || match.state === 'menu') { if (swarm.list.length || swarm.shots.length) swarmClear(); return; }
+  if (!pass && coop()) { if (NET.host) swarmCoopHost(dt); else { swarmGuest(dt); updateSwarmHud(); } return; }
   const now = swNow(), t = now;
   for (const d of swarm.list) { // looks first, so they keep hovering between waves and after the run
     for (const r of d.mesh.userData.rotors) r.rotation.y += dt * 40;
@@ -6246,13 +6247,13 @@ function updateSwarm(dt) {
   }
   if (match.state !== 'playing') { for (const d of swarm.list) { d.pos.y += Math.sin(t * 2 + d.ph) * dt * 0.3; d.mesh.position.copy(d.pos); } return; }
   // waves: a short breather, then the next one streams in
-  if (!swarm.list.length && !swarm.queue.length) {
+  if (pass !== 2 && !swarm.list.length && !swarm.hold && !swarm.queue.length) {
     if (swarm.wave > 0 && swarm.cur && !swarm.cur.done) swarmWaveClear();
     const bt0 = Math.ceil(swarm.breakT);
     if ((swarm.breakT -= dt) <= 0) swarmWave();
     else if (swarm.wave > 0 && swarm.breakT <= 3 && Math.ceil(swarm.breakT) !== bt0) banner(String(Math.ceil(swarm.breakT))); // next-wave count-in
   }
-  if (swarm.queue.length && (swarm.spawnT -= dt) <= 0) { swarmSpawn(swarm.queue.shift()); swarm.spawnT = Math.max(0.22, 0.55 / (1 + 0.08 * swarm.wave)); }
+  if (pass !== 2 && swarm.queue.length && (swarm.spawnT -= dt) <= 0) { swarmSpawn(swarm.queue.shift()); swarm.spawnT = Math.max(0.22, 0.55 / (1 + 0.08 * swarm.wave)); }
   const P = playerAimPoint(), sp = swSpeed(), sm = swSmart(), look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), L = ARENA - 0.8;
   for (let i = swarm.list.length - 1; i >= 0; i--) {
     const d = swarm.list[i], T = d.T, to = P.clone().sub(d.pos), dist = to.length(), dir = to.clone().divideScalar(dist || 1);
@@ -6296,6 +6297,7 @@ function updateSwarm(dt) {
     d.mesh.rotation.set(Math.min(0.5, d.vel.length() * 0.04), Math.atan2(dir.x, dir.z), -d.vel.dot(side) * 0.03);
   }
   for (let i = swarm.shots.length - 1; i >= 0; i--) { // spitter bolts
+    if ((pass === 1 && swarm.shots[i].tm) || (pass === 2 && !swarm.shots[i].tm)) continue;
     const s = swarm.shots[i], prev = s.pos.clone(); s.life -= dt; s.pos.addScaledVector(s.vel, dt); s.mesh.position.copy(s.pos);
     const px = s.pos.x - player.pos.x, pz = s.pos.z - player.pos.z;
     if (player.hp > 0 && px * px + pz * pz < 0.45 * 0.45 && s.pos.y > player.pos.y && s.pos.y < player.pos.y + 1.9) { const d = { type: 'spitter', pos: prev }; swHurt(d, s.dmg, false); impact(s.pos, 0xff2e93); s.life = 0; }
@@ -6310,7 +6312,8 @@ function swShoot(d, P, sm) {
   aim.x += (Math.random() - 0.5) * (1.4 - sm); aim.z += (Math.random() - 0.5) * (1.4 - sm);
   const mesh = new THREE.Mesh(swGeo.eye, new THREE.MeshBasicMaterial({ color: 0xff2e93 })); mesh.scale.setScalar(0.1);
   const pos = d.pos.clone(); mesh.position.copy(pos); scene.add(mesh);
-  swarm.shots.push({ pos, vel: aim.sub(pos).normalize().multiplyScalar(speed), mesh, life: 3, dmg: swDmg(d.T) });
+  swarm.shots.push({ pos, vel: aim.sub(pos).normalize().multiplyScalar(speed), mesh, life: 3, dmg: swDmg(d.T), tm: !!NET.proxy });
+  { const sh = swarm.shots[swarm.shots.length - 1]; if (NET.on && NET.host && coop()) netSend({ t: 'sws', p: [r2(pos.x), r2(pos.y), r2(pos.z)], v: [r2(sh.vel.x), r2(sh.vel.y), r2(sh.vel.z)] }); }
   swarm.byType.spitter.shotsAtYou++; sfx('orb', 0.35);
 }
 function swBoom(d, byYou) { // diver detonation: hurts you if it lands close; shot down in the air it also takes nearby drones with it
@@ -6326,6 +6329,10 @@ function droneDamage(d, dmg, head, point, dir, chain) {
   if (d.T.armor) dmg *= d.T.armor;
   if (head) dmg *= 1.25;
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1));
+  if (coop() && !NET.host) { // co-op guest: the host owns the drones
+    stats.you.dmg += Math.min(Math.max(d.hp, 0), dmg); if (head) stats.you.heads++; dmgNumber(point, dmg, head); d.flash = 1; showHit(head); sfx(head ? 'head' : 'hit', 0.7);
+    hitSparks(point, dir, head ? 10 : 6, d.T.armor ? 0xffe0a0 : d.mesh.userData.eye); netSend({ t: 'ddmg', id: d.id, d: dmg }); return;
+  }
   stats.you.dmg += Math.min(Math.max(d.hp, 0), dmg); if (head) stats.you.heads++; dmgNumber(point, dmg, head);
   d.hp -= dmg; d.flash = 1; showHit(head); sfx(head ? 'head' : 'hit', 0.7);
   hitSparks(point, dir, head ? 10 : 6, d.T.armor ? 0xffe0a0 : d.mesh.userData.eye); if (d.T.armor) sfx('clang', 0.5);
@@ -6343,7 +6350,7 @@ function droneKill(d, chain) {
   if (d.type === 'diver') { swBoom(d, true); return; }
   const p = d.pos.clone(); swRemove(d);
   starBurst(p, d.mesh.userData.eye, 0.5 + T.r); hitSparks(p, _UP, 10, d.mesh.userData.eye); dustPuff(p.clone().setY(Math.max(0.2, p.y - 0.4)), 3, 0.18); sfx('boom', 0.45);
-  if (d.type === 'brick' && Math.random() < 0.4) dropHeal(p);
+  if (d.type === 'brick' && Math.random() < 0.4) { dropHeal(p); if (NET.on && NET.host && coop()) netSend({ t: 'heal', p: [r2(p.x), r2(p.y), r2(p.z)] }); }
 }
 function swarmWaveClear() {
   const c = swarm.cur; c.done = true; c.time = Math.round((swNow() - c.t0) * 10) / 10;
@@ -6354,6 +6361,7 @@ function swarmWaveClear() {
   player.hp = Math.min(pMax(), player.hp + 25); player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1); player.stims = Math.min(STIM.max, (player.stims || 0) + 1);
   banner(`WAVE ${c.wave} CLEARED`, `+${bonus}${clean ? ' · CLEAN' : ''}`); hype(0.8);
   setTimeout(() => { if (match.state === 'playing' && SW()) banner(''); }, 1500);
+  if (NET.on && NET.host && coop()) { netSend({ t: 'swc', w: c.wave, b: bonus, cl: clean ? 1 : 0 }); coopRevive(); }
   swarm.breakT = Math.min(9, 6 + 0.25 * c.wave); // longer breather between waves to reload, heal and reposition
 }
 // hit tests used by the weapons (rays, projectile sweeps, splash, aim assist)
@@ -6389,7 +6397,7 @@ function swarmAssist(dir, maxAng) {
 function updateSwarmHud() {
   const el = $('swHud'); if (!el) return;
   if (!SW()) { el.classList.add('hidden'); return; }
-  const left = swarm.list.length + swarm.queue.length, cmb = swNow() - swarm.lastKill < 2.5 && swarm.combo > 1;
+  const left = swarm.list.length + (swarm.queue.length || swarm.qn || 0), cmb = swNow() - swarm.lastKill < 2.5 && swarm.combo > 1;
   el.innerHTML = `<span><em>SCORE</em><b>${swarm.pts.toLocaleString('en-US')}</b></span><span><em>WAVE ${Math.max(1, swarm.wave)}</em><b>${left}</b><small>DRONES LEFT</small></span><span class="${cmb ? 'hot' : ''}"><em>COMBO</em><b>x${cmb ? swarm.combo : 1}</b><small>${swarm.kills} DOWN</small></span>`;
   el.classList.remove('hidden');
 }
@@ -7231,7 +7239,7 @@ function hitSparks(point, dir, n = 8, color = 0xffe03a) {
   const star = new THREE.Mesh(new THREE.CircleGeometry(0.22, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, side: THREE.DoubleSide }));
   star.position.copy(point); star.lookAt(camera.position); scene.add(star); fx.push({ obj: star, life: 0.08, max: 0.08, expand: 14 });
 }
-function addShake(a) { shake = Math.min(0.35, shake + a); }
+function addShake(a) { if (NET.proxy) return; shake = Math.min(0.35, shake + a); }
 
 // ---------- Main loop ----------
 const clock = new THREE.Clock();
@@ -7482,6 +7490,11 @@ function netOnData(d) {
     case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); netLobbyUI(); })); }, 1500); } break;
     case 'bye': netGone(); break;
     case 'hb': case 'hi': break;
+    case 'sw': if (!NET.host && coop() && match.state !== 'menu') swarmGuestSnap(d); break;
+    case 'sws': { if (NET.host || !coop()) break; const p = netV3(d.p), v = netV3(d.v); if (!p || !v) break; const mesh = new THREE.Mesh(swGeo.eye, new THREE.MeshBasicMaterial({ color: 0xff2e93 })); mesh.scale.setScalar(0.1); mesh.position.copy(p); scene.add(mesh); swarm.shots.push({ pos: p, vel: v, mesh, life: 3 }); sfx('orb', 0.35); break; }
+    case 'heal': { if (NET.host || !coop()) break; const p = netV3(d.p); if (p) dropHeal(p); break; }
+    case 'swc': if (NET.host || !coop() || match.state !== 'playing') break; match.you++; coopRevive(); if (!player.down) player.hp = Math.min(pMax(), player.hp + 25); player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1); player.stims = Math.min(STIM.max, (player.stims || 0) + 1); banner(`WAVE ${netNum(d.w)} CLEARED`, `+${netNum(d.b)}${d.cl ? ' · CLEAN' : ''}`); hype(0.8); setTimeout(() => { if (match.state === 'playing' && SW()) banner(''); }, 1500); break;
+    case 'ddmg': { if (!NET.host || !coop()) break; const x = swarm.list.find((o) => o.id === d.id); const dmg = Math.min(400, Math.max(0, netNum(d.d))); if (!x || x.hp <= 0 || !dmg || match.state !== 'playing') break; x.hp -= dmg; x.flash = 1; if (x.hp <= 0) droneKill(x); break; }
     case 'e': { // co-op guest: the host's enemy
       const p = netV3(d.p); if (!p || NET.host) break;
       NET.enemy = { p, y: netNum(d.y), v: new THREE.Vector3(netNum(d.v?.[0]), 0, netNum(d.v?.[1])), a: !!d.a, sl: !!d.sl, l: netNum(d.l), aim: !!d.aim };
@@ -7507,7 +7520,7 @@ function netTick(dt) { // every frame in an online match: send my state ~20×/s 
   if (!NET.on || !NET.conn) return;
   netFlush();
   NET.sendT -= dt; if (NET.sendT > 0) return; NET.sendT = 0.05;
-  if (NET.host && coop()) coopSendEnemy(0.05);
+  if (NET.host && coop()) { coopSendEnemy(0.05); if (MODE().drones && (NET.swS = !NET.swS)) coopSendSwarm(); }
   netSend({ t: 's', p: [r2(player.pos.x), r2(player.pos.y), r2(player.pos.z)], y: r2(player.yaw + Math.PI), v: [r2(player.vel.x), r2(player.vel.z)], hp: Math.round(player.hp), a: player.air ? 1 : 0, sl: player.slide > 0 ? 1 : 0, l: r2(player.leanA || 0) });
 }
 function netFlush() { // damage on the rival's body since the last frame goes to the friend (every weapon, splash and melee lands here)
@@ -7570,11 +7583,67 @@ function withMate(fn) { // run enemy code with the friend standing in for me; da
     if (dealt > 0.5) netSend({ t: 'dmg', d: Math.round(dealt), h: NET.proxyHead ? 1 : 0 });
   }
 }
+// --- CO-OP DRONE HUNT: the host flies every drone (each one chases the nearer player) and streams the swarm to the guest,
+// whose hits are sent back to the host.
+function swarmCoopHost(dt) {
+  const now = swNow();
+  if (!NET.swT || now - NET.swT > 1) { // re-pick targets once a second
+    NET.swT = now; const pm = MATE.mesh.position, hostOK = player.hp > 0 && !player.down, mateOK = !MATE.down && !!MATE.tgt;
+    for (const d of swarm.list) d.tm = mateOK && (!hostOK || d.pos.distanceTo(pm) < d.pos.distanceTo(player.pos) * (d.tm ? 1.2 : 0.85));
+  }
+  const all = swarm.list, theirs = all.filter((d) => d.tm), mine = all.filter((d) => !d.tm);
+  swarm.list = mine; swarm.hold = theirs.length;
+  try { updateSwarm(dt, 1); } finally { swarm.hold = 0; }
+  const after = swarm.list; swarm.list = theirs;
+  try { if (theirs.length || swarm.shots.some((s) => s.tm)) withMate(() => updateSwarm(dt, 2)); } finally { swarm.list = [...after, ...swarm.list]; }
+  updateSwarmHud();
+}
+function coopSendSwarm() {
+  netSend({ t: 'sw', w: swarm.wave, pts: swarm.pts, k: swarm.kills, c: swarm.combo, lk: r2(swNow() - swarm.lastKill), b: swarm.best, q: swarm.queue.length,
+    d: swarm.list.map((d) => [d.id, d.type, d.elite ? 1 : 0, r2(d.pos.x), r2(d.pos.y), r2(d.pos.z), r2(d.mesh.rotation.y), Math.round(d.hp), d.state === 'lock' ? 1 : d.state === 'dive' ? 2 : 0]) });
+}
+function swarmGuestSnap(m) { // guest: apply the host's swarm
+  if (!Array.isArray(m.d)) return;
+  const seen = new Set();
+  for (const a of m.d) {
+    if (!Array.isArray(a) || !DRONE_T[a[1]]) continue;
+    const [id, type, el, x, y, z, ry, hp, st] = a; seen.add(id);
+    let o = swarm.list.find((q) => q.id === id);
+    if (!o) {
+      const T = DRONE_T[type], mesh = droneMesh(type); if (el) { mesh.scale.setScalar(1.25); mesh.userData.eye = 0xffffff; }
+      o = { id, type, elite: !!el, T: el ? { ...T, r: T.r * 1.2 } : T, hp: +hp || 1, max: +hp || 1, pos: new THREE.Vector3(+x, +y, +z), tgt: new THREE.Vector3(), vel: new THREE.Vector3(), mesh, flash: 0, ph: Math.random() * 6, state: 'fly' };
+      mesh.position.copy(o.pos); scene.add(mesh); swarm.list.push(o);
+    }
+    o.tgt.set(+x || 0, +y || 0, +z || 0); o.ry = +ry || 0; if (+hp < o.hp) o.flash = 1; o.hp = +hp; o.state = st === 1 ? 'lock' : st === 2 ? 'dive' : 'fly';
+  }
+  for (const o of [...swarm.list]) if (!seen.has(o.id)) { // gone on the host: shot down or blew up
+    const p = o.pos.clone(); swRemove(o);
+    starBurst(p, o.mesh.userData.eye, 0.5 + o.T.r); hitSparks(p, _UP, 10, o.mesh.userData.eye); sfx('boom', o.type === 'diver' ? 1 : 0.45);
+  }
+  const w = netNum(m.w, swarm.wave);
+  if (w !== swarm.wave) { swarm.wave = w; match.round = w; if (w > 0) { banner(`WAVE ${w}`); hype(0.5); sfx('boom', 0.6); setTimeout(() => { if (match.state === 'playing' && SW()) banner(''); }, 1700); } }
+  swarm.pts = netNum(m.pts, swarm.pts); swarm.kills = netNum(m.k, swarm.kills); swarm.combo = netNum(m.c, 1); swarm.lastKill = swNow() - netNum(m.lk, 9); swarm.best = netNum(m.b, swarm.best); swarm.qn = netNum(m.q, 0);
+}
+function swarmGuest(dt) { // guest: drones and bolts, smoothed
+  const t = swNow();
+  for (const d of swarm.list) {
+    for (const r of d.mesh.userData.rotors) r.rotation.y += dt * 40;
+    d.flash = Math.max(0, d.flash - dt * 5); const es = d.elite ? 1.25 : 1, s = (1 + d.flash * 0.18) * es; d.mesh.scale.set(s, (1 + d.flash * 0.1) * es, s);
+    d.mesh.userData.eyeMat.color.setHex(d.state === 'lock' ? (Math.sin(t * 26) > 0 ? 0xffffff : d.mesh.userData.eye) : d.flash > 0.4 ? 0xffffff : d.mesh.userData.eye);
+    if (d.tgt) { if (d.pos.distanceTo(d.tgt) > 6) d.pos.copy(d.tgt); else d.pos.lerp(d.tgt, Math.min(1, dt * 12)); }
+    d.mesh.position.copy(d.pos); if (d.state !== 'dive') { d.mesh.position.y += Math.sin(t * 7 + d.ph) * 0.04; d.mesh.rotation.set(0, d.ry || 0, 0); }
+  }
+  for (let i = swarm.shots.length - 1; i >= 0; i--) { // spitter bolts (looks only: the host decides hits)
+    const s = swarm.shots[i], prev = s.pos.clone(); s.life -= dt; s.pos.addScaledVector(s.vel, dt); s.mesh.position.copy(s.pos);
+    if (s.pos.y < 0.05 || (s.chk = (s.chk || 0) + 1) % 2 === 0 && blocked(prev, s.pos)) { impact(s.pos, 0xff2e93); s.life = 0; }
+    if (s.life <= 0) { scene.remove(s.mesh); swarm.shots.splice(i, 1); }
+  }
+}
 function coopFighterData(f) { // how to rebuild this enemy on the guest
   const id = Object.keys(FIGHTERS).find((k) => FIGHTERS[k] === f && k !== 'custom');
   return id ? { id, c: null } : { id: 'custom', c: f?.src || null };
 }
-function coopSendRival() { if (!(NET.on && NET.host && coop())) return; const fd = coopFighterData(rival.f); netSend({ t: 'rival', ...fd, n: netClean(rival.name), w: rival.w, p: [r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z)], y: r2(bot.yaw) }); }
+function coopSendRival() { if (!(NET.on && NET.host && coop()) || MODE().drones) return; const fd = coopFighterData(rival.f); netSend({ t: 'rival', ...fd, n: netClean(rival.name), w: rival.w, p: [r2(bot.pos.x), r2(bot.pos.y), r2(bot.pos.z)], y: r2(bot.yaw) }); }
 function coopApplyRival(d) { // guest: the host's next enemy
   let f = null;
   if (d.id === 'custom' && d.c && typeof d.c === 'object') { try { f = customFighter(JSON.parse(JSON.stringify(d.c))); } catch (e) { f = null; } }
@@ -7625,7 +7694,7 @@ function mapPickSet(id, fromNet) {
   sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
   sel.addEventListener('keydown', (e) => e.stopPropagation());
 }
-const NET_MODES = ['duel', 'gungame', 'waves']; // modes that work online so far
+const NET_MODES = ['duel', 'gungame', 'waves', 'drones']; // modes that work online so far
 let netMeSent = '';
 function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY starting the online match
   const on = !!NET.conn?.open, bar = $('netBar'), pb = $('playBot');
@@ -7690,7 +7759,7 @@ function tick() {
     }
     updatePlayer(dt);
     updateBot(dt); netTick(dt); updateMate(dt);
-    if (!paused) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); }
+    if (!paused || NET.on) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); }
     updateHud();
   } else {
     // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
