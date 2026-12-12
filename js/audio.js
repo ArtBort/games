@@ -7,14 +7,17 @@
 //
 // Volumes: VOL below sets the defaults (0..1). Players change them in SETTINGS or the pause menu (sliders),
 // saved in localStorage 'deadair.audio'. M toggles mute anywhere outside text fields.
-export const VOL = { music: 0.45, sfx: 0.8 };
-const MIX = { music: 0.55, sfx: 1.0, voice: 1.0 }; // fixed trims so a 100% slider never clips; tweak to rebalance
+export const VOL = { music: 0.6, sfx: 0.8 };
+const MIX = { music: 0.13, sfx: 1.0, voice: 1.0 }; // fixed trims: music is kept low so even 100% stays background; raise music here if it is too quiet overall
+// Music slider is in decibels (how loudness is heard): each 10% step ≈ 3.4 dB, 5% = barely audible, 0 = off. MUSIC_RANGE = dB between 100% and 0+.
+const MUSIC_RANGE = 34;
+const curve = (v) => (v <= 0 ? 0 : Math.pow(10, -MUSIC_RANGE * (1 - v) / 20));
 const DUCK = 0.4; // music level while the Warden talks
 
-let ctx = null, master, musicBus, sfxBus, voiceBus, verb, muted = false;
+let tap = null, ctx = null, master, musicBus, sfxBus, voiceBus, verb, muted = false;
 try { const s = JSON.parse(localStorage.getItem('deadair.audio') || '{}'); if (s.music != null) VOL.music = s.music; if (s.sfx != null) VOL.sfx = s.sfx; muted = !!s.muted; } catch (e) { /* storage unavailable */ }
 const STATS = { steps: 0, jumps: 0, lands: 0, slides: 0, slideStart: 0, slideLen: 0, shots: [], bars: 0 };
-window.__deadairAudio = { VOL, STATS, setVolume: (k, v) => setVolume(k, v), toggleMute: () => toggleMute(), isMuted: () => muted, ctx: () => ctx, gains: () => ctx && { master: master.gain.value, music: musicBus.gain.value, sfx: sfxBus.gain.value, voice: voiceBus.gain.value } }; // debug/test hook
+window.__deadairAudio = { rms: () => { if (!tap) return 0; const d = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(d); let x = 0; for (const v of d) x += v * v; return Math.sqrt(x / d.length); }, VOL, STATS, setVolume: (k, v) => setVolume(k, v), toggleMute: () => toggleMute(), isMuted: () => muted, ctx: () => ctx, gains: () => ctx && { master: master.gain.value, music: musicBus.gain.value, sfx: sfxBus.gain.value, voice: voiceBus.gain.value } }; // debug/test hook
 const save = () => { try { localStorage.setItem('deadair.audio', JSON.stringify({ music: VOL.music, sfx: VOL.sfx, muted })); } catch (e) { /* storage unavailable */ } };
 
 // Create (or wake) the context. Browsers only allow this after a user gesture, so it is called from clicks/keys.
@@ -24,6 +27,7 @@ export function initAudio() {
     master = ctx.createGain();
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4; // glue + stop stacked shots from clipping
     master.connect(comp).connect(ctx.destination);
+    tap = ctx.createAnalyser(); tap.fftSize = 2048; comp.connect(tap); // test hook: output level meter
     musicBus = ctx.createGain(); sfxBus = ctx.createGain(); voiceBus = ctx.createGain();
     musicBus.connect(master); sfxBus.connect(master); voiceBus.connect(master);
     verb = makeVerb(2.2); verb.connect(musicBus);
@@ -40,7 +44,7 @@ function applyVolumes(now = false) {
   if (!ctx) return;
   const t = ctx.currentTime, k = now ? 0.001 : 0.05;
   master.gain.setTargetAtTime(muted ? 0 : 1, t, k);
-  musicBus.gain.setTargetAtTime(VOL.music * MIX.music * (duckT > t ? DUCK : 1), t, now ? 0.001 : 0.25);
+  musicBus.gain.setTargetAtTime(curve(VOL.music) * MIX.music * (duckT > t ? DUCK : 1), t, now ? 0.001 : 0.25);
   sfxBus.gain.setTargetAtTime(VOL.sfx * MIX.sfx, t, k);
   voiceBus.gain.setTargetAtTime(Math.max(0.25, VOL.sfx) * MIX.voice, t, k); // voice stays audible even with SFX turned low
 }
