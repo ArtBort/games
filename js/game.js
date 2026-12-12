@@ -7319,7 +7319,7 @@ function netAdopt(c, how) { // a link is live: use it (first one wins)
   if (NET.conn && NET.conn.open) return false; netDiag(how === 'relay' ? 'relay' : 'direct', how === 'relay' ? 'CONNECTED via ' + (c.via || '?') : 'CONNECTED');
   NET.conn = c; NET.lastRx = performance.now(); NET.via = how; clearTimeout(NET.fallT);
   netSend(netMe());
-  netMsg((NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
+  netMsg((NET.host ? 'Friend connected! Press PLAY ONLINE.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
   if (NET.host) { netSend({ t: 'mode', id: modeId }); netSend({ t: 'map', id: $('lbMap')?.value || 'random' }); } // the guest's lobby follows the host's picks
   $('npStart').hidden = !NET.host; netLobbyUI(); setTimeout(() => { if (NET.conn === c && match.state === 'menu') $('netPanel').classList.add('hidden'); }, 1800);
   if (how === 'direct') setTimeout(() => { // a direct link that never carries data is half-open: drop it and use the relay
@@ -7438,7 +7438,7 @@ function netBegin() { // host: new map, tell the friend, go
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
   switch (d.t) {
-    case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) netDressRival(); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press START MATCH.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
+    case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) netDressRival(); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
     case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
     case 's': { // the friend's convict: position, facing, motion, health
