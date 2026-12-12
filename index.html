@@ -479,6 +479,9 @@
   #postMatch { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%) rotate(-1deg); z-index: 30; pointer-events: auto; text-align: center; background: rgba(20,16,30,.96); border: 3px solid #fff; box-shadow: 7px 7px 0 #ff2e93; padding: 10px 22px 8px; color: #fff; }
   #postMatch h2 { margin: 0; font-family: var(--disp); font-weight: normal; font-size: clamp(26px, 3.6vw, 44px); transform: skewX(-8deg); text-shadow: 3px 3px 0 #000; } #postMatch h2.won { color: #7dffc4; } #postMatch h2.lost { color: #ff2e55; }
   #postMatch p { margin: 2px 0 10px; font-family: var(--mono); font-size: 14px; letter-spacing: 1px; } #postMatch small { display: block; margin-top: 6px; font-family: var(--jp); font-size: 10px; color: #ffffff88; }
+  .pm-vote { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 0 0 9px; font-family: var(--mono); font-size: 13px; letter-spacing: 1px; } .pm-vote b { color: #ffe03a; font-weight: normal; }
+  #postMatch .pm-vote button { font-size: 18px; line-height: 1; padding: 3px 12px; background: #2a2440; border: 2px solid #ffffff55; color: #fff; cursor: pointer; transform: none; box-shadow: none; filter: grayscale(.6); } #postMatch .pm-vote button.on { background: #ffe03a; border-color: #fff; filter: none; } #pmDown.on { background: #ff2e55 !important; }
+  .pm-vote em { min-width: 98px; text-align: left; font-style: normal; font-size: 11px; color: #7dffc4; }
   .pm-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .pm-row button { font-family: var(--disp); font-style: normal; font-size: 20px; padding: 5px 18px; border: 3px solid #14101e; cursor: pointer; transform: skewX(-8deg); box-shadow: 4px 4px 0 #0a0616; }
   #pmRematch { background: #ffe03a; color: #14101e; } #pmRematch span { color: #ff2e93; } #pmWeapons { background: #2bf0ff; color: #14101e; } #pmMenu { background: #fff; color: #14101e; }
@@ -795,6 +798,20 @@
   }
 
   /* HIGH SCORES panel (one list per game mode) */
+  #netPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(620px, 92vw); max-height: calc(100vh - 120px); overflow-y: auto; background: rgba(14,12,22,.97); border: 2px solid var(--u-line, #f2ead833); box-shadow: 6px 6px 0 #000; padding: 14px 18px; color: var(--u-cream, #f2ead8); font-family: var(--u-body, 'Chakra Petch'), sans-serif; box-sizing: border-box; }
+  #netPanel.hidden { display: none; }
+  #netPanel h3 { margin: 0 0 10px; font-family: var(--u-disp, 'Permanent Marker'), cursive; font-weight: 400; font-size: 26px; } #netPanel h3 small { font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-size: 12px; opacity: .7; margin-left: 8px; }
+  #netPanel .np-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #netPanel .np-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #f2ead826; background: #1c1d26; }
+  #netPanel .np-box em { font-style: normal; font-size: 12px; letter-spacing: .15em; color: var(--u-sun, #ffe03a); }
+  #netPanel #npCodeBox { display: flex; flex-direction: column; align-items: center; gap: 4px; } #netPanel #npCodeBox[hidden] { display: none; }
+  #netPanel #npCode { font-size: 40px; letter-spacing: .25em; font-family: monospace; color: #2bf0ff; user-select: all; }
+  #netPanel #npIn { font: 700 28px monospace; letter-spacing: .25em; text-transform: uppercase; text-align: center; padding: 6px; background: #0e0c16; color: #f2ead8; border: 2px solid #f2ead855; width: 100%; box-sizing: border-box; }
+  #netPanel button { font-size: 16px; padding: 8px 14px; min-height: 40px; }
+  #netPanel #npMsg { margin: 10px 0; font-size: 14px; min-height: 2.4em; } #netPanel #npMsg.ok { color: #20e3b2; } #netPanel #npMsg.err { color: #ff5a7a; }
+  #netPanel .np-btns { display: flex; gap: 10px; justify-content: flex-end; } #netPanel #npStart { background: var(--u-pink, #ff2e93) !important; color: #fff !important; font-size: 20px; }
+  #menu #playOnline { min-width: 0; min-height: 0; font-size: 16px; padding: 6px 16px; background: #1c1d26; color: #2bf0ff; border: 2px solid #2bf0ff88; box-shadow: 3px 3px 0 #000; }
+  @media (max-height: 520px), (max-width: 820px) { #netPanel { position: fixed; inset: 36px 0 0 0; transform: none; width: auto; max-height: none; z-index: 90; border: none; padding: 10px 14px; } #netPanel h3 { font-size: 18px; } #netPanel #npCode { font-size: 30px; } #menu #playOnline { font-size: 12px; padding: 3px 10px; } }
   #hiscores { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; width: min(760px, 92vw); max-height: calc(100vh - 140px); overflow-y: auto; background: rgba(14,12,22,.97); border: 2px solid var(--u-line, #f2ead833); box-shadow: 6px 6px 0 #000; padding: 14px 18px; color: var(--u-cream, #f2ead8); font-family: var(--u-body, 'Chakra Petch'), sans-serif; box-sizing: border-box; }
   #hiscores.hidden { display: none; }
   #hiscores h3 { margin: 0 0 8px; font-family: var(--u-disp, 'Permanent Marker'), cursive; font-weight: 400; font-size: 26px; }
@@ -1074,8 +1091,19 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
     <div id="lbDiff"><em>RIVAL</em><button type="button" data-d="easy">EASY</button><button type="button" data-d="normal">NORMAL</button><button type="button" data-d="hard">HARD</button></div>
   </div>
   <div class="lb-play">
+    <button type="button" id="playOnline" title="Play a friend online">ONLINE 1V1</button>
     <button type="button" id="lbWpn" title="Change weapon"></button>
     <button id="playBot">PLAY</button>
+  </div>
+  <div id="netPanel" class="hidden" role="dialog" aria-label="Online 1v1">
+    <h3>ONLINE 1V1 <small>PLAY A FRIEND · BEST OF 3</small></h3>
+    <div class="np-cols">
+      <div class="np-box"><em>HOST</em><button type="button" id="npHost">HOST A ROOM</button>
+        <div id="npCodeBox" hidden><small>ROOM CODE</small><b id="npCode">-----</b><button type="button" id="npCopy">COPY INVITE LINK</button></div></div>
+      <div class="np-box"><em>JOIN</em><input id="npIn" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code"><button type="button" id="npJoin">JOIN</button></div>
+    </div>
+    <p id="npMsg">Host a room and send the code to your friend, or type their code to join.</p>
+    <div class="np-btns"><button type="button" id="npStart" hidden>START MATCH ▶</button><button type="button" id="npClose">CLOSE</button></div>
   </div>
   <div id="hiscores" class="hidden" role="dialog" aria-label="High scores"><h3>HIGH SCORES</h3><nav id="hsTabs"></nav><div id="hsList"></div><p class="hs-how">Score = damage + 50 per headshot + 500 per round or wave won + a win bonus, times the rival level (Easy ×1, Normal ×1.5, Hard ×2).</p></div>
   <div id="statsView" class="hidden" role="dialog" aria-label="Match stats"><h3>MATCH STATS <small id="stCount"></small></h3><div class="st-btns"><button type="button" id="stBack">◀ SETTINGS</button><button type="button" id="stJson">DOWNLOAD JSON</button><button type="button" id="stCsv">DOWNLOAD CSV</button><button type="button" id="stClear">CLEAR LOG</button></div><p id="stMsg" class="hs-how"></p><div id="stBody"></div></div>
@@ -1131,6 +1159,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
   <div id="health"><div class="label ink"><span id="hpNum">150</span></div><div class="bar"><div class="fill" id="hpFill"></div></div></div>
   <div id="ammo"><div class="count ink" id="ammoCount">30</div><div class="label ink">/ <span id="ammoMag">30</span></div><div id="wpn" class="ink"></div><div id="nadeHud"></div></div>
   <div id="postMatch" class="hidden"><h2 id="pmTitle">PARDON GRANTED</h2><p id="pmSub"></p>
+    <div class="pm-vote"><span>RATE <b id="pmMapName"></b></span><button id="pmUp" type="button" aria-label="Thumbs up for this map">👍</button><button id="pmDown" type="button" aria-label="Thumbs down for this map">👎</button><em id="pmVoteMsg"></em></div>
     <div class="pm-row"><button id="pmRematch" type="button">REMATCH <span>▶</span></button><button id="pmWeapons" type="button">CHANGE WEAPONS</button><button id="pmMenu" type="button">◀ MAIN MENU</button></div><small>試合終了 · MATCH OVER</small></div>
   <div id="beatPop" class="ink"></div>
   <div id="flashFx"></div>
