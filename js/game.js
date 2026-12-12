@@ -2477,7 +2477,9 @@ function setMap(id) {
   stadium.spots.forEach((sp, i) => { const [col, x, z] = M.pools[(i * (IS_TOUCH ? 2 : 1)) % M.pools.length]; sp.spot.color.set(col); sp.beam.material.color.set(col); sp.lens.material.color.set(col); sp.fixed?.set(x, 0, z); });
   rebuildWaypoints();
 }
-function pickMap() { // random every match, never the same one twice in a row
+function pickMap() { // the map picked in the lobby, or random every match (never the same one twice in a row)
+  const want = (() => { try { return localStorage.getItem('deadair.mapPick'); } catch (e) { return null; } })();
+  if (want && MAPS[want]) return want;
   let last = null; try { last = localStorage.getItem('deadair.lastMap'); } catch (e) { /* storage unavailable */ }
   const ids = Object.keys(MAPS).filter((k) => k !== last), id = ids[(Math.random() * ids.length) | 0];
   try { localStorage.setItem('deadair.lastMap', id); } catch (e) { /* storage unavailable */ }
@@ -2630,6 +2632,9 @@ function waveScale() { // ENDLESS WAVES: every rival a bit tougher than the last
   bot.waveK = Math.min(1.5, 1 + 0.04 * k); bot.hp = Math.round(MODE().hp * Math.min(1.7, 1 + 0.06 * k));
 }
 function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out of sight (GUN GAME: same rival respawns)
+  if (NET.on) { // online GUN GAME: your friend respawns on their side; just bring the body back
+    Object.assign(bot, { hp: MODE().hp, dead: false, death: null }); NET.botHp = bot.hp; NET.tgt = null; resetPose(botMesh); botMesh.visible = true; botMesh.rotation.set(0, bot.yaw, 0); match.lowBot = false; return;
+  }
   if (!MODE().gungame) rollRival(); bot.diff = DIFF[stepDiff(match.baseDiff || 'normal', Math.floor((match.round - 1) / 3))];
   const pAim = playerAimPoint(); let best = null, bs = Infinity;
   for (let i = 0; i < 80; i++) { const w = waypoints[(Math.random() * waypoints.length) | 0], d = w.distanceTo(player.pos); if (d < 12) continue; const sc = -d * 0.3 + (seesFrom(w, pAim) ? 20 : 0); if (sc < bs) { bs = sc; best = w; } }
@@ -2975,7 +2980,7 @@ function resumeGame() {
   try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => { setPaused(true); $('pzHint').textContent = 'CLICK RESUME TO CARRY ON'; }); } catch (e) { setPaused(true); }
 }
 $('pzResume').onclick = () => { uiSound('click'); resumeGame(); };
-$('pzRestart').onclick = () => { if (NET.on) { uiSound('click'); setPaused(false); channelSwitch(() => leaveMatch(() => { showLobby(); openNet(); })); return; } uiSound('scratch'); const mode = match.mode || modeId, map = match.map, diff = match.baseDiff || diffId; setPaused(false); leaveMatch(() => channelSwitch(() => { if (map) { setMap(map); match.map = map; match.keepMap = true; } startMatch(diff, mode); }, true)); }; // same mode, map and rival level
+$('pzRestart').onclick = () => { if (NET.on) { uiSound('click'); setPaused(false); channelSwitch(() => leaveMatch(() => { showLobby(); netLobbyUI(); })); return; } uiSound('scratch'); const mode = match.mode || modeId, map = match.map, diff = match.baseDiff || diffId; setPaused(false); leaveMatch(() => channelSwitch(() => { if (map) { setMap(map); match.map = map; match.keepMap = true; } startMatch(diff, mode); }, true)); }; // same mode, map and rival level
 $('pzMenu').onclick = () => { uiSound('click'); setPaused(false); channelSwitch(() => leaveMatch(() => showLobby())); };
 addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || match.state === 'menu' || match.post) return;
@@ -6342,6 +6347,7 @@ function renderModePop() {
 function openModes() { if (match.state !== 'menu') return; uiSound('click'); renderModePop(); $('modePop').hidden = false; $('lbModeBtn').setAttribute('aria-expanded', 'true'); }
 function closeModes() { $('modePop').hidden = true; $('lbModeBtn').setAttribute('aria-expanded', 'false'); }
 function pickMode(id) {
+  if (NET.conn?.open && MODES[id]) netSend({ t: 'mode', id }); // online: the mode is shared
   modeId = id; uiSound('scratch'); if (id === 'tourney') { tour.stage = 0; tour.beaten = []; tour.pts = 0; }
   closeModes(); lbRefresh();
 }
@@ -7185,7 +7191,7 @@ const netNum = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
 const netV3 = (a) => (Array.isArray(a) && a.length === 3 && a.every((x) => Number.isFinite(+x)) ? new THREE.Vector3(+a[0], +a[1], +a[2]) : null);
 const r2 = (x) => Math.round(x * 100) / 100;
 const NET_DIAG = { direct: '-', relay: '-' };
-function netDiag(k, v) { NET_DIAG[k] = v; let el = $('npDiag'); if (!el) { el = document.createElement('small'); el.id = 'npDiag'; el.style.cssText = 'display:block;opacity:.55;font-size:11px;margin:-4px 0 8px'; $('npMsg').after(el); } el.textContent = `net v4 · ${NET.host ? 'host' : 'guest'} · direct: ${NET_DIAG.direct} · relay: ${NET_DIAG.relay}`; }
+function netDiag(k, v) { NET_DIAG[k] = v; let el = $('npDiag'); if (!el) { el = document.createElement('small'); el.id = 'npDiag'; el.style.cssText = 'display:block;opacity:.55;font-size:11px;margin:-4px 0 8px'; $('npMsg').after(el); } el.textContent = `net v5 · ${NET.host ? 'host' : 'guest'} · direct: ${NET_DIAG.direct} · relay: ${NET_DIAG.relay}`; }
 function netMsg(t, cls = '') { const el = $('npMsg'); if (!el) return; el.textContent = t; el.className = cls; }
 function netLoadLib() {
   if (window.Peer) return Promise.resolve(window.Peer);
@@ -7266,7 +7272,8 @@ function netAdopt(c, how) { // a link is live: use it (first one wins)
   NET.conn = c; NET.lastRx = performance.now(); NET.via = how; clearTimeout(NET.fallT);
   netSend(netMe());
   netMsg((NET.host ? 'Friend connected! Press START MATCH.' : 'Connected! Waiting for the host to start…') + (how === 'relay' ? ' (via relay)' : ''), 'ok');
-  $('npStart').hidden = !NET.host;
+  if (NET.host) { netSend({ t: 'mode', id: modeId }); netSend({ t: 'map', id: $('lbMap')?.value || 'random' }); } // the guest's lobby follows the host's picks
+  $('npStart').hidden = !NET.host; netLobbyUI(); setTimeout(() => { if (NET.conn === c && match.state === 'menu') $('netPanel').classList.add('hidden'); }, 1800);
   if (how === 'direct') setTimeout(() => { // a direct link that never carries data is half-open: drop it and use the relay
     if (NET.conn !== c || c.gotData) return; NET.conn = null; try { c.close(); } catch (e) { /* gone */ } netDiag('direct', 'no data, dropped');
     netMsg(NET.host ? 'Room open. Waiting for your friend…' : 'Direct link failed. Trying the relay…'); $('npStart').hidden = true; NET.tryRelay?.();
@@ -7281,7 +7288,7 @@ async function netHost(tries = 0) {
   // relay side of the room: a guest whose direct link fails says hello here
   netRelayUp('h', code, (cli, d) => {
     if (NET.code !== code) return;
-    if (d.t === 'hi') { if (NET.conn?.open && !NET.conn.relay) { const old = NET.conn; NET.conn = null; try { old.close(); } catch (e) { /* gone */ } netDiag('direct', 'half-open, dropped'); } if (NET.conn?.relay && NET.conn.open) { NET.conn.send({ t: 'hi' }); NET.conn.send(netMe()); return; } const c = netRelayConn(cli, code, 'h'); c.send({ t: 'hi' }); netAdopt(c, 'relay'); return; }
+    if (d.t === 'hi') { if (NET.conn?.open && !NET.conn.relay && NET.conn.gotData && performance.now() - NET.lastRx < 3000) return; /* healthy direct link: the guest will ignore the relay */ if (NET.conn?.open && !NET.conn.relay) { const old = NET.conn; NET.conn = null; try { old.close(); } catch (e) { /* gone */ } netDiag('direct', 'half-open, dropped'); } if (NET.conn?.relay && NET.conn.open) { NET.conn.send({ t: 'hi' }); NET.conn.send(netMe()); return; } const c = netRelayConn(cli, code, 'h'); c.send({ t: 'hi' }); netAdopt(c, 'relay'); return; }
     if (NET.conn?.relay) { NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } }
   }).then((ok) => { if (ok.length) shown(); });
   if (netRelayOnly) return;
@@ -7332,16 +7339,21 @@ async function netJoin(code) {
   });
   peer.on('error', (e) => { netDiag('direct', 'error ' + (e.type || e.message)); if (NET.peer !== peer) return; clearTimeout(NET.fallT); tryRelay(); });
 }
+function netDirectLost(c) { // the direct link dropped: try the relay before giving up
+  NET.conn = null; netDiag('direct', 'lost'); if (!NET.host) NET.tryRelay?.();
+  setTimeout(() => { if (!NET.conn?.open && NET.code) { NET.conn = c; netGone(); } }, 15000);
+}
 function netWire(c) { // PeerJS link events
   c.on('data', (d) => { c.gotData = true; if (NET.conn !== c) return; NET.lastRx = performance.now(); try { netOnData(d); } catch (e) { /* bad packet */ } });
-  c.on('close', () => { if (NET.conn === c) netGone(); });
-  c.on('error', () => { if (NET.conn === c) netGone(); });
+  c.on('close', () => { if (NET.conn === c) netDirectLost(c); });
+  c.on('error', () => { if (NET.conn === c) netDirectLost(c); });
 }
 setInterval(() => { // heartbeat both ways; a silent link for 10 s counts as gone
   if (!NET.conn?.open) return; netSend({ t: 'hb' });
   if (NET.lastRx && performance.now() - NET.lastRx > 10000) netGone();
 }, 2000);
 function netGone() {
+  setTimeout(netLobbyUI, 0);
   if (!NET.conn) return; try { NET.conn.open && NET.conn.relay && (NET.conn.open = false); } catch (e) { /* gone */ } NET.conn = null; NET.lastRx = 0; $('npStart').hidden = true;
   netMsg('Your friend disconnected.', 'err'); $('npHost').disabled = $('npJoin').disabled = false;
   if (NET.on && match.state !== 'menu') { banner('SIGNAL LOST', 'YOUR FRIEND LEFT THE MATCH'); NET.quiet = true; setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => showLobby())); }, 2500); }
@@ -7355,30 +7367,32 @@ function netRemoteFighter() {
   return { ...f, name: netClean(r.n || f.name) || 'FRIEND', tag: netClean(f.tag, 60) };
 }
 function netDressRival() {
-  const f = netRemoteFighter(), w = NET.remote && GEAR_ORDER.includes(NET.remote.w) ? NET.remote.w : GEAR_ORDER[0];
+  const f = netRemoteFighter(); let w = NET.remote && GEAR_ORDER.includes(NET.remote.w) ? NET.remote.w : GEAR_ORDER[0];
+  if (MODE().gungame && match.state !== 'menu') w = GG[Math.min(GG.length - 1, match.bot || 0)];
   Object.assign(rival, { name: f.name, tag: 'ONLINE · ' + f.tag, css: f.css, kind: f.kind, mine: false }); rival.f = f;
   dressBot(w); $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
 }
-function netLaunch(map) { // both sides: start the duel on the host's map
+function netLaunch(map, mode = 'duel') { // both sides: start the match on the host's map and mode
+  if (!NET_MODES.includes(mode)) mode = 'duel'; modeId = mode;
   $('netPanel').classList.add('hidden'); $('postMatch').classList.add('hidden'); $('settings').classList.add('hidden');
   NET.again = NET.remAgain = false; NET.quiet = false; NET.tgt = null;
   if (MAPS[map]) { setMap(map); match.map = map; match.keepMap = true; }
   wakeAudio(); if (NET.host) lockPointer();
   channelSwitch(() => {
-    cancelAnimationFrame(lb.raf); NET.on = true; startMatch('normal', 'duel'); NET.botHp = bot.hp; $('bug').textContent = '● LIVE // ONLINE 1V1 · ' + (NET.host ? 'HOST' : 'GUEST');
+    cancelAnimationFrame(lb.raf); NET.on = true; startMatch('normal', mode); NET.botHp = bot.hp; $('bug').textContent = `● LIVE // ONLINE · ${MODES[mode].name} · ${NET.host ? 'HOST' : 'GUEST'}`;
     if (!NET.host && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) { setPaused(true); $('pzHint').textContent = 'CLICK RESUME TO TAKE CONTROL · THE MATCH IS LIVE'; }
   }, true);
 }
 function netBegin() { // host: new map, tell the friend, go
   if (!NET.host || !NET.conn?.open) return;
-  const map = pickMap(); netSend({ ...netMe(), t: 'start', map }); netLaunch(map);
+  const mode = NET_MODES.includes(modeId) ? modeId : 'duel', map = pickMap(); netSend({ ...netMe(), t: 'start', map, mode }); netLaunch(map, mode);
 }
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
   switch (d.t) {
     case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) netDressRival(); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press START MATCH.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
-    case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || '')); break;
+    case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
     case 's': { // the friend's convict: position, facing, motion, health
       const p = netV3(d.p); if (!p) break;
       NET.tgt = p; NET.tYaw = netNum(d.y); NET.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); NET.rAir = !!d.a; NET.rSlide = !!d.sl; NET.rLean = netNum(d.l);
@@ -7406,9 +7420,11 @@ function netOnData(d) {
     case 'tko': if (NET.on && !NET.host && match.state === 'playing' && player.hp > 0) { banner('TIME!', 'DECISION BY RATINGS'); match.timeout = true; player.hp = 0; stats.bot.kills++; endRound(false); } break;
     case 'round': if (NET.on && !NET.host && match.state !== 'menu') { match.you = netNum(d.g); match.bot = netNum(d.h); match.round = netNum(d.n, match.round + 1); banner(''); resetRound(); } break;
     case 'again': NET.remAgain = true; if (match.post) $('pmRematch').innerHTML = NET.again ? 'STARTING…' : 'FRIEND WANTS A REMATCH <span>▶</span>'; if (NET.host && NET.again) netBegin(); break;
-    case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); openNet(); netMsg('Your friend went back to the lobby. You are still connected.', 'ok'); })); }, 1500); } break;
+    case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); netLobbyUI(); })); }, 1500); } break;
     case 'bye': netGone(); break;
     case 'hb': case 'hi': break;
+    case 'map': if ((d.id === 'random' || MAPS[d.id]) && match.state === 'menu') { mapPickSet(d.id, true); } break;
+    case 'mode': if (MODES[d.id] && match.state === 'menu') { modeId = d.id; lbRefresh(); netLobbyUI(); } break;
   }
 }
 function netTick(dt) { // every frame in an online match: send my state ~20×/s and any damage I dealt
@@ -7434,6 +7450,37 @@ function netAnimRemote(dt) { // the friend's convict, smoothed between packets
 }
 function netSendFire(muzzle, dir) { netSend({ t: 'fire', m: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], d: [r2(dir.x), r2(dir.y), r2(dir.z)] }); }
 function netRematch() { NET.again = true; netSend({ t: 'again' }); $('pmRematch').innerHTML = NET.remAgain ? 'STARTING…' : 'WAITING FOR FRIEND…'; if (NET.host && NET.remAgain) netBegin(); }
+// MAP PICK in the lobby: RANDOM or one map (saved; online it is shared and the host's pick is played)
+function mapPickSet(id, fromNet) {
+  if (id !== 'random' && !MAPS[id]) id = 'random';
+  try { localStorage.setItem('deadair.mapPick', id); } catch (e) { /* storage unavailable */ }
+  const sel = $('lbMap'); if (sel) sel.value = id;
+  if (!fromNet && NET.conn?.open) netSend({ t: 'map', id });
+}
+{
+  const sel = $('lbMap');
+  sel.innerHTML = '<option value="random">RANDOM</option>' + Object.entries(MAPS).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('');
+  let cur = 'random'; try { cur = localStorage.getItem('deadair.mapPick') || 'random'; } catch (e) { /* storage unavailable */ }
+  sel.value = MAPS[cur] ? cur : 'random';
+  sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
+  sel.addEventListener('keydown', (e) => e.stopPropagation());
+}
+const NET_MODES = ['duel', 'gungame']; // modes that work online so far
+let netMeSent = '';
+function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY starting the online match
+  const on = !!NET.conn?.open, bar = $('netBar'), pb = $('playBot');
+  bar.hidden = !on; $('playOnline').textContent = on ? 'ONLINE ✓' : 'ONLINE 1V1';
+  if (!on) { pb.textContent = 'PLAY'; pb.classList.remove('net-wait'); return; }
+  const friend = NET.remote?.n || 'your friend', ok = NET_MODES.includes(modeId);
+  $('nbTxt').textContent = `WITH ${friend} · ${NET.host ? 'YOU HOST' : 'FRIEND HOSTS'} · ${NET.via === 'relay' ? 'RELAY' : 'DIRECT'}`;
+  pb.textContent = !ok ? 'DUEL / GUN GAME ONLY' : NET.host ? 'PLAY ONLINE' : 'HOST STARTS';
+  pb.classList.toggle('net-wait', !ok || !NET.host);
+}
+setInterval(() => { // in the lobby: keep the friend up to date with my convict and weapon
+  if (!NET.conn?.open || match.state !== 'menu') return;
+  const me = JSON.stringify(netMe()); if (me !== netMeSent || !NET.remote || Date.now() - (NET.meT || 0) > 5000) { netMeSent = me; NET.meT = Date.now(); netSend(JSON.parse(me)); }
+  netLobbyUI();
+}, 1000);
 function openNet() {
   $('netPanel').classList.remove('hidden'); $('settings').classList.add('hidden');
   if (NET.conn?.open) { $('npStart').hidden = !NET.host; if (NET.host) $('npCodeBox').hidden = false; }
@@ -7445,6 +7492,7 @@ $('npJoin').onclick = () => { uiSound('click'); netJoin($('npIn').value); };
 $('npIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') netJoin($('npIn').value); });
 $('npIn').addEventListener('input', () => { $('npIn').value = $('npIn').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); });
 $('npStart').onclick = () => { uiSound('scratch'); netBegin(); };
+$('nbLeave').onclick = () => { uiSound('click'); netSend({ t: 'bye' }); netReset(); netLobbyUI(); netMsg('You left the online room.'); };
 $('npCopy').onclick = () => {
   const url = location.protocol.startsWith('http') && !/claude|claudeusercontent/.test(location.host) ? `${location.origin}${location.pathname}?join=${NET.code}` : '';
   const txt = url ? `Fight me in DEAD AIR! ${url}` : `Fight me in DEAD AIR! Open ONLINE 1V1 and join room ${NET.code}`;
@@ -8072,3 +8120,12 @@ function botMaybeThrow(dt, sees, dist) {
 window.__nadeStep = (dt) => updateNades(dt);
 lbRefresh();
 window.__dustline.NET = NET;
+{ // online: PLAY starts the online match (host) instead of a bot match
+  const solo = $('playBot').onclick;
+  $('playBot').onclick = (e) => {
+    if (!NET.conn?.open) return solo(e);
+    if (!NET_MODES.includes(modeId)) { uiSound('click'); netMsg('Online works in 1V1 PARDON DUEL and GUN GAME for now.'); openNet(); return; }
+    if (!NET.host) { uiSound('click'); return; }
+    uiSound('scratch'); netBegin();
+  };
+}

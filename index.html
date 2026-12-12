@@ -575,6 +575,8 @@
   #lbModeBtn b { font-family: 'Rubik Dirt', Impact, sans-serif; font-weight: normal; font-size: clamp(20px, 2.4vw, 30px); line-height: 1; }
   #lbModeBtn span { font-family: 'Special Elite', monospace; font-size: 12px; }
   #lbDiff { display: flex; gap: 6px; align-items: center; }
+  #lbMapRow { display: flex; gap: 6px; align-items: center; } #lbMapRow em { font-family: 'Special Elite', monospace; font-style: normal; font-size: 12px; color: #f2ead8aa; margin-right: 4px; }
+  #lbMap { font: 700 14px var(--u-body, 'Chakra Petch'), sans-serif; padding: 3px 8px; background: #1c1d26; color: #f2ead8; border: 2px solid #f2ead855; max-width: 240px; }
   #lbDiff em { font-family: 'Special Elite', monospace; font-style: normal; font-size: 12px; color: #f2ead8aa; margin-right: 4px; }
   #menu #lbDiff button { min-width: 0; min-height: 0; font-size: 14px; padding: 3px 12px; background: #1c1d26; color: #f2ead8; border: 2px solid #f2ead855; box-shadow: none; }
   #menu #lbDiff button.on { background: #ff2e55; color: #fff; border-color: #14101e; }
@@ -800,6 +802,9 @@
   /* HIGH SCORES panel (one list per game mode) */
   #netPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(620px, 92vw); max-height: calc(100vh - 120px); overflow-y: auto; background: rgba(14,12,22,.97); border: 2px solid var(--u-line, #f2ead833); box-shadow: 6px 6px 0 #000; padding: 14px 18px; color: var(--u-cream, #f2ead8); font-family: var(--u-body, 'Chakra Petch'), sans-serif; box-sizing: border-box; }
   #netPanel.hidden { display: none; }
+  #netBar { position: absolute; left: 50%; top: calc(var(--lbH, 64px) + 10px); transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; background: rgba(14,12,22,.92); border: 2px solid #20e3b288; box-shadow: 3px 3px 0 #000; color: #f2ead8; font: 600 13px var(--u-body, 'Chakra Petch'), sans-serif; white-space: nowrap; } #netBar[hidden] { display: none; }
+  #netBar b { color: #20e3b2; letter-spacing: .1em; } #menu #netBar button { min-height: 0; min-width: 0; font-size: 12px; padding: 3px 10px; }
+  #menu .lb-play #playBot.net-wait { background: #2a2b36 !important; color: #f2ead8aa !important; font-size: clamp(18px, 2vw, 26px) !important; }
   #netPanel h3 { margin: 0 0 10px; font-family: var(--u-disp, 'Permanent Marker'), cursive; font-weight: 400; font-size: 26px; } #netPanel h3 small { font-family: var(--u-body, 'Chakra Petch'), sans-serif; font-size: 12px; opacity: .7; margin-left: 8px; }
   #netPanel .np-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   #netPanel .np-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #f2ead826; background: #1c1d26; }
@@ -1088,6 +1093,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
   <div class="lb-mode">
     <div id="modePop" class="mode-pop" role="menu" aria-label="Game modes" hidden></div>
     <button type="button" id="lbModeBtn" aria-haspopup="menu" aria-expanded="false"><small>GAME MODE <span id="lbModePips" class="mp-pips"></span> <span id="lbModeCount">4</span> MODES ▴</small><b id="lbModeName"></b><span id="lbModeTag"></span></button>
+    <label id="lbMapRow"><em>MAP</em><select id="lbMap" aria-label="Map"></select></label>
     <div id="lbDiff"><em>RIVAL</em><button type="button" data-d="easy">EASY</button><button type="button" data-d="normal">NORMAL</button><button type="button" data-d="hard">HARD</button></div>
   </div>
   <div class="lb-play">
@@ -1095,6 +1101,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
     <button type="button" id="lbWpn" title="Change weapon"></button>
     <button id="playBot">PLAY</button>
   </div>
+  <div id="netBar" hidden><b>● ONLINE</b><span id="nbTxt"></span><button type="button" id="nbLeave">LEAVE</button></div>
   <div id="netPanel" class="hidden" role="dialog" aria-label="Online 1v1">
     <h3>ONLINE 1V1 <small>PLAY A FRIEND · BEST OF 3</small></h3>
     <div class="np-cols">
@@ -1183,6 +1190,6 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 </div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="js/game.js?v=net4"></script>
+<script type="module" src="js/game.js?v=net6"></script>
 </body>
 </html>
