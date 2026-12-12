@@ -58,8 +58,9 @@ export function duckMusic(sec) { if (!ctx) return; duckT = ctx.currentTime + sec
 // ---------- UI: sliders with data-vol="music|sfx", buttons with data-mute ----------
 function syncUi() {
   document.querySelectorAll('[data-vol]').forEach((el) => { el.value = Math.round(VOL[el.dataset.vol] * 100); const o = el.parentElement.querySelector('output'); if (o) o.textContent = el.value + '%'; });
-  document.querySelectorAll('[data-mute]').forEach((el) => { el.textContent = 'SOUND: ' + (muted ? 'MUTED' : 'ON') + ' (M)'; });
+  document.querySelectorAll('[data-mute]').forEach((el) => { el.textContent = 'SOUND: ' + (muted ? 'MUTED' : 'ON') + ' (' + muteKey() + ')'; });
 }
+function muteKey() { const c = window.__deadairBinds?.mute?.[0]; return !c ? '—' : c.replace(/^Key|^Digit/, '').replace(/^Mouse(\d)/, 'MOUSE $1').toUpperCase(); }
 function bindUi() {
   document.querySelectorAll('[data-vol]').forEach((el) => { el.addEventListener('input', () => { initAudio(); setVolume(el.dataset.vol, el.value / 100); }); el.addEventListener('change', () => { if (el.dataset.vol === 'sfx') sfx('rifle', 0.6); }); }); // SFX slider plays a test shot on release
   document.querySelectorAll('[data-mute]').forEach((el) => el.addEventListener('click', () => { initAudio(); setMuted(!muted); }));
@@ -71,7 +72,7 @@ function toast(txt) {
   toastEl.textContent = txt; toastEl.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.display = 'none'; }, 1200);
 }
 addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!(window.__deadairBinds?.mute || ['KeyM']).includes(e.code) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const a = document.activeElement; if (a && (a.tagName === 'INPUT' && a.type !== 'range' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
   initAudio(); toggleMute();
 });

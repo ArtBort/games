@@ -2157,7 +2157,7 @@ function hurtFlash(big) {
 }
 function banner(text, sub = '') { hud.banner.innerHTML = text ? `${text}${sub ? `<small>${sub}</small>` : ''}` : ''; }
 function updateHud() {
-  if (nadesReady) { const N = NADES[nadeId], n = player.nades ?? 0; $('nadeHud').innerHTML = `${'●'.repeat(n)}${'○'.repeat(Math.max(0, NADE_COUNT - n))} <b>${N.name}</b> [G]<br><span class="stim">${'✚'.repeat(player.stims ?? 0) || '—'}</span> <b>STIM</b> [H]<br><span class="side">${MODE().gungame ? '' : `${player.slot === 'secondary' ? '▸ ' : ''}${WEAPONS[player.slot === 'secondary' ? (player.primary || wid()) : sidearmId]?.name || ''} [${player.slot === 'secondary' ? 1 : 2}] · `}${MELEE[meleeId].name} [F]</span>`; }
+  if (nadesReady) { const N = NADES[nadeId], n = player.nades ?? 0; $('nadeHud').innerHTML = `${'●'.repeat(n)}${'○'.repeat(Math.max(0, NADE_COUNT - n))} <b>${N.name}</b> [${keyName(binds.nade[0])}]<br><span class="stim">${'✚'.repeat(player.stims ?? 0) || '—'}</span> <b>STIM</b> [${keyName(binds.stim[0])}]<br><span class="side">${MODE().gungame ? '' : `${player.slot === 'secondary' ? '▸ ' : ''}${WEAPONS[player.slot === 'secondary' ? (player.primary || wid()) : sidearmId]?.name || ''} [${keyName(binds[player.slot === 'secondary' ? 'primary' : 'secondary'][0])}] · `}${MELEE[meleeId].name} [${keyName(binds.melee[0])}]</span>`; }
   const hpPct = Math.max(0, player.hp) / MAX_HP;
   $('hpFill').style.width = Math.min(1, hpPct) * 100 + '%';
   $('hpFill').style.background = hpPct > 0.5 ? '#20e3b2' : hpPct > 0.25 ? '#ffe600' : '#ff2e93';
@@ -3046,19 +3046,67 @@ function slideOrCrouch() {
     player.crouch = false; player.ads = false; dustPuff(player.pos, 6, 0.2);
   } else player.crouch = !player.crouch;
 }
+// ---------- KEY BINDS (Settings > CONTROLS) ----------
+// Every action holds up to 2 inputs: KeyboardEvent.code values, or 'Mouse0'..'Mouse4' for mouse buttons. Saved in localStorage 'deadair.binds'.
+// Esc is reserved for pause/back and cannot be bound.
+const BIND_DEFS = [
+  ['fwd', 'MOVE FORWARD', ['KeyW', 'ArrowUp']], ['back', 'MOVE BACK', ['KeyS', 'ArrowDown']],
+  ['left', 'MOVE LEFT', ['KeyA', 'ArrowLeft']], ['right', 'MOVE RIGHT', ['KeyD', 'ArrowRight']],
+  ['fire', 'SHOOT', ['Mouse0']], ['ads', 'AIM DOWN SIGHTS', ['Mouse2']],
+  ['sprint', 'SPRINT', ['ShiftLeft']], ['jump', 'JUMP', ['Space']], ['crouch', 'CROUCH / SLIDE', ['KeyC', 'ControlLeft']],
+  ['reload', 'RELOAD', ['KeyR']], ['nade', 'THROW GRENADE', ['KeyG']], ['stim', 'USE STIM', ['KeyH']], ['melee', 'MELEE', ['KeyF']],
+  ['leanL', 'LEAN LEFT', ['KeyQ']], ['leanR', 'LEAN RIGHT', ['KeyE']],
+  ['primary', 'PRIMARY GUN', ['Digit1']], ['secondary', 'SIDEARM', ['Digit2']], ['swap', 'SWAP GUN', ['KeyX']],
+  ['view', '1ST / 3RD PERSON', ['KeyV']], ['board', 'SCOREBOARD (HOLD)', ['Tab']], ['mute', 'MUTE SOUND', ['KeyM']],
+];
+const BIND_DEFAULT = Object.fromEntries(BIND_DEFS.map(([a, , d]) => [a, d.slice()]));
+const binds = (() => {
+  const out = Object.fromEntries(BIND_DEFS.map(([a, , d]) => [a, d.slice()]));
+  try { const s = JSON.parse(localStorage.getItem('deadair.binds') || 'null'); if (s) for (const a in out) if (Array.isArray(s[a])) out[a] = s[a].filter((c) => typeof c === 'string' && c !== 'Escape').slice(0, 2); } catch (e) {}
+  return out;
+})();
+window.__deadairBinds = binds; // js/audio.js reads 'mute' from here
+const saveBinds = () => { try { localStorage.setItem('deadair.binds', JSON.stringify(binds)); } catch (e) {} };
+const isB = (a, code) => !!binds[a]?.includes(code);
+const held = (a) => !!binds[a]?.some((c) => keys[c]);
+function keyName(c) {
+  if (!c) return '—';
+  const m = { Mouse0: 'LEFT CLICK', Mouse1: 'MIDDLE CLICK', Mouse2: 'RIGHT CLICK', Mouse3: 'MOUSE 4', Mouse4: 'MOUSE 5', Space: 'SPACE', ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT', ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL', AltLeft: 'L-ALT', AltRight: 'R-ALT', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', CapsLock: 'CAPS', Enter: 'ENTER', Backspace: 'BKSP' };
+  if (m[c]) return m[c];
+  return c.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'NUM ').toUpperCase();
+}
+const bindLabel = (a) => (binds[a] || []).map(keyName).join(' / ') || '—';
+function inputDown(code, repeat) { // shared by keyboard and mouse
+  keys[code] = true;
+  if (isB('fire', code)) player.mouseDown = true;
+  if (isB('ads', code)) player.ads = true;
+  if (isB('reload', code)) startReload();
+  if (repeat) return;
+  if (isB('nade', code)) throwNade();
+  if (isB('melee', code)) meleeAttack();
+  if (isB('primary', code)) swapWeapon('primary'); else if (isB('secondary', code)) swapWeapon('secondary'); else if (isB('swap', code)) swapWeapon(null);
+  if (isB('stim', code)) useStim();
+  if (isB('view', code) && match.state !== 'menu') setView(!thirdPerson);
+  if (isB('board', code) && match.state !== 'menu') setBoard(true);
+  if (isB('crouch', code)) slideOrCrouch();
+  if (isB('jump', code)) jump();
+}
+function inputUp(code) {
+  keys[code] = false;
+  if (isB('fire', code) && !held('fire')) player.mouseDown = false;
+  if (isB('ads', code) && !held('ads')) player.ads = false;
+  if (isB('board', code) && match.state !== 'matchEnd') setBoard(false);
+}
+const kb = { wait: null, eat: false }; // { a: action, i: slot } while waiting for a key
+const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' && a.type !== 'range' || a.tagName === 'TEXTAREA' || a.isContentEditable); };
 addEventListener('keydown', (e) => {
-  keys[e.code] = true; if (e.code.startsWith('Arrow') && match.state !== 'menu') e.preventDefault();
-  if (e.code === 'KeyR') startReload();
-  if (e.code === 'KeyG' && !e.repeat) throwNade(); // Q / E are lean now
-  if (e.code === 'KeyF' && !e.repeat) meleeAttack();
-  if (!e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'KeyX')) swapWeapon(e.code === 'Digit1' ? 'primary' : e.code === 'Digit2' ? 'secondary' : null);
-  if (e.code === 'KeyH' && !e.repeat) useStim();
-  if (e.code === 'KeyV' && match.state !== 'menu') setView(!thirdPerson);
-  if (e.code === 'Tab') { e.preventDefault(); if (match.state !== 'menu') setBoard(true); }
-  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) { e.preventDefault(); slideOrCrouch(); }
-  if (e.code === 'Space') jump();
+  if (kb.wait || typing()) return;
+  const gameKey = BIND_DEFS.some(([a]) => isB(a, e.code));
+  if (e.code === 'Tab' || (gameKey && match.state !== 'menu')) e.preventDefault();
+  inputDown(e.code, e.repeat);
 });
-addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Tab' && match.state !== 'matchEnd') setBoard(false); });
+addEventListener('keyup', (e) => inputUp(e.code));
+addEventListener('blur', () => { for (const k in keys) if (keys[k]) inputUp(k); });
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== renderer.domElement) return;
   const s = player.ads ? 0.0012 : 0.0022;
@@ -3066,11 +3114,11 @@ addEventListener('mousemove', (e) => {
   player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
 });
 addEventListener('mousedown', (e) => {
-  if (document.pointerLockElement !== renderer.domElement) return;
-  if (e.button === 0) player.mouseDown = true;
-  if (e.button === 2) player.ads = true;
+  if (document.pointerLockElement !== renderer.domElement || kb.wait) return;
+  if (e.button === 1 || e.button > 2) e.preventDefault();
+  inputDown('Mouse' + e.button, false);
 });
-addEventListener('mouseup', (e) => { if (IS_TOUCH) return; if (e.button === 0) player.mouseDown = false; if (e.button === 2) player.ads = false; });
+addEventListener('mouseup', (e) => { if (IS_TOUCH) return; if (keys['Mouse' + e.button]) inputUp('Mouse' + e.button); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
@@ -3308,10 +3356,10 @@ function resetPose(mesh) {
 }
 function updatePlayer(dt) {
   const canMove = match.state === 'playing' || match.state === 'roundEnd' || (match.state === 'matchEnd' && !match.post);
-  const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + touch.my; // WASD or arrow keys
-  const side = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
+  const fwd = (held('fwd') ? 1 : 0) - (held('back') ? 1 : 0) + touch.my; // rebindable (Settings > CONTROLS)
+  const side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0) + touch.mx;
   const touchSprint = Math.hypot(touch.mx, touch.my) > 0.95 && touch.my > 0.7;
-  const sprint = (keys.ShiftLeft || touchSprint || player.runJump) && fwd > 0 && !player.ads && !player.crouch && !(Math.abs(player.leanA || 0) > 0.3);
+  const sprint = (held('sprint') || touchSprint || player.runJump) && fwd > 0 && !player.ads && !player.crouch && !(Math.abs(player.leanA || 0) > 0.3);
   if (sprint) player.crouch = false;
   const busy = player.cd > 0 || player.railCharge > 0, H = HANDLING[wid()];
   const onPuddle = wid() === 'splatter' && zones.some((z) => z.dps && (player.pos.x - z.x) ** 2 + (player.pos.z - z.z) ** 2 < z.r * z.r); // HAZMAT
@@ -3340,7 +3388,7 @@ function updatePlayer(dt) {
     const sp = Math.hypot(player.vel.x, player.vel.z) * (1 - dt * 1.6);
     if (wish.lengthSq() > 0.01) player.slideDir.lerp(wish.clone().normalize(), Math.min(1, dt * 1.5)).normalize();
     player.vel.set(player.slideDir.x * sp, 0, player.slideDir.z * sp);
-    if (!canMove || player.hp <= 0 || player.slide <= 0 || sp < 3) { player.slide = 0; if (player.slide <= 0 && sp >= 3 && keys.KeyC) player.crouch = true; }
+    if (!canMove || player.hp <= 0 || player.slide <= 0 || sp < 3) { player.slide = 0; if (player.slide <= 0 && sp >= 3 && held('crouch')) player.crouch = true; }
   } else if (grounded) player.vel.lerp(wish, Math.min(1, dt * 14)); // snappy on foot
   else { // in the air: steer, but never lose your run-up speed while you still push forward
     const sp0 = Math.hypot(player.vel.x, player.vel.z); player.vel.lerp(wish, Math.min(1, dt * 3.5));
@@ -3444,7 +3492,7 @@ function botLeanOff(h = 1) { const a = bot.leanA || 0; return a ? new THREE.Vect
 function botEye() { return new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z).add(botLeanOff()); }
 function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z).add(leanOff()); }
 function updateLean(dt) {
-  const want = player.hp > 0 && match.state !== 'menu' && player.slide <= 0 && !player.climb ? ((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) || touch.lean || 0) : 0;
+  const want = player.hp > 0 && match.state !== 'menu' && player.slide <= 0 && !player.climb ? ((held('leanR') ? 1 : 0) - (held('leanL') ? 1 : 0) || touch.lean || 0) : 0;
   player.leanA = (player.leanA || 0) + (want - (player.leanA || 0)) * Math.min(1, dt * 10);
   if (Math.abs(player.leanA) < 0.01) { player.leanA = 0; player.leanMax = LEAN.dist; return; }
   const side = Math.sign(player.leanA), head = new THREE.Vector3(player.pos.x, player.camY + player.eye, player.pos.z), dir = new THREE.Vector3(Math.cos(player.yaw) * side, 0, -Math.sin(player.yaw) * side);
@@ -7746,6 +7794,73 @@ $('hubNew').onclick = hubNew;
 $('openStats').onclick = () => { lbOpen('stats'); lbTab('settings'); };
 $('stJson').onclick = () => mlogDownload('jsonl'); $('stCsv').onclick = () => mlogDownload('csv');
 $('stBack').onclick = () => lbOpen('settings');
+
+// Settings tabs (GENERAL / CONTROLS) + key bind editor
+function stTab(t) {
+  document.querySelectorAll('#stTabs [data-stab]').forEach((b) => b.classList.toggle('on', b.dataset.stab === t));
+  document.querySelectorAll('#settings [data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== t));
+  if (t !== 'controls') kbCancel();
+  if (t === 'controls') renderBinds();
+}
+document.querySelectorAll('#stTabs [data-stab]').forEach((b) => { b.onclick = () => stTab(b.dataset.stab); });
+if (IS_TOUCH) $('stTabs').classList.add('hidden');
+function ctlText() {
+  const L = (a) => `<b>${bindLabel(a)}</b>`;
+  $('ctlDesktop').innerHTML = `${L('fwd')} ${L('left')} ${L('back')} ${L('right')} move · <b>Mouse</b> aim · ${L('fire')} shoot · ${L('ads')} aim down sights<br>`
+    + `${L('sprint')} sprint · ${L('crouch')} crouch (running: slide) · ${L('jump')} jump · ${L('reload')} reload · ${L('nade')} throw · ${L('stim')} stim · ${L('leanL')} / ${L('leanR')} lean · ${L('melee')} melee · ${L('primary')} / ${L('secondary')} or ${L('swap')} swap gun · ${L('view')} 1st/3rd person · ${L('board')} scoreboard · ${L('mute')} mute · <b>Esc</b> pause<br><i>Change keys in the CONTROLS tab.</i>`;
+  document.querySelectorAll('[data-mute]').forEach((el) => { el.textContent = el.textContent.replace(/\(.*\)$/, '(' + keyName(binds.mute[0]) + ')'); });
+}
+function kbMsg(t, warn) { const m = $('kbMsg'); m.textContent = t || ''; m.classList.toggle('warn', !!warn); }
+function renderBinds() {
+  const list = $('kbList'); list.innerHTML = '';
+  for (const [a, name] of BIND_DEFS) {
+    const row = document.createElement('div'); row.className = 'kb-row';
+    row.innerHTML = `<span>${name}</span>`;
+    for (let i = 0; i < 2; i++) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'kb-key';
+      const waiting = kb.wait && kb.wait.a === a && kb.wait.i === i;
+      b.textContent = waiting ? 'PRESS A KEY…' : (binds[a][i] ? keyName(binds[a][i]) : '—');
+      b.classList.toggle('wait', !!waiting); b.classList.toggle('empty', !binds[a][i] && !waiting);
+      b.onclick = (ev) => { ev.stopPropagation(); kb.wait = { a, i }; kbMsg('Press a key or mouse button for ' + name + '. Esc cancels, Backspace clears.'); renderBinds(); };
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+  ctlText();
+}
+function kbCancel() { if (!kb.wait) return; kb.wait = null; renderBinds(); }
+function kbSet(code) {
+  const { a, i } = kb.wait; kb.wait = null;
+  const name = BIND_DEFS.find((d) => d[0] === a)[1];
+  if (code === null) { binds[a].splice(i, 1); kbMsg(name + ': slot cleared.'); }
+  else {
+    let note = '';
+    for (const [o, oname] of BIND_DEFS) if (o !== a && binds[o].includes(code)) { binds[o] = binds[o].filter((c) => c !== code); note = ` ${keyName(code)} was on ${oname}, so ${oname} lost it${binds[o].length ? '' : ' and is now UNBOUND'}.`; }
+    const cur = binds[a].filter((c) => c !== code);
+    if (i < cur.length) cur[i] = code; else cur.push(code);
+    binds[a] = cur.slice(0, 2);
+    kbMsg(`${name} = ${bindLabel(a)}.${note}`, !!note);
+  }
+  for (const k in keys) keys[k] = false;
+  saveBinds(); renderBinds(); updateHud();
+}
+const kbLive = () => { if (kb.wait && $('settings').classList.contains('hidden')) kb.wait = null; return !!kb.wait; };
+addEventListener('keydown', (e) => {
+  if (!kbLive()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.code === 'Escape') { kbCancel(); kbMsg('Cancelled.'); return; }
+  if (e.code === 'Backspace' || e.code === 'Delete') { kbSet(null); return; }
+  kbSet(e.code);
+}, true);
+addEventListener('mousedown', (e) => {
+  if (!kbLive()) return;
+  if (e.target.closest && e.target.closest('#settings') == null && e.button === 0) { kbCancel(); kbMsg(''); return; }
+  e.preventDefault(); e.stopImmediatePropagation(); kb.eat = true; setTimeout(() => { kb.eat = false; }, 400); kbSet('Mouse' + e.button);
+}, true);
+addEventListener('click', (e) => { if (kb.eat) { kb.eat = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true); // swallow the click that follows a mouse-button bind
+$('kbReset').onclick = () => { for (const a in BIND_DEFAULT) binds[a] = BIND_DEFAULT[a].slice(); kb.wait = null; saveBinds(); renderBinds(); updateHud(); kbMsg('All keys reset to defaults.'); };
+ctlText();
+
 $('stClear').onclick = () => { if ($('stClear').dataset.c !== '1') { $('stClear').dataset.c = '1'; $('stClear').textContent = 'CONFIRM CLEAR?'; setTimeout(() => { $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; }, 3000); return; }
   try { localStorage.removeItem(MLOG_KEY); localStorage.removeItem(PICK_KEY); localStorage.removeItem(MAPVOTE_KEY); } catch (e) { /* storage unavailable */ } $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; renderStatsView(); };
 document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
