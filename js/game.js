@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=balance1'; // all sound lives in js/audio.js
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab1'; // all sound lives in js/audio.js
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -5773,14 +5773,36 @@ const AUTO_GUNS = {
   smg: { body: 10, head: 15, range: 35, fall: [12, 30, 0.45], hip: 0.024, ads: 0.012, move: 0.006, bloom: 0.003, bloomMax: 0.04, col: 0xffb35a, snd: 'smg' },
   plasma: { body: 13, head: 18, range: 55, fall: [40, 55, 0.8], hip: 0.01, ads: 0.004, move: 0.008, bloom: 0.002, bloomMax: 0.02, col: 0x7dffc4, snd: 'plasma', bolt: 85 },
 };
-function fireAuto(w, muzzle, dir) {
-  const A = AUTO_GUNS[w]; sfx(A.snd);
+function fireAuto(w, muzzle, dir, chained) {
+  const A = AUTO_GUNS[w]; sfx(A.snd, A.pellets ? 0.8 : 1);
+  if (A.burst && !chained) for (let i = 1; i < A.burst; i++) setTimeout(() => { // 3-ROUND BURST: the rest of the burst follows on its own
+    if (match.state !== 'playing' || paused || player.hp <= 0 || wid() !== w || player.ammo <= 0 || player.reload > 0) return;
+    player.ammo--; stats.you.shots++; const H = HANDLING[w] || {}; player.pitch += (H.kick || 0.006) * (player.ads ? 0.6 : 1);
+    fireAuto(w, muzzleWorld(), assistDir(aimDir((player.ads ? A.ads : A.hip) + (player.bloom || 0)), 0.045), true);
+    flashMesh.visible = true; setTimeout(() => { flashMesh.visible = false; }, 40);
+    if (player.ammo <= 0) startReload(); updateHud();
+  }, i * 70);
+  if (A.pellets) { // SCATTER SHELLS: every pellet is its own hitscan ray; one combined hit
+    const o = aimOrigin(dir), side = new THREE.Vector3().crossVectors(dir, _UP).normalize(), up = new THREE.Vector3().crossVectors(side, dir).normalize();
+    let dmg = 0, last = null, head = false;
+    for (let i = 0; i < A.pellets; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * A.cone, d = dir.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+      ray.set(o, d); ray.far = A.range; const wall = ray.intersectObjects(solids, true)[0], bh = rayBot(o, d, wall ? wall.distance : A.range);
+      const end = bh ? bh.point : wall ? wall.point : o.clone().addScaledVector(d, A.range);
+      if (i % 2 === 0) tracer(muzzle, end, A.col);
+      if (bh) { dmg += (bh.head ? A.head : A.body) * falloff(A, bh.t); last = bh; head = head || bh.head; }
+      else if (wall) { const n = hitNormal(wall); decal(wall.point, n, 0x0a0616, 0.03, 4); }
+    }
+    if (last && dmg > 0) { stats.you.hits++; damageBot(dmg, head, last.point, dir); }
+    return;
+  }
   if (A.bolt) { // plasma: a fast glowing bolt (projectile) with a short streak
     const mesh = new THREE.Group();
     mesh.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })));
     const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.02, 0.7, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: A.col, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.z = 0.32; mesh.add(glow);
     const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(A.bolt); mesh.lookAt(v);
-    spawnProj({ mesh, pos: muzzle, vel: v, bounces: 0, life: 0.9, hitR: 0.55,
+    spawnProj({ mesh, pos: muzzle, vel: v, bounces: A.bounce || 0, damp: 1, life: A.bounce ? 1.6 : 0.9, hitR: 0.55,
+      onBounce: A.bounce ? (pt) => { impact(pt, A.col); sfx('pon', 0.5); } : undefined,
       tick: (dt, p) => p.mesh.lookAt(p.mesh.position.clone().add(p.vel)),
       onHit: (pt, part, p) => {
         shockRing(pt, A.col, 0.35, 0.15); impact(pt, A.col);
@@ -6539,8 +6561,8 @@ function updateVests(dt) {
 // the stat sliders share one points budget, so nothing can be maxed across the board.
 CAT_COLOR.SALVAGE = '#ffb35a';
 const GUN_KEY = 'deadair.guns', GUN_MAX = 12, GUN_BUDGET = 26;
-const GPAINT = { rust: [0x7a4a32, 'RUST'], army: [0x4f5a3c, 'ARMY'], chalk: [0xbdb5a0, 'CHALK'], navy: [0x2e3a55, 'NAVY'], cherry: [0x7c2b35, 'CHERRY'], black: [0x2a2a30, 'BLACKTOP'] };
-const GACC = { orange: [0xff5a1f, 'ORANGE'], pink: [0xff2e93, 'PINK'], mint: [0x7dffc4, 'MINT'], sun: [0xffe03a, 'SUN'], cyan: [0x2bf0ff, 'CYAN'] };
+const GPAINT = { rust: [0x7a4a32, 'RUST'], army: [0x4f5a3c, 'ARMY'], chalk: [0xbdb5a0, 'CHALK'], navy: [0x2e3a55, 'NAVY'], cherry: [0x7c2b35, 'CHERRY'], black: [0x2a2a30, 'BLACKTOP'], hazard: [0xb8921e, 'HAZARD'], teal: [0x2f6a60, 'TEAL'], plum: [0x4a3a6a, 'PLUM'], chrome: [0x9aa3ad, 'CHROME'], bone: [0xd8cfb8, 'BONE'] };
+const GACC = { orange: [0xff5a1f, 'ORANGE'], pink: [0xff2e93, 'PINK'], mint: [0x7dffc4, 'MINT'], sun: [0xffe03a, 'SUN'], cyan: [0x2bf0ff, 'CYAN'], red: [0xff2e2e, 'RED'], white: [0xf2f2f2, 'WHITE'], violet: [0xb04aff, 'VIOLET'], lime: [0xb6ff3a, 'LIME'] };
 const gcz = (r1, r2, h, s = 14) => new THREE.CylinderGeometry(r1, r2, h, s).rotateX(Math.PI / 2); // cylinder along the barrel axis
 const gcy = (r1, r2, h, s = 14) => new THREE.CylinderGeometry(r1, r2, h, s);
 const gbx = (x, y, z) => new THREE.BoxGeometry(x, y, z);
@@ -6564,6 +6586,18 @@ const JUNK = {
     vhs: ['VHS DECK', { front: -0.33, top: 0.032, bot: -0.032, back: 0.04, w: 0.08 }, (mk, P) => {
       mk(gbx(0.16, 0.064, 0.36), 0x26262b, 0, 0, -0.14); mk(gbx(0.164, 0.03, 0.01), P.paint, 0, 0, -0.322);
       mk(gbx(0.09, 0.008, 0.012), 0x0a0616, 0, 0.004, -0.327); mk(gbx(0.03, 0.01, 0.006), P.acc, 0.05, -0.008, -0.327, { glow: true }); }],
+    extinguisher: ['EXTINGUISHER', { front: -0.37, top: 0.058, bot: -0.058, back: 0.04, w: 0.058 }, (mk, P) => {
+      mk(gcz(0.058, 0.058, 0.34, 18), P.paint, 0, 0, -0.15); mk(gcz(0.058, 0.03, 0.06, 18), P.paint, 0, 0, -0.35);
+      mk(gcz(0.06, 0.06, 0.05, 18), 0xe8e2d0, 0, 0, -0.12); mk(gbx(0.03, 0.05, 0.06), 0x26262b, 0, 0.07, -0.33); mk(gcz(0.061, 0.061, 0.012, 18), P.acc, 0, 0, -0.2); }],
+    boombox: ['BOOMBOX', { front: -0.33, top: 0.06, bot: -0.06, back: 0.03, w: 0.1 }, (mk, P) => {
+      mk(gbx(0.2, 0.12, 0.36), P.paint, 0, 0, -0.15); for (const z of [-0.06, -0.24]) { mk(gcy(0.045, 0.045, 0.012, 18).rotateZ(Math.PI / 2), 0x14101e, 0.104, 0, z); mk(gcy(0.02, 0.02, 0.014, 12).rotateZ(Math.PI / 2), P.acc, 0.107, 0, z); }
+      mk(gbx(0.02, 0.05, 0.2), 0x9aa3ad, 0, 0.085, -0.15); mk(gbx(0.14, 0.03, 0.006), 0x0a0616, 0, 0.02, -0.333); mk(gbx(0.04, 0.012, 0.004), P.acc, 0.04, 0.02, -0.336, { glow: true }); }],
+    thermos: ['THERMOS', { front: -0.36, top: 0.046, bot: -0.046, back: 0.02, w: 0.046 }, (mk, P) => {
+      mk(gcz(0.046, 0.046, 0.3, 18), P.paint, 0, 0, -0.15); mk(gcz(0.05, 0.05, 0.07, 18), 0x9aa3ad, 0, 0, -0.33);
+      mk(gcz(0.047, 0.047, 0.03, 18), P.acc, 0, 0, -0.05); mk(gcz(0.047, 0.047, 0.012, 18), P.acc, 0, 0, -0.27); }],
+    register: ['CASH DRAWER', { front: -0.3, top: 0.07, bot: -0.05, back: 0.03, w: 0.09 }, (mk, P) => {
+      mk(gbx(0.18, 0.12, 0.33), P.paint, 0, 0.01, -0.135); mk(gbx(0.16, 0.04, 0.012), 0x14101e, 0, -0.01, -0.302);
+      for (let k = 0; k < 3; k++) mk(gbx(0.03, 0.012, 0.03), P.acc, -0.05 + k * 0.05, 0.075, -0.2 + k * 0.02); mk(gbx(0.04, 0.012, 0.006), 0xe8e2d0, 0, -0.01, -0.31); }],
   },
   barrel: {
     pipe: ['COPPER PIPE', 0.42, (mk, f) => { mk(gcz(0.022, 0.022, 0.4, 12), 0xb8733a, 0, 0, f - 0.2); mk(gcz(0.03, 0.03, 0.04, 12), 0x8a5a2a, 0, 0, f - 0.02); mk(gcz(0.028, 0.028, 0.03, 12), 0x8a5a2a, 0, 0, f - 0.39); }],
@@ -6572,6 +6606,10 @@ const JUNK = {
     torch: ['FLASHLIGHT', 0.29, (mk, f) => { mk(gcz(0.026, 0.026, 0.2, 14), 0x3a3f4b, 0, 0, f - 0.1); mk(gcz(0.044, 0.028, 0.08, 16), 0x9aa3ad, 0, 0, f - 0.24); mk(gcz(0.038, 0.038, 0.005, 16), 0xfff2c0, 0, 0, f - 0.283, { glow: true }); }],
     bottle: ['BOTTLE NECK', 0.34, (mk, f) => { mk(gcz(0.04, 0.04, 0.18, 16), 0x2f6a3a, 0, 0, f - 0.09); mk(gcz(0.016, 0.04, 0.07, 16), 0x2f6a3a, 0, 0, f - 0.215); mk(gcz(0.016, 0.016, 0.08, 12), 0x2f6a3a, 0, 0, f - 0.29); mk(gcz(0.02, 0.02, 0.012, 12), 0xc8a24a, 0, 0, f - 0.33); }],
     twin: ['TWIN PIPES', 0.38, (mk, f) => { for (const x of [-0.022, 0.022]) mk(gcz(0.016, 0.016, 0.36, 10), 0x9aa3ad, x, 0, f - 0.18); for (const z of [0.06, 0.3]) mk(gbx(0.08, 0.02, 0.02), 0x14101e, 0, 0, f - z); }],
+    exhaust: ['EXHAUST PIPE', 0.36, (mk, f) => { mk(gcz(0.034, 0.034, 0.3, 16), 0xb8bcc4, 0, 0, f - 0.15); mk(gcz(0.046, 0.04, 0.07, 16), 0xd8dce4, 0, 0, f - 0.32); mk(gcz(0.036, 0.036, 0.004, 16), 0x0a0616, 0, 0, f - 0.356); mk(gcz(0.04, 0.04, 0.02, 16), 0x5a3a28, 0, 0, f - 0.1); }],
+    horn: ['MEGAPHONE', 0.32, (mk, f, P) => { mk(gcz(0.024, 0.024, 0.12, 14), 0x26262b, 0, 0, f - 0.06); mk(gcz(0.09, 0.026, 0.2, 20), P.acc, 0, 0, f - 0.22); mk(gcz(0.084, 0.084, 0.004, 20), 0x0a0616, 0, 0, f - 0.321); }],
+    rebar: ['REBAR BUNDLE', 0.46, (mk, f) => { for (const [x, y] of [[-0.018, -0.01], [0.018, -0.01], [0, 0.02]]) mk(gcz(0.011, 0.011, 0.44, 8), 0x8a5a3a, x, y, f - 0.22); for (const z of [0.08, 0.24, 0.4]) mk(new THREE.TorusGeometry(0.03, 0.004, 4, 12), 0x9aa3ad, 0, 0, f - z); }],
+    nozzle: ['HOSE NOZZLE', 0.27, (mk, f, P) => { mk(gcz(0.03, 0.03, 0.12, 14), 0x2f7a3a, 0, 0, f - 0.06); mk(gcz(0.018, 0.03, 0.12, 14), P.acc, 0, 0, f - 0.18); mk(gcz(0.014, 0.014, 0.03, 10), 0xc8a24a, 0, 0, f - 0.255); }],
   },
   mag: {
     soda: ['SODA CAN', (mk, y, z) => { const m = mk(gcy(0.033, 0.033, 0.12, 14), 0xa83232, 0, y - 0.06, z); mk(gcy(0.03, 0.03, 0.008, 14), 0xb8bcc4, 0, y - 0.124, z); mk(gcy(0.034, 0.034, 0.03, 14), 0xe8e2d0, 0, y - 0.06, z); return m; }],
@@ -6579,23 +6617,32 @@ const JUNK = {
     battery: ['BATTERY PACK', (mk, y, z, P) => { const m = mk(gbx(0.06, 0.11, 0.08), 0x3b4e78, 0, y - 0.055, z); mk(gbx(0.062, 0.02, 0.082), P.acc, 0, y - 0.08, z); return m; }],
     jar: ['GLOW JAR', (mk, y, z, P) => { const m = mk(gcy(0.036, 0.036, 0.1, 14), 0xffffff, 0, y - 0.055, z, { glass: true }); mk(gcy(0.029, 0.029, 0.07, 12), P.acc, 0, y - 0.065, z, { glow: true }); mk(gcy(0.038, 0.038, 0.014, 14), 0x9aa3ad, 0, y - 0.004, z); return m; }],
     drum: ['CAN DRUM', (mk, y, z, P) => { const m = mk(gcy(0.065, 0.065, 0.045, 18).rotateZ(Math.PI / 2), 0x3a3f4b, 0, y - 0.065, z); mk(new THREE.TorusGeometry(0.066, 0.006, 6, 18).rotateY(Math.PI / 2), P.acc, 0.024, y - 0.065, z); return m; }],
+    tapes: ['CASSETTE STACK', (mk, y, z, P) => { const m = mk(gbx(0.05, 0.12, 0.085), 0x26262b, 0, y - 0.06, z); for (let k = 0; k < 4; k++) mk(gbx(0.052, 0.006, 0.07), k % 2 ? P.acc : 0xe8e2d0, 0, y - 0.018 - k * 0.028, z); return m; }],
+    fuel: ['FUEL CAN', (mk, y, z, P) => { const m = mk(gbx(0.06, 0.13, 0.1), 0xa83232, 0, y - 0.065, z); mk(gcy(0.012, 0.012, 0.03, 8), P.acc, 0, y - 0.005, z - 0.03); mk(gbx(0.062, 0.01, 0.06), 0x14101e, 0, y - 0.09, z); return m; }],
+    coil: ['SPRING COIL', (mk, y, z, P) => { const m = mk(gcy(0.012, 0.012, 0.13, 8), 0x9aa3ad, 0, y - 0.065, z); for (let k = 0; k < 6; k++) mk(new THREE.TorusGeometry(0.03, 0.006, 4, 14).rotateX(Math.PI / 2), P.acc, 0, y - 0.012 - k * 0.022, z); return m; }],
   },
   grip: {
     wrench: ['WRENCH', (mk, y, z) => { mk(gbx(0.03, 0.15, 0.018), 0x9aa3ad, 0, y - 0.07, z).rotation.x = 0.3; mk(gbx(0.06, 0.03, 0.02), 0x9aa3ad, 0, y - 0.14, z + 0.04).rotation.x = 0.3; }],
     bike: ['BIKE GRIP', (mk, y, z, P) => { mk(gcy(0.021, 0.021, 0.13, 12), 0x26262b, 0, y - 0.06, z).rotation.x = 0.3; mk(gcy(0.024, 0.024, 0.016, 12), P.acc, 0, y - 0.125, z + 0.02).rotation.x = 0.3; }],
     stick: ['TAPED STICK', (mk, y, z) => { mk(gbx(0.04, 0.13, 0.05), 0x6a5a3a, 0, y - 0.06, z).rotation.x = 0.3; for (let k = 0; k < 3; k++) mk(gbx(0.044, 0.012, 0.054), 0xe8e2d0, 0, y - 0.03 - k * 0.035, z + k * 0.011).rotation.x = 0.3; }],
+    driver: ['SCREWDRIVER', (mk, y, z, P) => { mk(gcy(0.022, 0.018, 0.12, 10), P.acc, 0, y - 0.065, z).rotation.x = 0.3; mk(gcy(0.006, 0.006, 0.04, 6), 0x9aa3ad, 0, y - 0.005, z - 0.004); }],
+    hammer: ['HAMMER HANDLE', (mk, y, z) => { mk(gbx(0.03, 0.15, 0.04), 0x8a6a3a, 0, y - 0.07, z).rotation.x = 0.3; mk(gbx(0.034, 0.03, 0.044), 0x26262b, 0, y - 0.14, z + 0.04).rotation.x = 0.3; }],
   },
   stock: {
     none: ['NO STOCK', () => {}],
     broom: ['BROOM HANDLE', (mk, z) => { mk(gcz(0.014, 0.014, 0.3, 10), 0xc8a26a, 0, -0.01, z + 0.15); mk(gbx(0.08, 0.07, 0.05), 0x8a6a3a, 0, -0.01, z + 0.31); for (let k = -2; k <= 2; k++) mk(gbx(0.01, 0.02, 0.05), 0xd8c27a, k * 0.016, -0.055, z + 0.31); }],
     chair: ['CHAIR LEG', (mk, z) => { mk(gcz(0.024, 0.016, 0.26, 12), 0x5a3a28, 0, -0.02, z + 0.13); mk(gcz(0.02, 0.02, 0.03, 12), 0x14101e, 0, -0.02, z + 0.275); }],
     hanger: ['COAT HANGER', (mk, z) => { mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, 0.02, z + 0.12); mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, -0.07, z + 0.12); mk(gbx(0.01, 0.1, 0.01), 0x9aa3ad, 0, -0.025, z + 0.24); }],
+    skate: ['SKATE DECK', (mk, z, P) => { mk(gbx(0.02, 0.09, 0.3), P.acc, 0, -0.02, z + 0.16); for (const zz of [0.06, 0.26]) for (const y of [-0.05, 0.01]) mk(gcy(0.014, 0.014, 0.016, 10).rotateZ(Math.PI / 2), 0xe8e2d0, 0.02, y, z + zz); }],
+    crutch: ['CRUTCH', (mk, z) => { for (const y of [0.02, -0.05]) mk(gcz(0.008, 0.008, 0.26, 8), 0x9aa3ad, 0, y, z + 0.13); mk(gbx(0.04, 0.1, 0.04), 0x26262b, 0, -0.015, z + 0.27); }],
   },
   sight: {
     none: ['NO SIGHT', () => {}],
     cap: ['BOTTLE CAP', (mk, y, z, P) => { mk(gbx(0.006, 0.03, 0.006), 0x9aa3ad, 0, y + 0.015, z - 0.08); mk(gcy(0.018, 0.018, 0.008, 12).rotateX(Math.PI / 2), P.acc, 0, y + 0.036, z - 0.08); mk(gbx(0.03, 0.02, 0.008), 0x9aa3ad, 0, y + 0.01, z + 0.1); }],
     roll: ['CARDBOARD SCOPE', (mk, y, z, P) => { mk(gcz(0.028, 0.028, 0.12, 14), 0xc8a26a, 0, y + 0.04, z); mk(gcz(0.024, 0.024, 0.003, 14), P.acc, 0, y + 0.04, z - 0.061, { glass: true }); mk(gbx(0.02, 0.016, 0.06), 0x26262b, 0, y + 0.008, z); }],
     laser: ['LASER POINTER', (mk, y, z) => { mk(gcz(0.009, 0.009, 0.14, 10), 0x9aa3ad, 0, y + 0.012, z - 0.02); mk(new THREE.SphereGeometry(0.008, 8, 6), 0xff2e55, 0, y + 0.012, z - 0.092, { glow: true }); }],
+    binos: ['OPERA GLASSES', (mk, y, z) => { for (const x of [-0.022, 0.022]) { mk(gcz(0.018, 0.022, 0.09, 12), 0x26262b, x, y + 0.035, z); mk(gcz(0.016, 0.016, 0.003, 12), 0x9ff8ff, x, y + 0.035, z - 0.046, { glass: true }); } mk(gbx(0.02, 0.016, 0.03), 0x9aa3ad, 0, y + 0.008, z); }],
+    dot: ['WATCH FACE', (mk, y, z, P) => { mk(gbx(0.05, 0.05, 0.008), 0x26262b, 0, y + 0.035, z - 0.02); mk(gcz(0.018, 0.018, 0.004, 14), 0xe8e2d0, 0, y + 0.035, z - 0.026); mk(new THREE.SphereGeometry(0.005, 6, 4), P.acc, 0, y + 0.035, z - 0.03, { glow: true }); mk(gbx(0.03, 0.012, 0.05), 0x14101e, 0, y + 0.005, z - 0.02); }],
   },
   deco: {
     tape: ['DUCT TAPE', (mk, A) => { for (const k of [0.3, 0.68]) mk(gbx(A.w * 2 + 0.01, A.top - A.bot + 0.01, 0.028), 0x9aa3ad, 0, (A.top + A.bot) / 2, A.back + (A.front - A.back) * k); }],
@@ -6606,6 +6653,10 @@ const JUNK = {
     stickers: ['STICKERS', (mk, A) => { for (const sx of [-1, 1]) [['icon', 0.04, 0.4], ['num', 0.04, 0.7], ['tape', 0.07, 0.15]].forEach(([kind, w, k]) => {
       const st = mk(new THREE.PlaneGeometry(w, kind === 'tape' ? 0.018 : w), 0xffffff, sx * (A.w + 0.006), (A.top + A.bot) / 2, A.back + (A.front - A.back) * k, { glass: true });
       st.material = new THREE.MeshBasicMaterial({ map: stickerTex(kind), transparent: true, alphaTest: 0.1, color: 0xcfcfcf, side: THREE.DoubleSide }); st.rotation.y = sx * Math.PI / 2; }); }],
+    antenna: ['ANTENNA', (mk, A, P) => { mk(gcy(0.004, 0.004, 0.22, 6), 0x9aa3ad, -A.w * 0.6, A.top + 0.11, A.back - 0.02).rotation.x = 0.35; mk(new THREE.SphereGeometry(0.01, 8, 6), P.acc, -A.w * 0.6, A.top + 0.21, A.back + 0.02, { glow: true }); }],
+    lights: ['STRING LIGHTS', (mk, A) => { const cols = [0xff2e55, 0xffe03a, 0x2bf0ff, 0x7dffc4, 0xff8a1f]; for (let k = 0; k < 7; k++) { const t = k / 6; mk(new THREE.SphereGeometry(0.008, 6, 4), cols[k % 5], (k % 2 ? 1 : -1) * (A.w + 0.004), A.top - (A.top - A.bot) * (0.2 + 0.6 * Math.abs(Math.sin(t * 3))), A.back + (A.front - A.back) * t, { glow: true }); } }],
+    spikes: ['SPIKES', (mk, A) => { for (let k = 0; k < 5; k++) mk(new THREE.ConeGeometry(0.01, 0.04, 6), 0xb8bcc4, 0, A.top + 0.02, A.back + (A.front - A.back) * (0.1 + k * 0.2)); }],
+    patch: ['RAG WRAP', (mk, A, P) => { mk(gbx(A.w * 2 + 0.014, A.top - A.bot + 0.014, 0.06), 0x8a7a5a, 0, (A.top + A.bot) / 2, A.back + (A.front - A.back) * 0.5); mk(gbx(A.w * 2 + 0.016, 0.01, 0.062), P.acc, 0, A.top * 0.3, A.back + (A.front - A.back) * 0.5); }],
   },
 };
 const GSLOTS = [['body', 'BODY'], ['barrel', 'BARREL'], ['mag', 'MAG'], ['grip', 'GRIP'], ['stock', 'STOCK'], ['sight', 'SIGHT'], ['deco', 'EXTRAS'], ['paint', 'PAINT']];
@@ -6614,15 +6665,21 @@ const GTYPES = {
   slug: { name: 'SCRAP SLUGS', jp: 'スクラップ弾', cost: 0, desc: 'Instant hitscan rounds' },
   bolt: { name: 'PLASMA BOLTS', jp: 'プラズマ弾', cost: 0, desc: 'Glowing bolts at 70 m/s, +10% damage, lead your target' },
   beam: { name: 'ARC BEAM', jp: 'アーク光線', cost: 3, desc: 'Instant beam that barely loses damage with range' },
+  scatter: { name: 'SCATTER SHELLS', jp: '散弾', cost: 2, desc: '8 pellets per pull in a cone. Huge up close, useless at range', k: 0.32, r: 0.38, pellets: 8, cone: 0.075, semi: true, short: 0.55, magK: 0.4 },
+  burst: { name: 'BURST FIRE', jp: '三点射', cost: 1, desc: 'Three quick rounds per pull, then a short pause', k: 1.05, burst: 3, semi: true },
+  single: { name: 'SINGLE SHOT', jp: '単発', cost: 0, desc: 'One heavy, accurate round per pull. Double damage, slow trigger', k: 2.1, r: 0.42, acc: 0.5, semi: true, far: 1.3 },
+  ricochet: { name: 'RICOCHET BOLTS', jp: '跳弾', cost: 2, desc: 'Slow glowing bolts that bounce off walls twice. Hit around corners', k: 0.95, bolt: 55, bounce: 2 },
 };
 const gLvCost = (L) => (L - 1) + Math.max(0, L - 5); // levels past 5 cost double
 const gunCost = (g) => GSTAT.reduce((s, [k]) => s + gLvCost(g.stats[k]), 0) + GTYPES[g.type].cost;
 function gunNumbers(g) {
-  const s = g.stats, body = Math.round((8 + 3.6 * (s.dmg - 1)) * (g.type === 'bolt' ? 1.1 : 1)), rps = 1.8 + 1.1 * (s.rof - 1);
-  const f0 = 8 + 4 * (s.range - 1), range = 25 + 5 * (s.range - 1), hip = 0.05 * Math.pow(0.72, s.acc - 1);
-  return { body, head: Math.round(body * 1.5), rps, rpm: Math.round(rps * 60), gap: 1 / rps, range, fall: [f0, Math.min(range, f0 * 2), g.type === 'beam' ? 0.85 : 0.4 + 0.04 * (s.range - 1)],
-    hip, ads: hip * 0.35, move: hip * 0.5, bloom: hip * 0.25, bloomMax: hip * 1.5 + 0.008,
-    mag: 4 + Math.round(Math.pow((s.mag - 1) / 9, 1.3) * 56), reload: Math.round((3.2 - 0.25 * (s.reload - 1)) * 100) / 100, dps: Math.round(body * rps) };
+  const s = g.stats, T = GTYPES[g.type] || {}, body = Math.max(1, Math.round((8 + 3.6 * (s.dmg - 1)) * (g.type === 'bolt' ? 1.1 : T.k || 1))), rps = (1.8 + 1.1 * (s.rof - 1)) * (T.r || 1);
+  const f0 = (8 + 4 * (s.range - 1)) * (T.short || T.far || 1) * (T.short ? 0.75 : 1), range = Math.round((25 + 5 * (s.range - 1)) * (T.short || 1)), hip = 0.05 * Math.pow(0.72, s.acc - 1) * (T.acc || 1);
+  let mag = 4 + Math.round(Math.pow((s.mag - 1) / 9, 1.3) * 56); if (T.magK) mag = Math.max(2, Math.round(mag * T.magK)); if (T.burst) mag = Math.max(T.burst, Math.ceil(mag / T.burst) * T.burst);
+  const gap = T.burst ? Math.max(0.3, T.burst / rps) : 1 / rps, pel = T.pellets || 1;
+  return { body, head: Math.round(body * 1.5), rps, rpm: Math.round(rps * 60), gap, range, fall: [Math.round(f0), Math.min(range, Math.round(f0 * 2)), g.type === 'beam' ? 0.85 : T.pellets ? 0.1 : 0.4 + 0.04 * (s.range - 1)],
+    hip, ads: hip * 0.35, move: hip * 0.5, bloom: hip * 0.25, bloomMax: hip * 1.5 + 0.008, pellets: T.pellets || 0, cone: T.cone || 0, burst: T.burst || 0, semi: !!T.semi,
+    mag, reload: Math.round((3.2 - 0.25 * (s.reload - 1)) * 100) / 100, dps: Math.round(body * pel * (T.burst ? T.burst / gap : rps)) };
 }
 function gunLayout(p) { // snap points for this body
   const A = JUNK.body[p.body][1], len = JUNK.barrel[p.barrel][1];
@@ -6643,12 +6700,14 @@ function gunModel(p) {
 }
 function gunIcon(p) { // little flat silhouette for lists, assembled from the same parts
   const B = { can: '<rect x="16" y="13" width="28" height="13" rx="6"/>', toolbox: '<rect x="16" y="13" width="28" height="13"/><rect x="24" y="8" width="12" height="3"/>', tin: '<rect x="20" y="10" width="20" height="18" rx="3"/>',
-    lunch: '<rect x="18" y="12" width="26" height="14" rx="2"/>', vhs: '<rect x="14" y="15" width="32" height="9"/>' }[p.body];
+    lunch: '<rect x="18" y="12" width="26" height="14" rx="2"/>', vhs: '<rect x="14" y="15" width="32" height="9"/>', extinguisher: '<rect x="14" y="13" width="32" height="12" rx="6"/><rect x="40" y="9" width="5" height="5" class="a"/>',
+    boombox: '<rect x="14" y="11" width="32" height="15"/><circle cx="22" cy="19" r="4" class="a"/><circle cx="38" cy="19" r="4" class="a"/>', thermos: '<rect x="14" y="14" width="32" height="10" rx="4"/>', register: '<rect x="15" y="11" width="30" height="15"/><rect x="18" y="8" width="12" height="3" class="a"/>' }[p.body] || '';
   const br = { pipe: '<rect x="44" y="17" width="18" height="4"/>', drain: '<rect x="44" y="14" width="14" height="10"/>', pump: '<rect x="44" y="16" width="18" height="6"/>', torch: '<rect x="44" y="16" width="10" height="6"/><rect x="54" y="13" width="7" height="12" class="a"/>',
-    bottle: '<rect x="44" y="14" width="9" height="10"/><rect x="53" y="17" width="9" height="4"/>', twin: '<rect x="44" y="14" width="18" height="3"/><rect x="44" y="21" width="18" height="3"/>' }[p.barrel];
-  const mg = { soda: '<rect x="33" y="26" width="7" height="11" class="a"/>', tape: '<circle cx="36" cy="31" r="6" class="a"/>', battery: '<rect x="31" y="26" width="9" height="11" class="a"/>', jar: '<rect x="32" y="26" width="8" height="10" rx="2" class="a"/>', drum: '<circle cx="36" cy="33" r="7" class="a"/>' }[p.mag];
-  const st = { none: '', broom: '<rect x="2" y="17" width="14" height="3"/><rect x="0" y="13" width="4" height="11"/>', chair: '<rect x="3" y="17" width="13" height="5"/>', hanger: '<polygon points="2,14 16,14 16,16 4,16 4,24 16,24 16,26 2,26"/>' }[p.stock];
-  const sg = { none: '', cap: '<rect x="38" y="9" width="4" height="4" class="a"/>', roll: '<rect x="24" y="7" width="14" height="5"/>', laser: '<rect x="28" y="10" width="14" height="2" class="a"/>' }[p.sight];
+    bottle: '<rect x="44" y="14" width="9" height="10"/><rect x="53" y="17" width="9" height="4"/>', twin: '<rect x="44" y="14" width="18" height="3"/><rect x="44" y="21" width="18" height="3"/>',
+    exhaust: '<rect x="44" y="15" width="16" height="8"/>', horn: '<polygon points="44,17 52,17 62,11 62,27 52,21 44,21" class="a"/>', rebar: '<rect x="44" y="15" width="19" height="2"/><rect x="44" y="19" width="19" height="2"/><rect x="44" y="23" width="19" height="2"/>', nozzle: '<rect x="44" y="16" width="8" height="6"/><rect x="52" y="17" width="7" height="4" class="a"/>' }[p.barrel] || '';
+  const mg = { soda: '<rect x="33" y="26" width="7" height="11" class="a"/>', tape: '<circle cx="36" cy="31" r="6" class="a"/>', battery: '<rect x="31" y="26" width="9" height="11" class="a"/>', jar: '<rect x="32" y="26" width="8" height="10" rx="2" class="a"/>', drum: '<circle cx="36" cy="33" r="7" class="a"/>', tapes: '<rect x="32" y="26" width="9" height="11" class="a"/>', fuel: '<rect x="31" y="26" width="10" height="12" class="a"/>', coil: '<rect x="34" y="26" width="4" height="12" class="a"/>' }[p.mag] || '';
+  const st = { none: '', broom: '<rect x="2" y="17" width="14" height="3"/><rect x="0" y="13" width="4" height="11"/>', chair: '<rect x="3" y="17" width="13" height="5"/>', hanger: '<polygon points="2,14 16,14 16,16 4,16 4,24 16,24 16,26 2,26"/>', skate: '<rect x="1" y="14" width="15" height="10" rx="3" class="a"/>', crutch: '<rect x="2" y="15" width="14" height="2"/><rect x="2" y="22" width="14" height="2"/><rect x="0" y="13" width="4" height="13"/>' }[p.stock] || '';
+  const sg = { none: '', cap: '<rect x="38" y="9" width="4" height="4" class="a"/>', roll: '<rect x="24" y="7" width="14" height="5"/>', laser: '<rect x="28" y="10" width="14" height="2" class="a"/>', binos: '<rect x="26" y="6" width="12" height="3"/><rect x="26" y="10" width="12" height="3"/>', dot: '<rect x="30" y="7" width="6" height="6" class="a"/>' }[p.sight] || '';
   return st + B + br + '<rect x="20" y="26" width="6" height="11"/>' + mg + sg;
 }
 function gunFix(g) { // keep loaded / edited guns valid and inside the budget
@@ -6667,9 +6726,10 @@ function gunRegister(g) {
   const n = gunNumbers(g), p = g.parts, id = g.id, col = GACC[p.acc][0], T = GTYPES[g.type], L = gunLayout(p), s = g.stats;
   const pname = (slot) => JUNK[slot][p[slot]][0];
   WEAPONS[id] = { name: g.name, mag: n.mag, reload: n.reload, gap: n.gap, custom: true, model: gunModel(p),
-    hint: `${T.name}: ${n.body} body / ${n.head} head · ${n.rpm} rpm · ${n.mag} rounds · ${n.reload} s reload. Homemade in the cell block.` };
+    hint: `${T.name}: ${n.pellets ? n.pellets + ' × ' : ''}${n.body} body / ${n.head} head · ${n.burst ? n.burst + '-round bursts' : n.rpm + ' rpm'} · ${n.mag} rounds · ${n.reload} s reload. Homemade in the cell block.` };
   AUTO_GUNS[id] = { body: n.body, head: n.head, range: n.range, fall: n.fall, hip: n.hip, ads: n.ads, move: n.move, bloom: n.bloom, bloomMax: n.bloomMax, col,
-    snd: g.type === 'slug' ? (n.body >= 24 ? 'rifle' : 'smg') : 'plasma', bolt: g.type === 'bolt' ? 70 : 0, beam: g.type === 'beam' };
+    snd: g.type === 'scatter' ? 'flak' : g.type === 'bolt' || g.type === 'beam' || g.type === 'ricochet' ? 'plasma' : n.body >= 24 ? 'rifle' : 'smg', bolt: g.type === 'bolt' ? 70 : T.bolt || 0, beam: g.type === 'beam',
+    bounce: T.bounce || 0, pellets: n.pellets, cone: n.cone, burst: n.burst, semi: n.semi };
   HANDLING[id] = { kick: 0.004 + n.body * 0.00025, shake: 0.012 + n.body * 0.0006, move: 0.98 - s.dmg * 0.012 };
   ICON[id] = gunIcon(p); PV_COL[id] = col; PLAYER_REACH[id] = n.range >= 50 ? 'long' : n.range >= 35 ? 'mid' : 'close';
   const parts = [pname('body'), pname('barrel'), pname('mag'), pname('grip'), p.stock !== 'none' && pname('stock'), p.sight !== 'none' && pname('sight')].filter(Boolean).map((x) => x.toLowerCase());
@@ -6793,7 +6853,7 @@ function glRenderBudget() {
 }
 function glRenderNums() {
   const n = gunNumbers(gl.g), deg = (r) => (r * 180 / Math.PI).toFixed(1);
-  $('glNums').innerHTML = `<span><em>DAMAGE</em><b>${n.body}</b><small>HEAD ${n.head}</small></span><span><em>FIRE RATE</em><b>${n.rpm}</b><small>RPM</small></span><span><em>DPS</em><b>${n.dps}</b><small>PER SEC</small></span>` +
+  $('glNums').innerHTML = `<span><em>DAMAGE</em><b>${n.pellets ? n.pellets + '×' : ''}${n.body}</b><small>HEAD ${n.head}</small></span><span><em>FIRE RATE</em><b>${n.burst ? Math.round(60 / n.gap) : n.rpm}</b><small>${n.burst ? 'BURSTS/MIN' : n.semi ? 'RPM · SEMI' : 'RPM'}</small></span><span><em>DPS</em><b>${n.dps}</b><small>PER SEC</small></span>` +
     `<span><em>RANGE</em><b>${n.fall[0]}–${n.range}</b><small>M</small></span><span><em>SPREAD</em><b>${deg(n.hip)}°</b><small>HIP</small></span><span><em>MAG</em><b>${n.mag}</b><small>ROUNDS</small></span><span><em>RELOAD</em><b>${n.reload}</b><small>SEC</small></span>`;
 }
 function glSave() {
