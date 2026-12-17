@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab1'; // all sound lives in js/audio.js
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab2'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=gunlab2'; // self-learning bot DNA (see BOT LEARNING below)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -3113,7 +3114,7 @@ function startMatch(diff, mode = 'duel') {
   match.mode = MODES[mode] ? mode : 'duel';
   $('bug').textContent = `● LIVE // MODE: ${MODES[match.mode].name}`;
   $('youName').textContent = F().name; $('score').style.setProperty('--you', F().css[0]);
-  rollRival();
+  rollRival(); BL.abort(); // a round left half-way never counts
   lockPointer(); // first, while the tap still counts as a user gesture
   if (MODES[match.mode].tourney) diff = stepDiff(DIFF[diff] ? diff : 'normal', tour.stage);
   bot.diff = DIFF[diff] || DIFF.normal; match.baseDiff = DIFF[diff] ? diff : 'normal'; match.nextWave = false;
@@ -3189,6 +3190,16 @@ function openHS() { renderHS(modeId); $('hiscores').classList.remove('hidden'); 
 function closeHS() { $('hiscores').classList.add('hidden'); }
 // ---------- MATCH LOG for balancing: one record per match in localStorage (deadair.matchlog), export as JSONL / CSV ----------
 const MLOG_KEY = 'deadair.matchlog', MLOG_MAX = 1000, PICK_KEY = 'deadair.picks';
+// ---------- BOT LEARNING: the solo rival's tactics evolve round by round (logic in js/botlearn.js) ----------
+const BL_KEY = 'deadair.botlearn';
+const BL = createLearner({ load: () => JSON.parse(localStorage.getItem(BL_KEY) || 'null'), save: (s) => localStorage.setItem(BL_KEY, JSON.stringify(s)) });
+const blOn = () => BL.enabled && !NET.on && !TM() && !MODE().drones;
+function blDiff(D) { // called from updateBot: starts the round's DNA on the bot's first live frame, then applies it
+  if (!blOn()) return D;
+  if (!BL.cur && !bot.dead && bot.hp > 0 && match.state === 'playing') BL.begin({ pHp: player.hp, bHp: bot.hp, t: performance.now() / 1000, diff: match.baseDiff, style: bot.style });
+  return BL.apply(D);
+}
+function blRoundEnd(playerWon) { if (blOn() && BL.cur) BL.end({ botWon: !playerWon, pHp: Math.max(0, player.hp), bHp: Math.max(0, bot.hp), t: performance.now() / 1000 }); else BL.abort(); }
 const mlog = { issues: [] };
 function mlogLoad() { try { const a = JSON.parse(localStorage.getItem(MLOG_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function mlogIssue(msg) { if (match.state === 'menu' || !match.mlog) return; const m = String(msg).slice(0, 160); if (!match.mlog.issues.includes(m) && match.mlog.issues.length < 10) match.mlog.issues.push(m); }
@@ -3219,7 +3230,7 @@ function mlogFinish(result) { // result: 'win' | 'loss' | 'abandoned'
       you: { name: F().name, kind: F().kind, convict: fighterId === 'custom' ? rosterSlot : fighterId, weapon: m.gungame ? 'gungame' : wid(), weapon_name: m.gungame ? 'GUN GAME' : W().name, throwable: nadeId },
       rival: { name: rival.name, kind: rival.kind, mine: !!rival.mine },
       weapons, throwables: L.nades, stims_used: L.stims || 0, rival_totals: { shots: stats.bot.shots || 0, hits: stats.bot.hits || 0, dmg: Math.round(stats.bot.dmg || 0), kills: stats.bot.kills || 0 },
-      picked: m.gungame ? {} : { weapon: wid(), throwable: nadeId }, issues };
+      picked: m.gungame ? {} : { weapon: wid(), throwable: nadeId }, bot_learning: BL.info(), issues };
     if (m.drones) { // full Drone Hunt breakdown for balancing
       const cw = swarm.cur && !swarm.cur.done ? [{ wave: swarm.cur.wave, time_s: Math.round((swNow() - swarm.cur.t0) * 10) / 10, kills: swarm.cur.kills, dmg_taken: Math.round(swarm.cur.dmgTaken), shots: stats.you.shots - swarm.cur.shots0, hits: stats.you.hits - swarm.cur.hits0, pts: swarm.pts - swarm.cur.pts0, died: result !== 'abandoned' }] : [];
       const types = {}; for (const [k, x] of Object.entries(swarm.byType)) types[k] = { ...x, dmgToYou: Math.round(x.dmgToYou) };
@@ -3255,6 +3266,35 @@ function mapVoteTable(all) { // played / wins / thumbs per map, most wanted firs
   return `<h4>MAP VOTES (MOST WANTED FIRST)</h4><table><thead><tr><th>MAP</th><th>👍</th><th>👎</th><th>SCORE</th><th>LIKED</th><th>PLAYED</th><th>WINS</th></tr></thead><tbody>` +
     rows.map((x) => `<tr><td>${MAPS[x.k].name}</td><td>${x.up}</td><td>${x.dn}</td><td><b>${x.net > 0 ? '+' : ''}${x.net}</b></td><td>${x.up + x.dn ? Math.round(100 * x.up / (x.up + x.dn)) + '%' : '—'}</td><td>${x.n}</td><td>${x.w}</td></tr>`).join('') + '</tbody></table>';
 }
+function blChart(hist) { // score per generation: learned DNA (solid) vs the frozen default (dashed)
+  const H = hist.slice(-40); if (H.length < 2) return '<p class="hs-how">The progress chart appears after 2 generations.</p>';
+  const W = 560, Ht = 150, l = 34, r = 70, t = 10, b = 22, x = (i) => l + (i * (W - l - r)) / (H.length - 1), y = (v) => t + (1 - v) * (Ht - t - b);
+  const line = (k) => { let d = '', pen = 'M'; H.forEach((h, i) => { if (h[k] == null) { pen = 'M'; return; } d += `${pen}${x(i).toFixed(1)},${y(h[k]).toFixed(1)} `; pen = 'L'; }); return d; };
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="#f2ead81a"/><text x="${l - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}</text>`).join('');
+  const last = H[H.length - 1], lab = (k, txt, col) => (last[k] == null ? '' : `<text x="${W - r + 6}" y="${y(last[k]) + 4}" fill="${col}">${txt}</text>`);
+  const dots = H.map((h, i) => `<circle cx="${x(i)}" cy="${y(h.fit)}" r="7" fill="transparent"><title>Gen ${h.gen}: learned ${Math.round(h.fit * 100)}${h.defaultFit != null ? ', default ' + Math.round(h.defaultFit * 100) : ''} · rival won ${Math.round(h.botWinRate * 100)}% of ${h.n} rounds</title></circle>`).join('');
+  return `<svg viewBox="0 0 ${W} ${Ht}" style="width:100%;max-width:${W}px;font-size:10px;fill:#f2ead8aa" role="img" aria-label="Bot score per generation">${grid}
+    <path d="${line('defaultFit')}" fill="none" stroke="#9a93a8" stroke-width="2" stroke-dasharray="5 4"/><path d="${line('fit')}" fill="none" stroke="#2bf0b0" stroke-width="2"/>
+    ${lab('fit', 'LEARNED', '#2bf0b0')}${lab('defaultFit', 'DEFAULT', '#9a93a8')}${dots}
+    <text x="${l}" y="${Ht - 6}">GEN ${H[0].gen}</text><text x="${W - r}" y="${Ht - 6}" text-anchor="end">GEN ${last.gen}</text></svg>`;
+}
+function blPanel() {
+  const s = BL.summary(), pc = (v) => (v == null ? '—' : Math.round(v * 100) + '%'), sc = (v) => (v == null ? '—' : Math.round(v * 100));
+  return `<h4>BOT PROGRESS · SELF-LEARNING RIVALS</h4>
+    <p>Generation <b>${s.gen}</b> · ${s.rounds} rounds learned · next generation in ${s.nextGenIn} round${s.nextGenIn === 1 ? '' : 's'}. Solo duel, waves and gun game only; aim never changes, only tactics.</p>
+    <div class="st-btns"><button type="button" id="blToggle">LEARNING: ${s.on ? 'ON' : 'OFF'}</button><button type="button" id="blReset">RESET LEARNING</button></div>
+    <table><thead><tr><th>LAST ${s.learned.n + s.def.n} ROUNDS</th><th>ROUNDS</th><th>RIVAL WON</th><th>SCORE</th></tr></thead><tbody>
+    <tr><td>Learned bots</td><td>${s.learned.n}</td><td><b>${pc(s.learned.winRate)}</b></td><td><b>${sc(s.learned.fit)}</b></td></tr>
+    <tr><td>Default bot (1 round in 6)</td><td>${s.def.n}</td><td>${pc(s.def.winRate)}</td><td>${sc(s.def.fit)}</td></tr></tbody></table>
+    <p class="hs-how">Score per round: 50 for winning it + 25 for damage dealt + 25 for damage avoided.</p>
+    <p>Best DNA so far${s.champ.fit != null ? ` (gen ${s.champ.gen}, score ${sc(s.champ.fit)})` : ''}: ${s.traits.length ? s.traits.join(', ') : 'still plays like the default bot'}.</p>
+    ${blChart(s.hist)}`;
+}
+function blWire() {
+  const t = $('blToggle'), r = $('blReset'); if (!t) return;
+  t.onclick = () => { uiSound('click'); BL.enabled = !BL.enabled; renderStatsView(); };
+  r.onclick = () => { uiSound('click'); if (r.dataset.sure) { BL.reset(); renderStatsView(); } else { r.dataset.sure = '1'; r.textContent = 'SURE? CLICK AGAIN'; } };
+}
 function renderStatsView() {
   const all = mlogLoad(), W = {}, M = {}, N = {}; let picks = {}; try { picks = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); } catch (e) { /* none */ }
   for (const r of all) {
@@ -3267,7 +3307,7 @@ function renderStatsView() {
   const wname = (w) => (WEAPONS[w]?.name || names[w] || w) + (w.startsWith('g_') ? ' (homemade)' : '');
   const unusedW = GEAR_ORDER.filter((w) => !(W[w]?.shots)), unusedN = NADE_ORDER.filter((n) => !N[n]);
   const recent = all.slice(-30).reverse().filter((r) => (r.issues || []).length).slice(0, 8);
-  $('stBody').innerHTML = !all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' + mapVoteTable(all) :
+  $('stBody').innerHTML = blPanel() + (!all.length ? '<p class="hs-none">No matches logged yet. Play a match and it shows up here.</p>' + mapVoteTable(all) :
     `<h4>WIN RATE PER MODE</h4><table><thead><tr><th>MODE</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th><th>LEFT EARLY</th></tr></thead><tbody>` +
     Object.entries(M).map(([k, x]) => `<tr><td>${MODES[k]?.name || k}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pct(x.w, x.n - x.ab)}</b></td><td>${x.ab}</td></tr>`).join('') + `</tbody></table>
     ${mapVoteTable(all)}
@@ -3275,7 +3315,8 @@ function renderStatsView() {
     Object.entries(W).sort((a, b) => b[1].kills - a[1].kills).map(([w, x]) => `<tr><td>${wname(w)}</td><td>${x.matches}</td><td>${picks['w:' + w] || 0}</td><td><b>${x.kills}</b></td><td>${x.shots}</td><td>${x.hits}</td><td>${pct(x.hits, x.shots)}</td><td>${Math.round(x.dmg)}</td></tr>`).join('') + `</tbody></table>
     <h4>THROWABLES</h4><p>${NADE_ORDER.map((n) => `${NADES[n].name}: ${N[n] || 0} thrown, picked ${picks['n:' + n] || 0}×`).join(' · ')}</p>
     <h4>NEVER USED</h4><p>${[...unusedW.map(wname), ...unusedN.map((n) => NADES[n].name)].join(', ') || 'Everything has been used at least once.'}</p>
-    <h4>LOOKS BROKEN (LAST 30 MATCHES)</h4>${recent.length ? '<ul>' + recent.map((r) => `<li>${r.date.slice(0, 16).replace('T', ' ')} · ${MODES[r.mode]?.name || r.mode}: ${r.issues.join('; ')}</li>`).join('') + '</ul>' : '<p>Nothing odd logged.</p>'}`;
+    <h4>LOOKS BROKEN (LAST 30 MATCHES)</h4>${recent.length ? '<ul>' + recent.map((r) => `<li>${r.date.slice(0, 16).replace('T', ' ')} · ${MODES[r.mode]?.name || r.mode}: ${r.issues.join('; ')}</li>`).join('') + '</ul>' : '<p>Nothing odd logged.</p>'}`);
+  blWire();
   $('stCount').textContent = `${all.length} MATCHES LOGGED`;
 }
 function commitMatch(won) { mlogFinish(won ? 'win' : 'loss'); if (!trackStats) return; const r = loadWStats(), x = wRec(r, profKey(), wid()); x.matches++; if (won) x.matchWins++; saveWStats(r); }
@@ -3349,6 +3390,7 @@ function deathTv(on) {
 }
 function endRound(playerWon) {
   if (TM()) { if (!playerWon) sqPlayerDied(); return; } // TEAM MODES: you respawn; the team score decides the match
+  blRoundEnd(playerWon);
   if (NET.on && !playerWon && !coop()) { netFlush(); netSend({ t: 'died' }); }
   if (coop() && !playerWon && !NET.overForce && coopDown()) return; // co-op: down, not out (unless the friend is down too)
   if (coop() && playerWon && NET.host) { netSend({ t: 'wv', n: match.you + 1 }); coopRevive(); }
@@ -4168,7 +4210,7 @@ function updateBot(dt) {
     if (coopPickMate()) { NET.inAI = true; try { withMate(() => updateBot(dt)); } finally { NET.inAI = false; } return; }
   } else if (NET.on && !coop()) { netAnimRemote(dt); return; } // online duel: the friend drives this body
   if (match.state !== 'playing') { if (botMesh.userData.rigBody) rigAnimate(botMesh, bot.anim || (bot.anim = {}), _zero3, dt, {}); return; } // victory pose / idle between rounds
-  const D = styledDiff(bot.diff, bot.style), S = D.style;
+  const D = blDiff(styledDiff(bot.diff, bot.style)), S = D.style;
   bot.blind = Math.max(0, bot.blind - dt); bot.tag = Math.max(0, bot.tag - dt); bot.glued = Math.max(0, bot.glued - dt); bot.corrode = Math.max(0, (bot.corrode || 0) - dt);
   bot.slam = Math.max(0, (bot.slam || 0) - dt);
   if (bot.kb && bot.kb.lengthSq() > 0.01) {
