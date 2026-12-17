@@ -3909,6 +3909,7 @@ function updatePlayer(dt) {
   updateMelee(dt);
   applyReloadPose();
   updateViewStim();
+  applySwapPose(dt);
   const sl = $('speed'); const fast = (sprint || player.slide > 0) && player.vel.length() > 6.5;
   sl.style.opacity = fast ? 0.55 : 0; if (fast) sl.style.transform = `rotate(${(Math.random() * 6) | 0}deg) scale(1.2)`;
   camera.fov += ((player.ads ? SG().fov + (thirdPerson ? (SG().fov < 40 ? 12 : 8) : 0) : player.slide > 0 ? 78 : sprint ? 74 : 70) - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix();
@@ -4376,10 +4377,10 @@ function updateDrones(dt) {
 // ---------- Fighters & signature weapons (from the asset & character doc) ----------
 // Four original fighters, each with a paired street-tech weapon. Built in the house toon style; VOLT keeps his blaster.
 const WEAPONS = {
-  slinger: { name: '45 SLINGER', mag: 6, reload: 1.8, gap: 0.6, hint: 'ENERGY ORB: slow orbs bank off walls twice and pop in a shockwave. Bank hits +20%; 3 hits in a row split the next orb.' },
-  splatter: { name: 'SPLATTERJET', mag: 10, reload: 2.5, gap: 0.5, hint: 'CORROSIVE GLOB: lob slag over cover. Puddles burn 30/s for 3 s and corroded rivals take +15% damage.' },
-  flash: { name: 'FLASHBULB', mag: 4, reload: 2.4, gap: 1.0, hint: 'FLAK BURST: 9 red-hot shards in a tight cone. Brutal inside 6 m, nothing past 10 m. 5+ shards blind.' },
-  capsule: { name: 'CAPSULE CANNON', mag: 3, reload: 2.2, gap: 1.1, hint: 'HEAVY SLUG: hand-cranked rebar slug, 82 body / 123 head, staggers on hit. Two hits kill.' },
+  slinger: { name: '45 SLINGER', mag: 6, reload: 1.8, gap: 0.55, hint: 'ENERGY ORB: slow orbs bank off walls twice and pop in a shockwave. Bank hits +20%; 3 hits in a row split the next orb.' },
+  splatter: { name: 'SPLATTERJET', mag: 10, reload: 2.3, gap: 0.45, hint: 'CORROSIVE GLOB: lob slag over cover. Puddles burn 30/s for 3 s and corroded rivals take +15% damage.' },
+  flash: { name: 'FLASHBULB', mag: 5, reload: 2.4, gap: 0.8, hint: 'FLAK BURST: 9 red-hot shards in a tight cone. Full damage inside 4 m, nothing past 14 m. 5+ shards blind.' },
+  capsule: { name: 'CAPSULE CANNON', mag: 4, reload: 2.2, gap: 1.1, hint: 'HEAVY SLUG: hand-cranked rebar slug, 82 body / 123 head, staggers on hit. Two hits kill.' },
 };
 const CAPS = { glue: { name: 'GLUE', color: 0xff3d8b }, smoke: { name: 'SMOKE', color: 0xb8b0d8 }, bomb: { name: 'BOMB', color: 0xff8a1f }, heal: { name: 'HEAL', color: 0x7dffc4 } };
 const FIGHTERS = {
@@ -5238,11 +5239,11 @@ let fighterId = 'mochi';
 try { if (FIGHTERS[localStorage.getItem('dustline.fighter')]) fighterId = localStorage.getItem('dustline.fighter'); } catch (e) { /* storage unavailable */ }
 const F = () => FIGHTERS[fighterId];
 // The two weapons the design doc pairs with the core roster, beyond the four signature ones.
-WEAPONS.rail = { name: 'THIRD RAIL', mag: 5, reload: 2.0, gap: 0.9, hint: 'PRECISION RAIL: hold-steady hitscan to 50 m after a 0.3 s charge. Pierces one thin surface. Slow to handle.' };
+WEAPONS.rail = { name: 'THIRD RAIL', mag: 5, reload: 2.0, gap: 0.9, hint: 'PRECISION RAIL: hold-steady hitscan to 50 m after a 0.2 s charge. 80 body, headshots kill. Pierces one thin surface.' };
 WEAPONS.rifle = { name: 'YARD RIFLE', mag: 32, reload: 1.9, gap: 0.1, hint: 'FULL-AUTO RIFLE: steady 600 rpm hitscan. 16 body / 26 head. Tap or short bursts keep it tight at range.' };
 WEAPONS.smg = { name: 'CELL BUZZER', mag: 40, reload: 1.6, gap: 0.066, hint: 'FULL-AUTO SMG: 900 rpm hitscan hose. Melts inside 12 m, falls off fast. You run at full speed while firing.' };
 WEAPONS.plasma = { name: 'ION SPITTER', mag: 36, reload: 2.2, gap: 0.085, hint: 'FULL-AUTO PLASMA: glowing bolts at 85 m/s, 13 body / 18 head. Barely any spread; lead fast movers.' };
-WEAPONS.jump = { name: 'JUMPSTART', mag: 30, reload: 1.5, gap: 0.1, hint: 'ARC TETHER: hold fire to latch a live wire within 12 m. 1.5 s unbroken stuns. 3 s of heat, then it vents.' };
+WEAPONS.jump = { name: 'JUMPSTART', mag: 30, reload: 1.5, gap: 0.1, hint: 'ARC TETHER: hold fire to latch a live wire within 14 m. 1.5 s unbroken stuns. 3 s of heat, then it vents.' };
 WEAPONS.slinger.model = FIGHTERS.mochi.gun; WEAPONS.splatter.model = FIGHTERS.gasket.gun;
 WEAPONS.flash.model = FIGHTERS.shutter.gun; WEAPONS.capsule.model = FIGHTERS.pixie.gun;
 WEAPONS.rail.model = (mk) => { // subway third-rail coil gun: steel barrel in a cage of copper windings, capacitor bank, cracked scope
@@ -5378,7 +5379,7 @@ function damageBot(dmg, head, point, dir) {
   if (bot.corrode > 0) dmg *= 1.15; // CORRODE
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
   stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) { stats.you.heads++; NET.head = true; } wardenHit(null); dmgNumber(point, dmg, head);
-  bot.hp -= dmg;
+  bot.hp -= vestSoak(bot, dmg, point); // ARMOR VEST soaks first
   showHit(head); sfx(head ? 'head' : 'hit'); (bot.anim || (bot.anim = {})).flinch = head ? 1.4 : 1;
   hype(head ? 0.5 : 0.12, 'mint'); if (head) hype(0.15);
   if (head && bot.hp > 0 && caster.talk <= 0) say(oneOf(['head1', 'head2', 'head3']));
@@ -5476,12 +5477,12 @@ function updateProjs(dt) {
   for (let i = smokes.length - 1; i >= 0; i--) {
     const s = smokes[i]; s.t -= dt;
     const k = Math.min(1, s.t / 1.2, (s.max - s.t) / 0.4);
-    s.group.scale.setScalar(Math.max(0.01, k) * (s.R ? s.R / 2.7 : 1)); s.r = (s.R || 2.7) * k;
+    { const h = Math.max(0.01, k) * (s.R ? s.R / 2.7 : 1); s.group.scale.set(h, h * (s.R > 4 ? 0.6 : 1), h); } // big clouds stay squat s.r = (s.R || 2.7) * k;
     s.group.rotation.y += dt * 0.2;
     if (s.t <= 0) { scene.remove(s.group); smokes.splice(i, 1); }
   }
   // heal pickups
-  updatePickups(dt);
+  updatePickups(dt); updateVests(dt);
   // status markers on VOLT
   tagMark.visible = bot.tag > 0 && !bot.dead;
   if (tagMark.visible) { tagMark.position.set(bot.pos.x, 2.95 + Math.sin(performance.now() / 150) * 0.06, bot.pos.z); tagMark.rotation.y += dt * 3; }
@@ -5517,6 +5518,7 @@ function clearProjs() {
   for (const r of arcs) for (const l of r.lines) scene.remove(l); arcs.length = 0;
   for (const z of zones) scene.remove(z.mesh); zones.length = 0;
   for (const s of smokes) scene.remove(s.group); smokes.length = 0;
+  vestReset(); // ARMOR VESTS
 }
 // TAG: seen through walls (no depth test, always drawn on top)
 const tagMark = new THREE.Group();
@@ -5581,14 +5583,14 @@ function explode(p, dir) {
 // every weapon is pure projectile craft, with its own recoil, sound, handling and impact.
 const HANDLING = { // kick = view climb, shake = camera punch, move = speed multiplier while the weapon is busy
   slinger: { kick: 0.016, shake: 0.03, move: 0.9 }, splatter: { kick: 0.012, shake: 0.02, move: 0.95 }, flash: { kick: 0.05, shake: 0.09, move: 0.95 },
-  capsule: { kick: 0.075, shake: 0.16, move: 0.8 }, rail: { kick: 0.04, shake: 0.08, move: 0.7 }, jump: { kick: 0.002, shake: 0.012, move: 0.85 },
+  capsule: { kick: 0.075, shake: 0.16, move: 0.8 }, rail: { kick: 0.04, shake: 0.08, move: 0.8 }, jump: { kick: 0.002, shake: 0.012, move: 0.85 },
   rifle: { kick: 0.009, shake: 0.025, move: 0.88 }, smg: { kick: 0.006, shake: 0.018, move: 0.97 }, plasma: { kick: 0.005, shake: 0.015, move: 0.9 },
 };
 let hitStop = 0; // brief freeze-frame on heavy hits
 function fireWeapon() {
   const w = wid(), H = HANDLING[w];
-  if (w === 'rail' && !player.railFiring) { // THIRD RAIL: 0.3 s coil charge before the bolt leaves
-    player.railCharge = 0.3; player.cd = 0.3 + W().gap; sfx('railCharge'); return;
+  if (w === 'rail' && !player.railFiring) { // THIRD RAIL: 0.2 s coil charge before the bolt leaves
+    player.railCharge = 0.2; player.cd = 0.2 + W().gap; sfx('railCharge'); return;
   }
   player.ammo--; player.cd = W().gap; stats.you.shots++; botHeard(player.pos);
   if (w !== 'jump') { flashMesh.visible = true; flashMesh.rotation.z = Math.random() * 3; flashMesh.scale.setScalar((w === 'capsule' ? 1.6 : w === 'flash' ? 1.3 : 0.8) + Math.random() * 0.5); setTimeout(() => { flashMesh.visible = false; }, w === 'capsule' ? 80 : 50); }
@@ -5613,7 +5615,7 @@ function updateRailCharge(dt) {
   railGlow.visible = player.railCharge > 0 && player.hp > 0;
   if (!(player.railCharge > 0)) return;
   player.railCharge -= dt;
-  const k = 1 - Math.max(0, player.railCharge) / 0.3;
+  const k = 1 - Math.max(0, player.railCharge) / 0.2;
   railGlow.position.copy(muzzleWorld()); railGlow.scale.setScalar(0.4 + k * 0.9); railGlow.material.opacity = 0.4 + k * 0.6;
   if (player.railCharge <= 0) {
     player.railCharge = 0;
@@ -5719,7 +5721,7 @@ function fireOrb(muzzle, dir) {
   sfx('orb');
   const split = player.orbChain >= 3; if (split) { player.orbChain = 0; beatPop('CHAIN SPLIT'); }
   const target = aimPoint(dir), base = target.sub(muzzle).normalize();
-  for (const yaw of split ? [-0.07, 0.07] : [0]) spawnOrb(muzzle, base.clone().applyAxisAngle(_UP, yaw).multiplyScalar(42));
+  for (const yaw of split ? [-0.07, 0.07] : [0]) spawnOrb(muzzle, base.clone().applyAxisAngle(_UP, yaw).multiplyScalar(55));
 }
 function spawnOrb(muzzle, v) {
   const col = 0xff3d8b, mesh = new THREE.Group();
@@ -5741,7 +5743,7 @@ function spawnOrb(muzzle, v) {
       if (part) {
         const head = part === 'head'; landed = true; stats.you.hits++; player.orbChain = (player.orbChain || 0) + 1;
         if (banks) { beatPop('BANK SHOT'); wardenSay('ht_orb_bank'); }
-        damageBot((head ? 67 : 45) * (banks ? 1.2 : 1), head, pt, v.clone().normalize());
+        damageBot((head ? 82 : 55) * (banks ? 1.2 : 1), head, pt, v.clone().normalize());
         if (bot.dead && banks) hype(1, 'mint');
       }
       pop(pt);
@@ -5751,7 +5753,7 @@ function spawnOrb(muzzle, v) {
 const ACID = 0xc6ff2e;
 function fireBlob(muzzle, dir) {
   sfx('glob');
-  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(22); v.y += 2.4;
+  const target = aimPoint(dir), v = target.sub(muzzle).normalize().multiplyScalar(28); v.y += 2.0;
   const mesh = new THREE.Group();
   const g = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial({ color: ACID })); mesh.add(g);
   const ink = new THREE.Mesh(new THREE.IcosahedronGeometry(0.175, 1), new THREE.MeshBasicMaterial({ color: 0x0a0616, side: THREE.BackSide })); mesh.add(ink);
@@ -5761,7 +5763,7 @@ function fireBlob(muzzle, dir) {
     onHit: (pt, part) => {
       paintBurst(pt, ACID, 14, 5); sfx('splat');
       let caught = false;
-      if (part) { stats.you.hits++; damageBot(28, false, pt, v.clone().normalize()); caught = true; }
+      if (part) { stats.you.hits++; damageBot(40, false, pt, v.clone().normalize()); caught = true; }
       else { caught = splash(pt, 2, 12, v.clone().normalize()); if (caught) stats.you.hits++; }
       if (caught) bot.corrode = 3;
       paintZone(pt.x, pt.z, 1.8, ACID, 3, 0.6, 30);
@@ -5784,7 +5786,7 @@ function fireFlak(muzzle, dir) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, Math.min(1.4, len)), new THREE.MeshBasicMaterial({ color: i % 3 ? 0xff5a1f : 0xffe0a0, transparent: true, depthWrite: false }));
     m.position.copy(muzzle).lerp(end, Math.min(1, 0.7 / len) * 0.5 + 0.15); m.lookAt(end); scene.add(m);
     fx.push({ obj: m, life: 0.09, max: 0.09, drift: end.clone().sub(muzzle).multiplyScalar(6) });
-    if (bh) { landed++; dmg += 14 * Math.max(0, Math.min(1, 1 - (bh.t - 2) / 8)); last = bh; }
+    if (bh) { landed++; dmg += 14 * Math.max(0, Math.min(1, 1 - (bh.t - 4) / 10)); last = bh; }
     else if (wall && wall.distance < 30) { const n = hitNormal(wall); decal(wall.point, n, 0xff4a10, 0.05, 1.6); decal(wall.point, n, 0x1a1410, 0.035, 4); }
   }
   if (last && dmg > 0) {
@@ -5805,7 +5807,7 @@ function fireSlug(muzzle, dir) {
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff })); tip.position.z = -0.32; mesh.add(tip);
   mesh.lookAt(v);
   const nd = v.clone().normalize(); let tr = 0;
-  spawnProj({ mesh, pos: muzzle, vel: v, grav: 3, bounces: 0, life: 1, hitR: 0.55,
+  spawnProj({ mesh, pos: muzzle, vel: v, grav: 1.5, bounces: 0, life: 1, hitR: 0.55,
     tick: (dt, p) => { p.mesh.lookAt(p.mesh.position.clone().add(p.vel)); if ((tr -= dt) < 0) { tr = 0.008; smokeTrail(p.mesh.position, 0x4c4856, 0.11, 0.7); } },
     onHit: (pt, part, p) => {
       hitSparks(pt, nd, 18, 0xffb070); sfx('clang', 1.2); addShake(0.08);
@@ -5821,7 +5823,7 @@ function fireSlug(muzzle, dir) {
       }
     } });
 }
-// PRECISION RAIL (THIRD RAIL): hitscan bolt to 50 m after a 0.3 s charge; pierces one thin surface; afterimage hangs 0.4 s
+// PRECISION RAIL (THIRD RAIL): hitscan bolt to 50 m after a 0.2 s charge; pierces one thin surface; afterimage hangs 0.4 s
 function fireRail(muzzle, dir) {
   sfx('rail'); shockRing(muzzle.clone().addScaledVector(dir, 0.2), 0x2bf0ff, 0.35, 0.2);
   const o = aimOrigin(dir), MAX = 50;
@@ -5846,14 +5848,14 @@ function fireRail(muzzle, dir) {
     stats.you.hits++; hitStop = 0.04; bot.tag = Math.max(bot.tag || 0, 2); // MUGSHOT: marked for 2 s
     starBurst(bh.point, 0x9ff8ff, 0.7);
     if (bh.t > 35) { hype(0.8, 'mint'); beatPop('LONG SHOT'); }
-    damageBot((bh.head ? 100 : 67) * (pierced ? 0.8 : 1), bh.head, bh.point, dir);
+    damageBot((bh.head ? 150 : 80) * (pierced ? 0.8 : 1), bh.head, bh.point, dir);
   } else if (stop) { const n = hitNormal(stop); decal(stop.point, n, 0x2bf0ff, 0.07, 3); decal(stop.point, n, 0x0a0616, 0.04, 6); hitSparks(stop.point, dir, 6, 0x9ff8ff); }
 }
-// ARC TETHER (JUMPSTART): hold fire. A crackling filament locks on within 12 m and stays latched while you hold;
+// ARC TETHER (JUMPSTART): hold fire. A crackling filament locks on within 14 m and stays latched while you hold;
 // 1.5 s of unbroken tether stuns for 0.6 s. 3 s of heat, then a 1.5 s vent.
 function fireLash(muzzle, dir) {
   sfx('zap');
-  const RANGE = 12;
+  const RANGE = 14;
   const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z), look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   let c = botCenter().setY(bot.pos.y + 1.3), alive = !bot.dead;
   if (SW()) { let bs = -1, b = null; for (const x of swarm.list) { const v = x.pos.clone().sub(eye), k = v.length(); if (k > RANGE) continue; const dt = look.dot(v.divideScalar(k)); if (dt > bs) { bs = dt; b = x; } } alive = !!b; if (b) c = b.pos.clone(); }
@@ -5934,7 +5936,7 @@ const GEAR = {
     calls: [[[0, 0, -0.5], 'RAG-WRAPPED NOZZLE', 'ノズル'], [[0, -0.06, -0.14], 'PRESSURE VALVE', 'バルブ'], [[0, -0.15, 0.08], 'RIOT-FOAM TANK', '暴徒鎮圧タンク']] },
   flash: { cat: 'BALLISTIC', jp: 'フラッシュバルブ', serial: 'DA-FLK-400', stats: [5, 2, 1, 4], proj: ['FLAK BURST', '散弾', '9 red-hot shards · 25° cone · 6 m'],
     desc: 'A press camera with the lens swapped for a short scrap-loaded barrel. Nine red-hot shards per pull: two clean bursts end any fight inside a doorway, and a full hit blinds.', sponsor: ['DENPA MOBILE', '電波モバイル'], hype: 5,
-    perks: [['close', 'POINT BLANK', 'Up to 126 damage inside 2 m, nothing past 10 m.'], ['flash', 'PRESS FLASH', '5+ shards blind the target for 0.8 s.'], ['eye', 'HOT SHRAPNEL', 'Every shard is its own pellet: aim the middle of the cone.']],
+    perks: [['close', 'POINT BLANK', 'Up to 126 damage inside 4 m, nothing past 14 m.'], ['flash', 'PRESS FLASH', '5+ shards blind the target for 0.8 s.'], ['eye', 'HOT SHRAPNEL', 'Every shard is its own pellet: aim the middle of the cone.']],
     syn: [['SHUTTER', 'Human', 'shutter'], ['UNIT 404', 'Robot']],
     calls: [[[0, 0.115, -0.3], '4-BULB FLASH BAR', 'フラッシュ'], [[0.05, 0, -0.36], 'SCRAP BARREL', '銃身'], [[-0.1, 0.1, -0.2], 'WIND-UP WHEEL', '巻き上げ']] },
   capsule: { cat: 'HEAVY', jp: 'カプセル・キャノン', serial: 'DA-SLG-100', stats: [5, 1, 4, 2], proj: ['HEAVY SLUG', '重弾', 'Rebar slug · 120 m/s · smoke trail · stagger'],
@@ -5974,7 +5976,7 @@ const GEAR_ORDER = ['rifle', 'smg', 'plasma', 'rail', 'capsule', 'slinger', 'spl
 // sidearms: a second gun you swap to with 1 / 2, X or the mouse wheel (own ammo, own sight); never in the primary list
 const SIDE_ORDER = ['holdout', 'stitcher', 'sixer'];
 WEAPONS.holdout = { name: 'HOLDOUT 9', mag: 12, reload: 1.3, gap: 0.17, side: true, hint: 'SEMI-AUTO PISTOL: one shot per pull, 24 body / 42 head. Light, accurate, quick to swap to.' };
-WEAPONS.stitcher = { name: 'STITCHER', mag: 20, reload: 1.5, gap: 0.075, side: true, hint: 'MACHINE PISTOL: 800 rpm spray, 8 body / 12 head. Hose it up close.' };
+WEAPONS.stitcher = { name: 'STITCHER', mag: 20, reload: 1.5, gap: 0.075, side: true, hint: 'MACHINE PISTOL: 800 rpm spray, 10 body / 15 head. Hose it up close.' };
 WEAPONS.sixer = { name: 'SIX-BANGER', mag: 6, reload: 2.1, gap: 0.45, side: true, hint: 'HEAVY REVOLVER: one shot per pull, 46 body / 80 head. Slow, brutal, needs aim.' };
 WEAPONS.holdout.model = (mk) => { // compact pistol: slide, frame, grip tape
   mk(new THREE.BoxGeometry(0.055, 0.06, 0.24), 0x3a3f4b, 0, 0.02, -0.17);
@@ -6000,7 +6002,7 @@ WEAPONS.sixer.model = (mk) => { // long-barrel revolver with a fat cylinder
 };
 Object.assign(AUTO_GUNS, {
   holdout: { body: 24, head: 42, range: 45, fall: [20, 45, 0.6], hip: 0.01, ads: 0.003, move: 0.006, bloom: 0.006, bloomMax: 0.02, col: 0xff8a4a, snd: 'rifle', semi: true },
-  stitcher: { body: 8, head: 12, range: 28, fall: [10, 25, 0.45], hip: 0.03, ads: 0.016, move: 0.006, bloom: 0.004, bloomMax: 0.05, col: 0xffb35a, snd: 'smg' },
+  stitcher: { body: 10, head: 15, range: 28, fall: [10, 25, 0.45], hip: 0.03, ads: 0.016, move: 0.006, bloom: 0.004, bloomMax: 0.05, col: 0xffb35a, snd: 'smg' },
   sixer: { body: 46, head: 80, range: 50, fall: [25, 50, 0.65], hip: 0.02, ads: 0.002, move: 0.01, bloom: 0.02, bloomMax: 0.03, col: 0xffd27a, snd: 'rifle', semi: true },
 });
 Object.assign(HANDLING, { holdout: { kick: 0.02, shake: 0.03, move: 1 }, stitcher: { kick: 0.007, shake: 0.016, move: 1 }, sixer: { kick: 0.06, shake: 0.1, move: 0.95 } });
@@ -6025,8 +6027,17 @@ function swapWeapon(to) { // 1 / 2 / X / wheel: primary <-> sidearm, each keeps 
   if (cur === 'primary') player.primary = wid();
   (player.stash || (player.stash = {}))[cur] = player.ammo;
   player.slot = to; weaponId = to === 'primary' ? player.primary : sidearmId;
-  buildViewGun(); player.ammo = player.stash[to] ?? magSize(); player.reload = 0; player.cd = 0.28; player.bloom = 0; player.railCharge = 0; player.tether = 0;
+  buildViewGun(); player.swapT = SWAP_T; player.ammo = player.stash[to] ?? magSize(); player.reload = 0; player.cd = 0.28; player.bloom = 0; player.railCharge = 0; player.tether = 0;
   sfx('crank', 0.5); updateHud();
+}
+// weapon swap animation: the new gun swings up from below the screen, muzzle first dipped, then settles
+const SWAP_T = 0.32;
+function applySwapPose(dt) {
+  if (!(player.swapT > 0)) return;
+  player.swapT = Math.max(0, player.swapT - dt);
+  const k = player.swapT / SWAP_T, e = k * k * (3 - 2 * k), over = Math.sin((1 - k) * Math.PI) * 0.15 * (1 - k); // eased, with a tiny settle at the end
+  viewGun.position.y -= 0.3 * e; viewGun.position.x += 0.06 * e;
+  viewGun.rotation.x -= 0.95 * e - over * 0.3; viewGun.rotation.z += 0.45 * e;
 }
 function restorePrimary() { // matches always start, and menus always show, the primary
   if (player.slot === 'secondary' && player.primary) { weaponId = player.primary; buildViewGun(); }
@@ -6304,6 +6315,93 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => { if (lo.open) sizePreview(); });
 
+// ---------- ARMOR VESTS: pickup shields (1v1 and wave modes, offline) ----------
+// Two vest spots per map, mirrored between the spawns. A vest gives 50 shield on top of health; shield soaks damage first
+// and cracks with a glassy break sound. The convict wears the vest while any shield is left. Respawns 30 s after pickup.
+const VEST = { shield: 50, respawn: 30, first: 8, col: 0x2bb8ff };
+const vests = [];
+const vestOn = () => !NET.on && !SW() && !TM();
+function vestModel(scale = 1) { // chunky plate carrier: dark olive panels, blue accent strip, shoulder straps
+  const g = new THREE.Group(), M = (c) => toon(c);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.1), M(0x3c4430)); front.position.set(0, 0, 0.15); outline(front, 0.015); g.add(front);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.1), M(0x3c4430)); back.position.set(0, 0, -0.15); outline(back, 0.015); g.add(back);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.26), M(0x2a3022)); side.position.set(sx * 0.22, -0.07, 0); g.add(side);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.36), M(0x2a3022)); strap.position.set(sx * 0.14, 0.25, 0); g.add(strap);
+  }
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: VEST.col })); strip.position.set(0, 0.06, 0.205); g.add(strip);
+  for (const x of [-0.12, 0, 0.12]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.13, 0.05), M(0x4a5338)); p.position.set(x, -0.14, 0.215); g.add(p); } // mag pouches
+  g.scale.setScalar(scale); return g;
+}
+function vestSpots() { // two ground spots either side of the line between the spawns
+  const a = SPAWNS[0], b = SPAWNS[1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+  let px = -(b.z - a.z), pz = b.x - a.x; const L = Math.hypot(px, pz) || 1; px /= L; pz /= L;
+  const ground = waypoints.filter((w) => !w.st);
+  return [1, -1].map((s) => {
+    const tx = mx + px * 8 * s, tz = mz + pz * 8 * s;
+    let best = null, bd = Infinity; for (const w of ground) { const d = (w.x - tx) ** 2 + (w.z - tz) ** 2; if (d < bd) { bd = d; best = w; } }
+    return best ? new THREE.Vector3(best.x, 0, best.z) : new THREE.Vector3(tx, 0, tz);
+  });
+}
+function vestReset() {
+  for (const v of vests) scene.remove(v.g); vests.length = 0;
+  player.shield = 0; bot.shield = 0; vestWear(playerMesh, false); vestWear(botMesh, false); vestHud();
+  if (!vestOn() || !document.body.classList.contains('ingame')) return;
+  for (const p of vestSpots()) {
+    const g = new THREE.Group(), m = vestModel(1.1); m.position.y = 0.9; g.add(m);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.68, 28), new THREE.MeshBasicMaterial({ color: VEST.col, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+    g.position.copy(p); scene.add(g); vests.push({ g, m, ring, t: VEST.first });
+  }
+}
+function vestWear(mesh, on) { // show / hide the worn vest on a convict's chest bone
+  if (!mesh) return;
+  const rb = mesh.userData.rigBody, bone = rb?.userData?.bones?.Spine2 || rb?.userData?.bones?.Spine1;
+  let w = mesh.userData.vestWorn;
+  if (on && !w) {
+    w = vestModel(); mesh.userData.vestWorn = w;
+    if (bone) { bone.updateWorldMatrix(true, false); const ws = new THREE.Vector3(); bone.getWorldScale(ws); const ms = new THREE.Vector3(); mesh.getWorldScale(ms); w.scale.set(0.88 * ms.x / ws.x, 0.88 * ms.y / ws.y, 0.88 * ms.z / ws.z); w.position.set(0, 0.06 * ms.y / ws.y, 0.01 * ms.z / ws.z); bone.add(w); }
+    else { w.position.set(0, 1.38, 0); mesh.add(w); }
+  }
+  if (w) w.visible = !!on;
+}
+function vestHud() {
+  let el = $('vestBar');
+  if (!el) {
+    const h = $('health'); if (!h) return;
+    el = document.createElement('div'); el.id = 'vestBar';
+    el.style.cssText = 'height:8px;margin-top:3px;background:rgba(20,16,30,.7);border:3px solid var(--ink);transform:skewX(-12deg);display:none';
+    el.innerHTML = '<div style="height:100%;width:0;background:#2bb8ff;transition:width .15s"></div>'; h.appendChild(el);
+  }
+  const s = Math.max(0, player.shield || 0); el.style.display = s > 0 ? 'block' : 'none'; el.firstChild.style.width = (s / VEST.shield) * 100 + '%';
+}
+function vestSoak(who, dmg, point) { // shield takes the hit first; returns what is left for health
+  const s = who.shield || 0; if (s <= 0 || dmg <= 0) return dmg;
+  const took = Math.min(s, dmg); who.shield = s - took;
+  if (who.shield <= 0) { who.shield = 0; sfx('vestBreak'); vestWear(who === player ? playerMesh : botMesh, false); if (point) { hitSparks(point, _UP, 14, VEST.col); starBurst(point, VEST.col, 0.6); } if (who === player) beatPop('SHIELD BROKEN'); }
+  else { sfx('vestHit', 0.8); if (point) hitSparks(point, _UP, 5, VEST.col); }
+  if (who === player) vestHud();
+  return dmg - took;
+}
+function vestGive(who, v) {
+  who.shield = VEST.shield; v.t = VEST.respawn; sfx('vestOn'); boostRing(v.g.position, VEST.col);
+  vestWear(who === player ? playerMesh : botMesh, true); if (who === player) { beatPop('+50 SHIELD'); vestHud(); }
+}
+window.__deadairVest = { vests, VEST, vestReset: () => vestReset(), vestWear: (m, on) => vestWear(m, on) };
+function updateVests(dt) {
+  if (!vests.length || match.state !== 'playing') return;
+  const now = performance.now();
+  for (const v of vests) {
+    const up = v.t <= 0; if (!up) v.t -= dt;
+    v.m.visible = v.ring.visible = up; if (!up) continue;
+    v.m.rotation.y += dt * 1.6; v.m.position.y = 0.9 + Math.sin(now / 300) * 0.08; v.ring.scale.setScalar(1 + Math.sin(now / 200) * 0.1);
+    const near = (p) => Math.hypot(p.x - v.g.position.x, p.z - v.g.position.z) < 1.3 && Math.abs(p.y - v.g.position.y) < 1.4;
+    if (player.hp > 0 && (player.shield || 0) < VEST.shield && near(player.pos)) { vestGive(player, v); continue; }
+    if (!bot.dead && (bot.shield || 0) < VEST.shield && near(bot.pos)) { vestGive(bot, v); continue; }
+    // the rival goes for a free vest when it has lost track of you
+    if (!bot.dead && !(bot.shield > 0) && bot.mode === 'hunt' && (bot.unseenT || 0) > 1 && bot.pos.distanceTo(v.g.position) < 16) { bot.mode = 'flank'; bot.target = v.g.position.clone(); }
+  }
+}
 // ---------- GUN LAB: build your own junk gun ----------
 // Saved guns live in localStorage deadair.guns. Each one registers as a full weapon (WEAPONS/GEAR/ICON/HANDLING/AUTO_GUNS),
 // so it shows in the WEAPONS tab, the convict loadout slots, matches and the match log. Parts only change the look;
@@ -9391,6 +9489,7 @@ function hurtPlayer(dmg, from, big) {
   if (NET.proxy) { player.hp -= dmg; return; } // co-op: the enemy hit the friend
   if (player.hp <= 0 || match.state !== 'playing') return;
   dmg *= (F().kind === 'Robot' ? 0.85 : 1);
+  const vestFull = dmg; dmg = vestSoak(player, dmg, null); if (dmg <= 0) { stats.bot.dmg += vestFull; hitDir(from, big); sfx('hurt', 0.4); return; } // ARMOR VEST soaks first
   player.hp -= dmg; player.hurtT = 0; hitDir(from, big); hurtFlash(big); sfx('hurt'); addShake(big ? 0.2 : 0.1);
   stats.bot.dmg += dmg;
   if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); }
@@ -9424,7 +9523,7 @@ function detonate(n) {
     paintZone(p.x, p.z, 2.8, 0xff6a1a, 5, 0.75, 24); zones[zones.length - 1].byBot = n.byBot;
     for (let k = 0; k < 6; k++) paintBurst(p.clone().setY(0.3), 0xffb02a, 4, 3);
   } else if (n.type === 'smoke') {
-    sfx('splash', 0.8); smokeCloud(p); const sm = smokes[smokes.length - 1]; sm.t = sm.max = 10; sm.R = 4;
+    sfx('splash', 0.8); smokeCloud(p); const sm = smokes[smokes.length - 1]; sm.t = sm.max = 10; sm.R = 8; sm.c.y = 2; // smoke tin: twice the old 4 m cloud
   }
 }
 // The rival throws too: frag/fire at you when you hide, smoke when it's hurt and backing off, flash/shock before a push

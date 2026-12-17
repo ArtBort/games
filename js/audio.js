@@ -142,6 +142,9 @@ const WSFX = {
   disc: (t, v) => { tone(t, 'sawtooth', 300, 1400, 0.12, 0.07 * v); },
   flash: (t, v) => { tone(t, 'sine', 900, 3200, 0.12, 0.07 * v); },
   pon: (t, v) => { tone(t, 'sine', 700, 350, 0.12, 0.07 * v); },
+  vestOn: (t, v) => { noiseBurst(t, 0.18, 1, 'bandpass', 1800, 900, 0.18 * v, 1.5); tone(t, 'sine', 520, 1040, 0.12, 0.06 * v, 0.05); }, // velcro rip + rising ping (armor vest on)
+  vestHit: (t, v) => { tone(t, 'sine', 2600 * rnd(0.95, 1.05), 1900, 0.06, 0.04 * v); noiseBurst(t, 0.03, 1, 'highpass', 4000, 4000, 0.06 * v); }, // light tick on the shield
+  vestBreak: (t, v) => { noiseBurst(t, 0.25, 2, 'highpass', 5000, 2500, 0.22 * v); for (const [f, d] of [[3100, 0], [2300, 0.03], [3900, 0.06], [1700, 0.1]]) tone(t, 'sine', f * rnd(0.97, 1.03), f * 0.8, 0.14, 0.05 * v, d); }, // glassy crack (armor vest broken)
 };
 const BLIP = { hit: [900, 'square'], head: [1400, 'sine'], magout: [420, 'square'], magin: [760, 'square'], rack: [1500, 'square'] };
 export function sfx(type, vol = 1) {
