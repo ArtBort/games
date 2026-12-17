@@ -1314,7 +1314,9 @@ function makeRig(f, { weapon = null, clip = 'Idle' } = {}) {
       const v = new THREE.SkinnedMesh(geoVariant(top, 'vest', (g, bn) => dropArms(g, bn, 0.014)), vm); v.name = 'Vest'; v.frustumCulled = false; top.parent.add(v); v.bind(top.skeleton, top.bindMatrix); inkHull(v); } }
   }
   if (c) rigBuild(bones, c);
+  for (const S of ['Left', 'Right']) { const ft = bones[S + 'Foot']; if (ft) { ft.scale.x *= SHOE_K; ft.scale.z *= SHOE_K; } } // shoes a size smaller (Bort 2026-12-17); length/width only, soles stay on the floor
   root.userData.rig = true; root.userData.bones = bones;
+  root.userData.rest = Object.fromEntries(Object.entries(bones).map(([n, b]) => [n, b.quaternion.clone()])); // bind pose: rigAnimate resets the bones it bends to this every frame
   rigGear(root, f, B, { weapon });
   const mixer = new THREE.AnimationMixer(model), actions = {};
   for (const a of src.animations) actions[a.name] = mixer.clipAction(a);
@@ -1679,6 +1681,7 @@ function dropHead(geo, bn) { // robot shell heads: remove the skull + ears (all-
   for (let i = 0; i < src.length; i += 3) if (!(hd[src[i]] && hd[src[i + 1]] && hd[src[i + 2]])) out.push(src[i], src[i + 1], src[i + 2]);
   geo.setIndex(out);
 }
+const SHOE_K = 0.8;
 function shoeShape(geo, kind) {
   const p = geo.attributes.position, low = SHOE_LOW.includes(kind), boot = SHOE_BOOT[kind], H = 0.122;
   for (let i = 0; i < p.count; i++) { let y = p.getY(i), x = p.getX(i), z = p.getZ(i);
@@ -3692,9 +3695,14 @@ function rigAnimate(mesh, st, vel, dt, opt = {}) {
   const run = sp > 1.2 && !opt.air && !opt.slide;
   // keep the gun up for a moment after each shot, so tapping a semi-auto doesn't bob the arms up and down every shot
   st.aimT = opt.aim ? 0.9 : Math.max(0, (st.aimT || 0) - dt); const aiming = st.aimT > 0 && !opt.heal;
-  const clip = won ? 'Victory' : run ? (aiming ? 'RunAim' : 'Run') : aiming ? 'Aim' : 'Idle';
+  st.ck = (st.ck || 0) + ((opt.crouch && !opt.slide && !opt.air && !won ? 1 : 0) - (st.ck || 0)) * Math.min(1, dt * 12); // crouch blend
+  const crouched = st.ck > 0.5;
+  const clip = won ? 'Victory' : run && !crouched ? (aiming ? 'RunAim' : 'Run') : aiming ? 'Aim' : 'Idle';
   U.play(clip);
-  if (U.cur) U.cur.timeScale = run ? Math.sign(fwd || 1) * Math.max(0.7, sp / 7.5) : 1;
+  if (U.cur) U.cur.timeScale = run && !crouched ? Math.sign(fwd || 1) * Math.max(0.7, sp / 7.5) : 1;
+  // the extra bends below are added on top of the clip; bones a clip doesn't key (Aim has no Spine/Spine1) would keep them and
+  // pile up every frame (the "folding" rival), so start each frame from the bind pose and let the mixer key what it keys
+  if (U.rest) for (const n of RIG_PROC) if (B[n] && U.rest[n]) B[n].quaternion.copy(U.rest[n]);
   U.mixer.update(dt);
   const A = U.actions, aw = Math.min(1, [A.Aim, A.RunAim].reduce((s, a) => s + (a && a.isRunning() ? a.getEffectiveWeight() : 0), 0));
   if (aw > 0.01) for (const n in AIM_POSE) { const b = B[n]; if (b) b.quaternion.slerp(_aq.setFromEuler(_ae.set(...AIM_POSE[n])), aw); }
@@ -3712,7 +3720,24 @@ function rigAnimate(mesh, st, vel, dt, opt = {}) {
   if (opt.slide && B.Spine) { B.Spine.rotation.x -= 0.35; for (const S of ['Left', 'Right']) if (B[S + 'UpLeg']) B[S + 'UpLeg'].rotation.x -= S === 'Left' ? 1.1 : 0.3; }
   if (opt.twitch && B.Spine) B.Spine.rotation.z += opt.twitch;
   if (opt.heal) rigHeal(B, opt.heal);
-  return 0;
+  return st.ck > 0.01 ? rigCrouch(B, st, sp, fwd, dt) : 0;
+}
+const RIG_PROC = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
+// Crouch: hips drop ~0.4 m, knees deep, feet flat under the body, chest tipped forward over the knees.
+// Crouch-walking is a short, low heel-to-toe step (not the run clip in slow motion). Returns the body's height offset.
+function rigCrouch(B, st, sp, fwd, dt) {
+  const w = st.ck, mv = Math.min(1, sp / 2.2), dir = sp > 0.05 && fwd < -0.3 * sp ? -1 : 1;
+  st.cph = (st.cph || 0) + sp * dt / 0.75 * Math.PI * dir; // one step ≈ 0.75 m
+  const set = (n, x, y = 0, z = 0) => { const b = B[n]; if (b) b.quaternion.slerp(_aq.setFromEuler(_ae.set(x, y, z)), w); };
+  for (const [S, o, spl] of [['Left', 0, 1], ['Right', Math.PI, -1]]) {
+    const s = Math.sin(st.cph + o) * mv, lift = Math.max(0, Math.cos(st.cph + o)) * mv; // swing fore/aft, lift on the way forward
+    const a = 1.15 + 0.32 * s + 0.12 * lift, k = 2.15 + 0.1 * s + 0.35 * lift; // thigh forward, knee bend
+    set(S + 'UpLeg', -a, 0, 0.1 * spl); set(S + 'Leg', k); set(S + 'Foot', a - k + 0.1 * lift); // foot stays flat on the floor
+  }
+  set('Spine', 0.3, 0, 0); // tip forward over the knees (aim pitch still bends Spine1/Spine2 on top)
+  if (B.Spine1) B.Spine1.rotateX(0.08 * w);
+  if (B.Head) B.Head.rotateX(-0.25 * w); // keep the eyes level
+  return -0.42 * w + 0.025 * Math.abs(Math.sin(st.cph)) * mv * w;
 }
 // STIM jab on the rigged body (0..1): syringe comes up in the left hand, then drives down into the thigh; chest hunches, head looks down.
 const STIM_GEO = { body: new THREE.CylinderGeometry(0.018, 0.018, 0.11, 10), fluid: new THREE.CylinderGeometry(0.013, 0.013, 0.085, 10), cap: new THREE.CylinderGeometry(0.022, 0.022, 0.016, 10), needle: new THREE.CylinderGeometry(0.0025, 0.0025, 0.05, 4) };
@@ -3885,7 +3910,7 @@ function updatePlayer(dt) {
     const air = player.air ? Math.min(0.16, Math.abs(player.vy) * 0.035) : 0, squash = player.land > 0 ? -0.18 * Math.sin((player.land / 0.16) * Math.PI) : 0;
     const st = 1 + air + squash;
     playerMesh.scale.set(1 / Math.sqrt(st), (player.slide > 0 ? 1 : player.eye / EYE_STAND) * st, 1 / Math.sqrt(st));
-    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.air, slide: player.slide > 0, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, pitch: player.pitch, heal: healK(player.stimJab), keepArms: player.reload > 0 });
+    if (player.hp > 0) playerMesh.position.y += animateBody(playerMesh, player.anim || (player.anim = {}), player.vel, dt, { air: player.air, slide: player.slide > 0, crouch: player.crouch, aim: player.ads || player.cd > 0 || player.mouseDown, recoil: player.recoil, pitch: player.pitch, heal: healK(player.stimJab), keepArms: player.reload > 0 });
     if (player.hp > 0 && !playerMesh.userData.rigBody) { // reload in third person: support hand drops to the belt for a fresh mag, then slaps it in
       const r = reloadCurve();
       playerMesh.children[4].rotation.set(-0.35 - 1.1 * r.drop + 0.5 * r.tilt, 0, -0.08 - 0.4 * r.drop);
@@ -4039,9 +4064,17 @@ function incomingShot() { // a projectile heading at the bot in the next ~0.35 s
   return null;
 }
 function inHazard(pos) { return zones.some((z) => z.dps && (pos.x - z.x) ** 2 + (pos.z - z.z) ** 2 < (z.r + 0.4) ** 2); }
-function findPeekFresh() { // re-peek from a different angle than last time, so you can't pre-aim it
+function findPeekFresh() { // re-peek from a different angle than last time, and not into the spot your crosshair is already on
   const pAim = playerAimPoint(), last = bot.lastPeek;
-  return sampleSpot(8, (w, d) => (seesFrom(w, pAim) && !inHazard(w) ? d * 0.6 + Math.abs(w.distanceTo(player.pos) - bot.wantR) * 0.25 - (last ? Math.min(4, w.distanceTo(last)) : 0) : Infinity));
+  return sampleSpot(8, (w, d) => (seesFrom(w, pAim) && !inHazard(w) ? d * 0.6 + Math.abs(w.distanceTo(player.pos) - bot.wantR) * 0.25 - (last ? Math.min(4, w.distanceTo(last)) : 0) + (preAimed(w) ? 6 : 0) : Infinity));
+}
+function preAimed(w) { // is the player's crosshair (roughly) already on that spot?
+  const dx = w.x - player.pos.x, dz = w.z - player.pos.z, l = Math.hypot(dx, dz) || 1;
+  return (-Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz) / l > 0.97; // within ~14°
+}
+function findAdvance() { // bound forward: a covered spot clearly closer to the player, so the next peek starts nearer
+  const pAim = playerAimPoint(), cur = bot.pos.distanceTo(player.pos);
+  return sampleSpot(14, (w, d) => { const pd = w.distanceTo(player.pos); return seesFrom(w, pAim) || inHazard(w) || pd > cur - 3 || pd < 5 ? Infinity : d * 0.5 + Math.abs(pd - bot.wantR) * 0.6; });
 }
 function updateBot(dt) {
   if (bot.dead) {
@@ -4082,7 +4115,8 @@ function updateBot(dt) {
     bot.think = 0.25 + Math.random() * 0.2;
     bot.wantR = styleRange(S, wantRange(D));
     const losing = bot.hp < MAX_HP * 0.4 && player.hp > bot.hp;
-    const exposed = sees && bot.mode === 'fight' && (bot.exposedT || 0) > D.expose * (0.8 + Math.random() * 0.4);
+    const sniped = sees && player.ads && dist > 18 && bot.hp < MAX_HP * 0.8; // you're scoped in on it from range: don't stand in the open
+    const exposed = sees && bot.mode === 'fight' && (bot.exposedT || 0) > D.expose * (sniped ? 0.45 : 0.8 + Math.random() * 0.4);
     const needCover = ((bot.reload > 0 || bot.ammo < 4 || losing) && bot.brave < D.cover) || (exposed && Math.random() < D.cover && !playerVulnerable());
     const chance = (playerVulnerable() && Math.random() < D.read) || player.hp < bot.hp * 0.6 || (S.rush && bot.ammo > 6 && Math.random() < 0.55); // rushers don't wait for an opening
     if (bot.mode === 'cover') bot.holdT = (bot.holdT || 0) - 0.3;
@@ -4090,6 +4124,9 @@ function updateBot(dt) {
     else if (bot.mode === 'cover' && chance && bot.reload <= 0 && bot.ammo > 6) { bot.mode = 'push'; bot.target = player.pos.clone(); } // you reloaded: punish it
     else if (bot.mode === 'cover' && bot.holdT <= 0 && bot.reload <= 0 && bot.ammo > 0 && (bot.leans || 0) < S.leans && Math.random() < S.lean && botTryLean()) { /* lean out from cover and shoot */ }
     else if (bot.mode === 'lean') { /* busy leaning */ }
+    else if (bot.mode === 'cover' && !sees && bot.holdT <= 0 && bot.reload <= 0 && bot.ammo > botMag() * 0.5 && bot.hp > MAX_HP * 0.5 && dist > bot.wantR + 5 && (bot.bounds || 0) < 3 && Math.random() < 0.35 + 0.25 * D.push && (bot.adv = findAdvance())) {
+      bot.target = bot.adv; bot.bounds = (bot.bounds || 0) + 1; bot.holdT = bot.pos.distanceTo(bot.target) / Math.max(1, D.speed) + 0.3; // advance: move up to the next cover, then peek from there
+    }
     else if (bot.mode === 'cover' && !(needCover && !exposed) && bot.holdT <= 0 && bot.reload <= 0) { bot.leans = 0; bot.mode = 'peek'; bot.target = findPeekFresh() || findPeek(); if (bot.target) bot.lastPeek = bot.target.clone(); }
     else if (bot.mode === 'cover' && !bot.target && sees) bot.target = findCover();
     else if (sees && chance && Math.random() < D.push && bot.mode !== 'cover') { bot.mode = 'push'; bot.target = player.pos.clone(); }
@@ -4118,8 +4155,13 @@ function updateBot(dt) {
   const right = new THREE.Vector3(flat.z, 0, -flat.x).normalize();
   if (sees && bot.mode === 'fight') bot.exposedT = (bot.exposedT || 0) + dt; else if (!sees) bot.exposedT = 0;
   const wantR = bot.wantR || D.range;
+  if (bot.mode === 'fight' && bot.peekT > 0) { // peeked: take the shots, then duck back behind cover unless it's clearly winning
+    bot.peekT -= dt;
+    if (bot.peekT <= 0 && !(player.hp < bot.hp * 0.6 || playerVulnerable()) && (bot.target = findCover())) { bot.mode = 'cover'; bot.holdT = (0.5 + Math.random() * 0.6) * S.hold; bot.exposedT = 0; }
+  }
+  if (bot.mode !== 'cover') bot.bounds = 0;
   if (bot.mode === 'fight' && sees) {
-    move.copy(right).multiplyScalar(bot.strafe * D.speed * 0.75);
+    move.copy(right).multiplyScalar(bot.strafe * D.speed * (bot.peekT > 0 ? 0.3 : 0.75)); // short shuffle while holding a peek
     const fwd = flat.clone().normalize();
     if (dist > wantR + 4) move.addScaledVector(fwd, D.speed * 0.6);
     else if (dist < wantR - 3) move.addScaledVector(fwd, -D.speed * 0.6);
@@ -4130,7 +4172,7 @@ function updateBot(dt) {
     move = botMoveTo(bot.target, D.speed * (bot.mode === 'peek' ? S.peekSpeed : 1)); // careful bots creep up to a corner
     if (bot.mode === 'push' && sees) move.addScaledVector(right, bot.strafe * D.speed * (S.rush ? 0.25 : 0.4));
     if (bot.mode === 'push' && S.rush && bot.lastSeen) bot.target = bot.lastSeen; // rushers keep homing in
-    if (bot.mode === 'peek' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.5 || sees)) bot.mode = sees ? 'fight' : 'hunt';
+    if (bot.mode === 'peek' && (!bot.target || bot.pos.distanceTo(bot.target) < 0.5 || sees)) { bot.mode = sees ? 'fight' : 'hunt'; if (sees) bot.peekT = (0.9 + Math.random() * 0.8) * (S.rush ? 2.5 : S.hold > 1 ? 0.8 : 1); }
   } else {
     move = botMoveTo(bot.target, D.speed);
   }
@@ -4206,7 +4248,8 @@ function updateBot(dt) {
 }
 function botShoot(dist, aim, selfSpeed = 0) {
   const D = bot.diff;
-  const muzzle = new THREE.Vector3(0.12, 1.3, 0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), bot.yaw).add(bot.pos);
+  let muzzle = new THREE.Vector3(0.12, 1.3, 0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), bot.yaw).add(bot.pos).add(botLeanOff());
+  if (blocked(botEye(), muzzle) || blocked(muzzle, aim)) muzzle = botEye(); // gun poked through a wall or corner: the shot comes from where the rival can see you
   (bot.anim || (bot.anim = {})).kick = 1; // punchy recoil on the rigged body
   // aim settles in the longer VOLT tracks you; moving targets and running-and-gunning cost accuracy
   const settle = Math.min(1, 0.45 + 0.55 * (bot.seeTime - D.react) / D.settle);
@@ -4217,7 +4260,7 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (player.air) chance *= 1 - 0.8 * miss;
   if (player.pos.y > bot.baseY + 1.5) chance *= 0.85; // high ground
   if (selfSpeed > 2.5) chance *= 0.85;
-  const hit = Math.random() < chance;
+  const hit = Math.random() < chance && !blocked(muzzle, aim); // no hits through walls
   stats.bot.shots++;
   const vol = Math.max(0.15, 1 - dist / 50);
   sfx('shot', vol);
@@ -5412,9 +5455,16 @@ function aimDir(spread) {
   dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.z += (Math.random() - 0.5) * spread;
   return dir.normalize();
 }
+const _aoRay = new THREE.Raycaster();
 function aimOrigin(dir) {
   const origin = camera.position.clone();
-  if (thirdPerson) { const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z); origin.addScaledVector(dir, Math.max(0, eye.sub(camera.position).dot(dir))); }
+  if (thirdPerson) {
+    const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z).add(leanOff());
+    origin.addScaledVector(dir, Math.max(0, eye.clone().sub(camera.position).dot(dir)));
+    // the over-the-shoulder camera can sit past a wall corner: never start a shot on the far side of a wall from the convict
+    const off = origin.clone().sub(eye), d = off.length();
+    if (d > 0.01) { off.divideScalar(d); _aoRay.set(eye, off); _aoRay.far = d; const h = _aoRay.intersectObjects(solids, true)[0]; if (h) origin.copy(eye).addScaledVector(off, Math.max(0, h.distance - 0.05)); }
+  }
   return origin;
 }
 function aimPoint(dir) { // what the crosshair is on
@@ -5711,8 +5761,9 @@ function rayBot(o, d, maxT) {
   const lo = botLeanOff(0.75), cx = bot.pos.x + lo.x, cz = bot.pos.z + lo.z; // leaning bot: upper body shifts sideways
   const t = ((cx - o.x) * dx + (cz - o.z) * dz) / h2; if (t < 0 || t > maxT) return null;
   const p = o.clone().addScaledVector(d, t), lh = botLeanOff(Math.max(0, Math.min(1.2, (p.y - bot.pos.y) / 1.65)));
-  if (Math.hypot(p.x - bot.pos.x - lh.x, p.z - bot.pos.z - lh.z) > 0.5 || p.y < bot.pos.y || p.y > bot.pos.y + 2.25) return null;
-  return { t, point: p, head: p.y - bot.pos.y > 1.72 };
+  const ck = NET.on ? bot.crouchK || 0 : 0; // crouching (online friend): body and head sit ~0.5 m lower
+  if (Math.hypot(p.x - bot.pos.x - lh.x, p.z - bot.pos.z - lh.z) > 0.5 || p.y < bot.pos.y || p.y > bot.pos.y + 2.25 - 0.55 * ck) return null;
+  return { t, point: p, head: p.y - bot.pos.y > 1.72 - 0.55 * ck };
 }
 // ENERGY ORB (45 SLINGER): dense pulsing orb in ink containment rings, 30 m/s, banks twice, pops in a shockwave ring
 function fireOrb(muzzle, dir) {
@@ -7053,8 +7104,9 @@ function openCreator() {
   wakeAudio();
   if (!cr.rdr) crInit();
   $('creator').classList.remove('hidden'); cr.open = true;
-  crSize(); crModel(); crRender(); crTick();
+  crSize(); crModel(); crRender(); crLoop = (crLoop || 0) + 1; cr.last = 0; crTick(crLoop);
 }
+let crLoop = 0;
 function closeCreator() { cr.open = false; $('creator').classList.add('hidden'); }
 
 // ---------- CELLBLOCK ROSTER // SAVE INMATE: up to 10 saved convicts in localStorage ----------
@@ -7257,10 +7309,10 @@ function crPose(dt) { // broadcast idle poses: rotate the head parts around the 
   _pq.setFromEuler(_pe.set(hx, 0, hz));
   for (const h of m.userData.heads) { _pv.copy(h.p).sub(PIVOT).applyQuaternion(_pq).add(PIVOT); h.ch.position.copy(_pv); h.ch.quaternion.copy(_pq).multiply(h.q); }
 }
-function crTick() {
-  if (!cr.open) return;
-  requestAnimationFrame(crTick);
-  const dt = 1 / 60; cr.t += dt;
+function crTick(id) {
+  if (!cr.open || id !== crLoop) return; // one loop only: reopening the creator used to stack a second loop (double-speed jitter)
+  requestAnimationFrame(() => crTick(id));
+  const now = performance.now(), dt = cr.last ? Math.min(0.05, (now - cr.last) / 1000) : 1 / 60; cr.last = now; cr.t += dt; // real time, same pace as the lobby on any refresh rate
   cr.rot += (cr.rotT - cr.rot) * Math.min(1, dt * 10);
   cr.holder.rotation.y = cr.rot;
   const fy = cr.mug ? 1.92 : 1.16, fz = cr.mug ? cr.baseZ * 0.4 : cr.baseZ; // mugshot: head-and-shoulders framing
@@ -7944,8 +7996,8 @@ function netOnData(d) {
     case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
     case 's': { // the friend's convict: position, facing, motion, health
       const p = netV3(d.p); if (!p) break;
-      if (coop()) { MATE.tgt = p; MATE.tYaw = netNum(d.y); MATE.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); MATE.air = !!d.a; MATE.slide = !!d.sl; MATE.lean = netNum(d.l); MATE.hp = netNum(d.hp, MATE.hp); netFlush(); break; }
-      NET.tgt = p; NET.tYaw = netNum(d.y); NET.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); NET.rAir = !!d.a; NET.rSlide = !!d.sl; NET.rLean = netNum(d.l);
+      if (coop()) { MATE.tgt = p; MATE.tYaw = netNum(d.y); MATE.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); MATE.air = !!d.a; MATE.slide = !!d.sl; MATE.crouch = !!d.c; MATE.lean = netNum(d.l); MATE.hp = netNum(d.hp, MATE.hp); netFlush(); break; }
+      NET.tgt = p; NET.tYaw = netNum(d.y); NET.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); NET.rAir = !!d.a; NET.rSlide = !!d.sl; NET.rCrouch = !!d.c; NET.rLean = netNum(d.l);
       netFlush(); // send any damage dealt since the last frame before taking their health
       if (match.state === 'playing' && !bot.dead && performance.now() - NET.dmgT > 400) bot.hp = NET.botHp = Math.max(1, netNum(d.hp, bot.hp));
       break;
@@ -8005,7 +8057,7 @@ function netTick(dt) { // every frame in an online match: send my state ~20×/s 
   netFlush();
   NET.sendT -= dt; if (NET.sendT > 0) return; NET.sendT = 0.05;
   if (NET.host && coop() && !MODE().team) { coopSendEnemy(0.05); if (MODE().drones && (NET.swS = !NET.swS)) coopSendSwarm(); }
-  netSend({ t: 's', p: [r2(player.pos.x), r2(player.pos.y), r2(player.pos.z)], y: r2(player.yaw + Math.PI), v: [r2(player.vel.x), r2(player.vel.z)], hp: Math.round(player.hp), a: player.air ? 1 : 0, sl: player.slide > 0 ? 1 : 0, l: r2(player.leanA || 0) });
+  netSend({ t: 's', p: [r2(player.pos.x), r2(player.pos.y), r2(player.pos.z)], y: r2(player.yaw + Math.PI), v: [r2(player.vel.x), r2(player.vel.z)], hp: Math.round(player.hp), a: player.air ? 1 : 0, sl: player.slide > 0 ? 1 : 0, c: player.crouch ? 1 : 0, l: r2(player.leanA || 0) });
 }
 function netFlush() { // damage on the rival's body since the last frame goes to the friend (every weapon, splash and melee lands here)
   const d = NET.botHp - bot.hp;
@@ -8036,7 +8088,8 @@ function updateMate(dt) {
   if (MATE.tgt) { if (m.position.distanceTo(MATE.tgt) > 4) m.position.copy(MATE.tgt); else m.position.lerp(MATE.tgt, Math.min(1, dt * 14)); }
   let dy = MATE.tYaw - MATE.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); MATE.yaw += dy * Math.min(1, dt * 16);
   m.rotation.set(0, MATE.yaw, -MATE.lean * LEAN.botRoll);
-  animateBody(m, MATE.anim, match.state === 'playing' ? MATE.vel : _zero3, dt, { air: MATE.air, slide: MATE.slide, aim: match.state === 'playing', heal: healK(MATE.stimJab = Math.max(0, (MATE.stimJab || 0) - dt)) });
+  const off = animateBody(m, MATE.anim, match.state === 'playing' ? MATE.vel : _zero3, dt, { air: MATE.air, slide: MATE.slide, crouch: MATE.crouch, aim: match.state === 'playing', heal: healK(MATE.stimJab = Math.max(0, (MATE.stimJab || 0) - dt)) });
+  if (m.userData.rigBody) m.userData.rigBody.position.y = Math.min(0, off); // crouch/slide drop on the body only (the synced position stays at the feet)
 }
 function coopDown() { // I went down: tell the friend; if they are down too, the run is over
   netSend({ t: 'down' }); player.down = true; deathTv(true);
@@ -8159,7 +8212,9 @@ function netAnimRemote(dt) { // the friend's convict, smoothed between packets
   }
   botMesh.rotation.y = bot.yaw; botMesh.rotation.z = -(NET.rLean || 0) * LEAN.botRoll;
   bot.leanA = NET.rLean || 0;
-  animateBody(botMesh, bot.anim || (bot.anim = {}), match.state === 'playing' ? NET.vel : _zero3, dt, { air: NET.rAir, slide: NET.rSlide, aim: match.state === 'playing', heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
+  const off = animateBody(botMesh, bot.anim || (bot.anim = {}), match.state === 'playing' ? NET.vel : _zero3, dt, { air: NET.rAir, slide: NET.rSlide, crouch: NET.rCrouch, aim: match.state === 'playing', heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
+  if (botMesh.userData.rigBody) botMesh.userData.rigBody.position.y = Math.min(0, off); // crouch/slide drop on the body only (the synced position stays at the feet)
+  bot.crouchK = bot.anim.ck || 0; // a crouching friend has a lower hitbox (rayBot)
 }
 function netSendFire(muzzle, dir) { netSend({ t: 'fire', m: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], d: [r2(dir.x), r2(dir.y), r2(dir.z)] }); }
 function netRematch() { NET.again = true; netSend({ t: 'again' }); $('pmRematch').innerHTML = NET.remAgain ? 'STARTING…' : 'WAITING FOR FRIEND…'; if (NET.host && NET.remAgain) netBegin(); }
@@ -8323,7 +8378,6 @@ function sqPath(from, to) {
 function sqLOS(a, b) {
   const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y;
   for (const c of colliders) {
-    if (c.h < 1.25) continue;
     let t0 = 0, t1 = 1;
     if (Math.abs(dx) < 1e-6) { if (a.x < c.minX || a.x > c.maxX) continue; } else { let u = (c.minX - a.x) / dx, v = (c.maxX - a.x) / dx; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) continue; }
     if (Math.abs(dz) < 1e-6) { if (a.z < c.minZ || a.z > c.maxZ) continue; } else { let u = (c.minZ - a.z) / dz, v = (c.maxZ - a.z) / dz; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) continue; }
@@ -8413,6 +8467,7 @@ function sqActors() {
   return A;
 }
 const sqEye = (p, y = 1.55) => new THREE.Vector3(p.x, (p.y || 0) + y, p.z);
+const sqAimY = (a) => (a.key === 'me' ? Math.max(0.6, player.eye - 0.25) : 1.3); // aim at the chest/head that is really there (a crouching player is lower)
 const sqName = (key) => key === 'me' ? F().name : key === 'mate' ? (netRemoteFighter().name || 'FRIEND') : key?.name || '?';
 const sqTeamOf = (key) => key === 'me' || key === 'mate' ? 0 : key?.team ?? 1;
 
@@ -8421,7 +8476,7 @@ function sqThink(u, A) {
   const D = u.D, eye = sqEye(u.pos);
   // target: the nearest enemy we can actually see (check the three closest)
   const foes = A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
-  let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, 1.3))) { seen = a; break; }
+  let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, sqAimY(a)))) { seen = a; break; }
   if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6; }
   else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null; }
   // goal
@@ -8483,7 +8538,8 @@ function sqUnitUpdate(u, dt, A) {
 }
 function sqMuzzle(u) { return new THREE.Vector3(u.pos.x + Math.sin(u.yaw) * 0.55 + Math.cos(u.yaw) * 0.18, 1.42, u.pos.z + Math.cos(u.yaw) * 0.55 - Math.sin(u.yaw) * 0.18); }
 function sqFire(u, t) {
-  const D = u.D, m = sqMuzzle(u), aim = sqEye(t.pos, 1.3), dist = aim.distanceTo(m);
+  const D = u.D, m = sqMuzzle(u), aim = sqEye(t.pos, sqAimY(t)), dist = aim.distanceTo(m);
+  if (!sqLOS(sqEye(u.pos), aim) || !sqLOS(m, aim)) return; // the target ducked behind a wall since the last look: hold fire, no shots through walls
   const settle = Math.min(1, u.seeT / Math.max(0.2, D.settle)) * 0.55 + 0.45, mv = t.key === 'me' ? player.vel.length() : t.key === 'mate' ? MATE.vel.length() : t.key.vel.length();
   let p = D.hit * settle * Math.max(0.15, 1.12 - dist / 65) * (mv > 4 ? 0.8 : 1) * (t.key === 'me' && player.crouch ? 0.85 : 1) * (u.flinch > 0 ? 0.6 : 1);
   if (t.key !== 'me' && t.key !== 'mate') p *= 0.8; // bots duel each other a bit slower so the fights you are in decide the game
