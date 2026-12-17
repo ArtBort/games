@@ -4,3 +4,4 @@ then filtered (band-pass, compression, soft clip, short slap echo) for a pirate-
 Voice model trained on LibriTTS (http://www.openslr.org/60/), licensed CC BY 4.0.
 Line text: DEAD AIR design doc, "Warden lines (32)".
 Extra line rs_filed ("Fresh meat, logged in the system...") written for the roster save.
+Mode lines mo_* (match openers for TEAM DEATHMATCH / CAPTURE THE FLAG / FLAG RUSH / DRONE HUNT, flag calls) made with tools/warden_modes.py, same voice and filter.

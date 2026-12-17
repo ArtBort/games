@@ -7,7 +7,8 @@ import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, lan
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
-const ARENA_STD = 30, BIG_HALF = 56; let BIG_BUILD = false;
+const ARENA_STD = 30, BIG_HALF = 56, RUSH_HALF = 72; let BIG_BUILD = false, BIG_FIT = 62;
+const BOOST_PADS = []; // OVERTIME EXPRESSWAY: { x0, x1, z0, z1, kind: 'strip' | 'jump', axis: 'x' | 'z' }
 const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
 const PLAYER_R = 0.4;
@@ -2103,7 +2104,10 @@ const oneOf = (a) => a[(Math.random() * a.length) | 0];
 // Voice clips: audio/warden/<id>.mp3 (Piper, LibriTTS voice, CC BY 4.0). Line ids follow the design doc.
 const WARDEN_IDS = ['in_welcome', 'in_human', 'in_humanoid', 'in_robot', 'in_random', 'lo_tether', 'lo_slug', 'lo_orb', 'lo_glob', 'lo_wave', 'lo_flak',
   'ms_start1', 'ms_start2', 'ms_final', 'ht_first_blood', 'ht_tether', 'ht_orb_bank', 'ht_slug', 'ht_wall_slam', 'ht_blind', 'lw_low_hp', 'lw_stall1', 'lw_stall2',
-  'lw_comeback', 'sd_start', 'sd_10', 'sd_3', 'pg_win', 'pg_win_flawless', 'da_lose', 'pg_beat_volt', 'da_timeout', 'rs_filed', 'lo_rail'];
+  'lw_comeback', 'sd_start', 'sd_10', 'sd_3', 'pg_win', 'pg_win_flawless', 'da_lose', 'pg_beat_volt', 'da_timeout', 'rs_filed', 'lo_rail',
+  'mo_tdm', 'mo_ctf', 'mo_rush', 'mo_drones', 'mo_flag10', 'mo_flagdown', 'mo_rushwin', 'mo_captured', 'mo_taken'];
+const MODE_LINES = new Set(['mo_flag10', 'mo_flagdown', 'mo_rushwin', 'mo_captured', 'mo_taken']);
+const MODE_OPENER = { tdm: 'mo_tdm', ctf: 'mo_ctf', rush: 'mo_rush', drones: 'mo_drones' }; // modes that are not a 1v1 get their own opener
 const WMAP = { intro: 'ms_start1', round2: 'ms_start2', final: 'ms_final', youlow: 'lw_low_hp' }; // old MC cue -> Warden line
 const LO_LINE = { jump: 'lo_tether', capsule: 'lo_slug', slinger: 'lo_orb', splatter: 'lo_glob', rail: 'lo_rail', flash: 'lo_flak' };
 const warden = { on: 0, last: -99, an: null, data: null, cut: 0, sd: false };
@@ -2398,7 +2402,7 @@ function updateHud() {
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().drones ? `DRONE HUNT · WAVE ${Math.max(1, swarm.wave)}` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
-  if (TM()) { if ($('botName').textContent !== 'PINK') { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]); } $('sYou').textContent = SQ.score[0]; $('sBot').textContent = SQ.score[1]; $('roundLbl').textContent = `${sqCTF() ? 'CTF' : 'TDM'} · ${sqRule().label} · ${fmtClock(SQ.clock)}`; }
+  if (TM()) { if ($('botName').textContent !== 'PINK') { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]); } $('sYou').textContent = SQ.score[0]; $('sBot').textContent = SQ.score[1]; $('roundLbl').textContent = `${sqCTF() ? 'CTF' : sqRush() ? 'RUSH' : 'TDM'} · ${sqRule().label} · ${fmtClock(SQ.clock)}`; }
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -2457,12 +2461,15 @@ const MAPS = {
     mood: { bg: 0x07050c, fog: 0x1a0f1e, hemi: [0x7a4a88, 0x140c16], sun: 0xc8a0c8, ground: 0x9c90a8, pools: [[0xffe03a, 0, -11], [0xffe03a, 0, 11], [0xff2e93, -14, 0], [0x2bf0ff, 14, 0], [0xff7a1a, 0, 0], [0xb04cff, 0, -20]] } },  // the big map: only for the team modes (TEAM DEATHMATCH, CAPTURE THE FLAG), never in the duel rotation
   district: { name: 'BROADCAST DISTRICT', jp: '放送地区', tag: 'TWO STUDIO LOTS · THREE LANES · BROADCAST MAST', city: true, big: true, half: BIG_HALF,
     mood: { bg: 0x05060c, fog: 0x0e1226, fogNear: 34, fogFar: 120, hemi: [0x7484c4, 0x241c34], sun: 0xa8b2e0, ground: 0xc4c0dc, pools: [[0x20e3b2, 0, -12], [0xff2e93, 0, 12], [0x2bf0ff, -12, 0], [0xb04cff, 12, 0], [0xffe03a, 0, 0], [0x2bf0ff, 6, -6]] } },
+  // the speed map: built for FLAG RUSH (wide avenues, boost strips and launch pads that reward slide-jumping)
+  expressway: { name: 'OVERTIME EXPRESSWAY', jp: '延長戦ハイウェイ', tag: 'LONG AVENUES · BOOST STRIPS · LAUNCH PADS', city: true, big: true, rush: true, half: RUSH_HALF,
+    mood: { bg: 0x04050b, fog: 0x0c1022, fogNear: 40, fogFar: 150, hemi: [0x6c7cc0, 0x201a30], sun: 0xa0acdc, ground: 0xb8b6d0, pools: [[0xffe03a, 0, 0], [0x2bf0ff, 0, -30], [0xff2e93, 0, 30], [0xb04cff, -30, 0], [0x3aff7a, 30, 0], [0xffe03a, 20, -20]] } },
 };
 {
   const yardSet = new Set(mapReg.yard.colliders);
   const mark = () => ({ sc: scene.children.length, col: colliders.length, sol: solids.length, st: STRUCTS.length });
   const fits = (x0, x1, z0, z1) => { // keep clear of shared street clutter, the walls and both spawns
-    if (BIG_BUILD) return Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < 62; // the big map has its own edges
+    if (BIG_BUILD) return Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < BIG_FIT; // the big map has its own edges
     if (Math.max(Math.abs(x0), Math.abs(x1)) > ARENA - 2.5 || Math.max(Math.abs(z0), Math.abs(z1)) > ARENA - 2.5) return false;
     if (x1 > -4.5 && x0 < 4.5 && Math.max(Math.abs(z0), Math.abs(z1)) > 21) return false;
     for (const c of colliders) if (!yardSet.has(c) && !c.mapPiece && x0 < c.maxX + 0.9 && x1 > c.minX - 0.9 && z0 < c.maxZ + 0.9 && z1 > c.minZ - 0.9) return false;
@@ -2701,7 +2708,7 @@ const MAPS = {
     // teams get the same map; walled studio lots as bases with three ways out. Shared materials keep draw calls low on phones.
     {
       const mk = mark(); BIG_BUILD = true; seed = 101; cur = [];
-      const H = BIG_HALF, TEAMC = [0x20e3b2, 0xff2e93];
+      const H = BIG_HALF, TEAMC = [0x20e3b2, 0xff2e93], FACE = { x: 40.5, z: H - 2.4, o: 40 };
       const fcache = {}, scache = {}, gcache = {};
       const facadeS = (style, w, h) => { const rx = Math.max(1, Math.round(w / 6)), ry = Math.max(1, Math.round(h / 9)), k = style + rx + 'x' + ry;
         if (!fcache[k]) { const T = facadeTex[style], m = T.map.clone(), e = T.glow.clone(); m.needsUpdate = e.needsUpdate = true; m.repeat.set(rx, ry); e.repeat.copy(m.repeat);
@@ -2720,7 +2727,7 @@ const MAPS = {
         if (rnd() < 0.6) { const ac = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2, w * 0.3), 1, Math.min(1.6, d * 0.3)), metalM); ac.position.set(-w * 0.2, h + 0.8, d * 0.15); g.add(ac); }
         for (const [nx, nz, len] of [[1, 0, d], [-1, 0, d], [0, 1, w], [0, -1, w]]) {
           const fx = nx * (w / 2 + 0.02), fz = nz * (d / 2 + 0.02), ox = cx + fx, oz = cz + fz;
-          if (Math.abs(ox) > 40.5 || Math.abs(oz) > H - 2.4 || (nx && Math.sign(nx) === Math.sign(cx) && Math.abs(cx) > 40) ) continue; // faces nobody can see
+          if (Math.abs(ox) > FACE.x || Math.abs(oz) > FACE.z || (nx && Math.sign(nx) === Math.sign(cx) && Math.abs(cx) > FACE.o) ) continue; // faces nobody can see
           const rotY = nx ? nx * Math.PI / 2 : nz > 0 ? 0 : Math.PI;
           const shop = new THREE.Mesh(new THREE.PlaneGeometry(len - 0.6, 2.6), shopS(len)); shop.position.set(fx, 1.5, fz); shop.rotation.y = rotY; g.add(shop);
           const aw = new THREE.Mesh(new THREE.BoxGeometry(len - 0.4, 0.12, 0.9), glowS(NEON[(rnd() * NEON.length) | 0])); aw.position.set(fx + nx * 0.45, 3.05, fz + nz * 0.45); aw.rotation.y = nx ? Math.PI / 2 : 0; g.add(aw);
@@ -2822,6 +2829,60 @@ const MAPS = {
       lots.length = 0;
       for (const [x0, x1, z0, z1] of [[H, H + 3, -H - 3, H + 3], [-H - 3, -H, -H - 3, H + 3], [-H, H, H, H + 3], [-H, H, -H - 3, -H], [40, H, -H, H], [-H, -40, -H, H]]) colliders.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, h: 60, mapPiece: true }); // hard edge
       BIG_BUILD = false; mapCollect('district', mk); mapReg.district.lots = [];
+      // ===== OVERTIME EXPRESSWAY: 144 x 144 m speed map for FLAG RUSH =====
+      // Three long avenues each way on a grid, all wide open: boost strips down the middle of each one throw you into a fast
+      // slide, launch pads at the crossings send you over the low cover. Waist-high cover (jumpable) breaks up the long
+      // sightlines without stopping a run; docks give high ground; every block has an alley so nobody gets boxed in.
+      {
+        const mk2 = mark(); BIG_BUILD = true; BIG_FIT = RUSH_HALF + 4; seed = 404; cur = []; Object.assign(FACE, { x: RUSH_HALF - 2.5, z: RUSH_HALF - 2.5, o: 99 });
+        const R = RUSH_HALF, BOOSTC = 0xffe03a, padStart = BOOST_PADS.length;
+        const chevTex = canvasTex(64, 128, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineCap = 'round';
+          for (const y of [26, 64, 102]) { g.beginPath(); g.moveTo(12, y + 14); g.lineTo(w / 2, y - 10); g.lineTo(w - 12, y + 14); g.stroke(); } });
+        const chevM = new THREE.MeshBasicMaterial({ map: chevTex, color: BOOSTC, transparent: true, opacity: 0.85, depthWrite: false });
+        const edgeM = new THREE.MeshBasicMaterial({ color: BOOSTC });
+        // a boost strip on the ground (both ways: it boosts whichever way you are already going along it)
+        const strip = (cx, cz, len, alongZ) => { const w = 2.4, x0 = cx - (alongZ ? w / 2 : len / 2), x1 = cx + (alongZ ? w / 2 : len / 2), z0 = cz - (alongZ ? len / 2 : w / 2), z1 = cz + (alongZ ? len / 2 : w / 2);
+          const t = chevTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, Math.round(len / 2.6));
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len), chevM.clone()); m.material.map = t; m.rotation.x = -Math.PI / 2; if (!alongZ) m.rotation.z = Math.PI / 2; m.position.set(cx, 0.04, cz); scene.add(m);
+          for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(alongZ ? 0.12 : len, 0.03, alongZ ? len : 0.12), edgeM); e.position.set(cx + (alongZ ? sd * w / 2 : 0), 0.04, cz + (alongZ ? 0 : sd * w / 2)); scene.add(e); }
+          BOOST_PADS.push({ x0, x1, z0, z1, kind: 'strip', axis: alongZ ? 'z' : 'x' }); };
+        // a launch pad: a glowing ring that throws you up and forward (clears the waist-high cover and cars)
+        const launch = (cx, cz) => { if (!fitsC(cx - 1.6, cx + 1.6, cz - 1.6, cz + 1.6, 0.3)) return; const g = new THREE.Group();
+          const b = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.65, 0.16, 24), toon(0x2a2834)); b.position.y = 0.08; g.add(b);
+          const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.35, 24), edgeM); r.rotation.x = -Math.PI / 2; r.position.y = 0.17; g.add(r);
+          const c = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), new THREE.MeshBasicMaterial({ color: 0x2bf0ff })); c.rotation.x = -Math.PI / 2; c.position.y = 0.17; g.add(c);
+          g.position.set(cx, 0, cz); scene.add(g); BOOST_PADS.push({ x0: cx - 1.4, x1: cx + 1.4, z0: cz - 1.4, z1: cz + 1.4, kind: 'jump' }); };
+        sym((s) => {
+          const X = (x) => s * x, Z = (z) => s * z;
+          // --- the skyline: tall blocks around the edge keep everyone inside ---
+          for (const [x0, x1, z0, z1, h, st] of [[-R, -50, -R, -50, 26, 'glass'], [-38, -8, -R, -55, 20, 'concrete'], [8, 38, -R, -57, 16, 'brick'], [50, R, -R, -50, 28, 'glass'],
+            [50, R, -38, -24, 22, 'tile'], [55, R, -19, -7, 17, 'brick'], [58, R, -5, 5, 13, 'concrete'], [-R, -50, -38, -26, 18, 'brick'], [-R, -55, -21, -7, 24, 'glass']]) T(s, x0, x1, z0, z1, h, st, 0);
+          // --- inner blocks: one built-up with an alley cross, one open plaza with a dock and containers ---
+          T(s, -38, -26.5, -38, -24.5, 14, 'tile'); T(s, -21.5, -8, -38, -24.5, 11, 'brick'); T(s, -38, -8, -19.5, -7, 16, 'concrete'); // SW block, alley at z -24.5..-19.5 and x -26.5..-21.5
+          P(s, dumpster, -24, -31); crate(s, -24, -22); crate(s, -22.6, -22, 1.1);
+          dock(s, 30, -26); cont(s, 15, -31, false); cont(s, 22, -14, true); cont(s, 31, -12, false); crate(s, 13, -20); crate(s, 13, -18.6, 1.1); crate(s, 35, -35); // SE plaza
+          barrier(s, 20, -24, true); barrier(s, 12, -11, false); P(s, planter, 24, -35, 2.4, 1.2);
+          // --- the centre avenue (x -8..8) and the outer avenues (x 38..50): boost strips, jumpable cover every ~9 m ---
+          strip(0, Z(-27), 30, true); strip(X(44), Z(-24), 26, true); strip(X(-44), Z(-24), 26, true);
+          barrier(s, -4.5, -16, true, 3); barrier(s, 4.5, -36, true, 3); P(s, car, -5, -50, true); P(s, planter, 5, -22, 1.6, 1.6); crate(s, -5.2, -30);
+          barrier(s, 41, -16, true, 2.6); barrier(s, 47, -33, true, 2.6); crate(s, 47.5, -12); P(s, car, 40.5, -40, true);
+          barrier(s, -41, -34, true, 2.6); barrier(s, -47, -14, true, 2.6); crate(s, -40.5, -44); P(s, car, -47.5, -28, true);
+          for (const z of [-20, -40]) { P(s, lampPost, 7.4, z); P(s, lampPost, -7.4, z + 10); P(s, lampPost, 37.4, z + 5); P(s, lampPost, -37.4, z - 5); }
+          // --- the cross streets (z -7..7 middle, z -50..-38 south): strips the other way ---
+          strip(X(23), 0, 26, false); strip(X(-23), Z(-46), 26, false); strip(X(23), Z(-46), 26, false);
+          barrier(s, 14, -4.5, false, 3); barrier(s, 31, 4.5, false, 3); P(s, car, 46, -3, false); crate(s, 24, 5.2);
+          barrier(s, -16, -42, false, 2.6); barrier(s, -30, -50, false, 2.6); barrier(s, 16, -50, false, 2.6); barrier(s, 30, -42, false, 2.6); crate(s, -8, -52); crate(s, 24, -40);
+          dashes(X(8), X(38), 0, 0); dashes(X(-38), X(38), Z(-46), Z(-46)); dashes(0, 0, Z(-7), Z(-38)); dashes(X(44), X(44), Z(-7), Z(-38));
+          // --- launch pads at the crossings ---
+          launch(X(0), Z(-46)); launch(X(44), Z(-46)); launch(X(-44), Z(-46)); launch(X(44), 0); launch(X(13), Z(-13));
+          for (const [x0, x1, z0, z1] of [[-38, -8, -38, -7], [8, 38, -38, -7]]) { const a = box2(s, x0, x1, z0, z1); sidewalk(a[0], a[1], a[2], a[3]); }
+        });
+        // centre: a low round plinth with a launch pad on each side, the flag often lands near here
+        P(1, planter, 0, 0, 3.2, 3.2); launch(0, 7.5); launch(0, -7.5); crosswalk(0, -8, true, 14); crosswalk(0, 8, true, 14);
+        lots.length = 0;
+        for (const [x0, x1, z0, z1] of [[R, R + 3, -R - 3, R + 3], [-R - 3, -R, -R - 3, R + 3], [-R, R, R, R + 3], [-R, R, -R - 3, -R]]) colliders.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, h: 60, mapPiece: true }); // hard edge
+        BIG_BUILD = false; BIG_FIT = 62; mapCollect('expressway', mk2); mapReg.expressway.lots = []; mapReg.expressway.pads = BOOST_PADS.slice(padStart);
+      }
     }
   }
   for (const id of Object.keys(mapReg)) for (const c of mapReg[id].colliders) c.mapPiece = true;
@@ -2869,8 +2930,9 @@ function pickMap(mode) { // the map picked in the lobby, or random every match (
   const team = !!MODES[mode || match.mode || modeId]?.team; // team modes play on any map; the big map is only for them
   const want = (() => { try { return localStorage.getItem('deadair.mapPick'); } catch (e) { return null; } })();
   if (want && MAPS[want] && (team || !MAPS[want].big)) return want;
+  if (MODES[mode || match.mode || modeId]?.team === 'rush') return 'expressway'; // FLAG RUSH: the speed map unless you picked another
   let last = null; try { last = localStorage.getItem('deadair.lastMap'); } catch (e) { /* storage unavailable */ }
-  const ids = Object.keys(MAPS).filter((k) => k !== last && (team || !MAPS[k].big)), id = ids[(Math.random() * ids.length) | 0];
+  const ids = Object.keys(MAPS).filter((k) => k !== last && (team || !MAPS[k].big) && !MAPS[k].rush), id = ids[(Math.random() * ids.length) | 0];
   try { localStorage.setItem('deadair.lastMap', id); } catch (e) { /* storage unavailable */ }
   return id;
 }
@@ -2926,11 +2988,11 @@ function resetRound() {
   }
   document.body.classList.toggle('dronehunt', !!MODE().drones && match.state !== 'menu');
   if (MODE().drones && match.state !== 'menu') { // DRONE HUNT: no convict rival; a short count-in, then the swarms
-    swarmReset(); match.timer = 5;
-    match.intro = [{ t: 4.9, b: 'DRONE HUNT', hype: 0.5 }];
+    swarmReset(); match.timer = Math.max(5, (clipBuf.mo_drones?.duration || 0) + 2.6);
+    match.intro = [{ t: match.timer - 0.1, b: 'DRONE HUNT', hype: 0.5 }];
   }
   if (MODES[match.mode]?.team && match.state !== 'menu') { // TEAM MODES: one long match on the big map, a short count-in
-    match.timer = 6; match.intro = [{ t: 5.9, b: MODE().name, sub: `MINT VS PINK · ${sqRule().label}`, hype: 0.5, team: 'mint' }, { t: 3.4, b: '' }];
+    match.timer = Math.max(6, (clipBuf[MODE_OPENER[match.mode]]?.duration || 0) + 3); match.intro = [{ t: match.timer - 0.1, b: MODE().name, sub: `MINT VS PINK · ${sqRule().label}`, hype: 0.5, team: 'mint' }, { t: 3.4, b: '' }];
     sqStart();
   }
   if (NET.on) { NET.botHp = bot.hp; NET.tgt = null; }
@@ -3436,6 +3498,23 @@ function tryJump() {
   const run = Math.hypot(player.vel.x, player.vel.z); if (run > MOVE.walk + 0.5) { player.vel.x *= 1.12; player.vel.z *= 1.12; player.runJump = true; } // running jump: carry the speed further
   if (player.slide > 0) { player.slide = 0; player.crouch = false; player.vel.multiplyScalar(MOVE.slideJump); player.runJump = true; beatPop('SLIDE JUMP'); } // slide-jump: keeps the slide speed plus a kick
 }
+// OVERTIME EXPRESSWAY pads: a boost strip throws you into a fast slide along it (slide-jump out of it to keep the speed),
+// a launch pad sends you up and forward over the cover
+const padAt = (x, z) => { const L = mapReg[curMap]?.pads; if (L) for (const p of L) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p; return null; };
+function padBoost() {
+  const pd = padAt(player.pos.x, player.pos.z); if (!pd) return;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), sp = Math.hypot(player.vel.x, player.vel.z);
+  if (pd.kind === 'strip') {
+    const v = pd.axis === 'x' ? player.vel.x : player.vel.z, f = pd.axis === 'x' ? fx : fz, sg = Math.abs(v) > 1 ? Math.sign(v) : Math.abs(f) > 0.3 ? Math.sign(f) : 0; if (!sg) return;
+    player.slideDir = new THREE.Vector3(pd.axis === 'x' ? sg : 0, 0, pd.axis === 'z' ? sg : 0);
+    player.vel.copy(player.slideDir).multiplyScalar(Math.max(sp, 17)); player.slide = MOVE.slideT * 1.3; player.slideCd = player.slide + MOVE.slideCd; player.padT = 0.35;
+    beatPop('BOOST'); sfx('hop', 0.7);
+  } else {
+    const dir = sp > 2 ? new THREE.Vector3(player.vel.x / sp, 0, player.vel.z / sp) : new THREE.Vector3(fx, 0, fz);
+    player.vel.copy(dir).multiplyScalar(Math.max(sp, 11)); player.vy = 11.5; player.slide = 0; player.runJump = true; player.coyote = 0; player.padT = 0.6;
+    boostRing(player.pos, 0x2bf0ff); jumpSound(1.2); beatPop('LAUNCH'); addShake(0.03);
+  }
+}
 // slide: crouch while running = drop into a fast slide; otherwise it's a normal crouch toggle
 function slideOrCrouch() {
   const flat = Math.hypot(player.vel.x, player.vel.z);
@@ -3836,6 +3915,7 @@ function updatePlayer(dt) {
     if (wish.lengthSq() > 0.1) { const sp1 = Math.hypot(player.vel.x, player.vel.z), keep = Math.max(sp1, sp0 * (1 - dt * 0.15)); if (sp1 > 0.01) { player.vel.x *= keep / sp1; player.vel.z *= keep / sp1; } }
   }
   if (grounded) player.runJump = false;
+  player.padT = Math.max(0, (player.padT || 0) - dt); if (grounded && canMove && player.hp > 0 && !(player.padT > 0)) padBoost();
   tryJump();
   if (player.air && fwd > 0 && canMove && player.hp > 0 && !(player.slide > 0) && player.vy < 4) { // auto ledge grab: push forward into a wall in the air
     const dx = -Math.sin(player.yaw), dz = -Math.cos(player.yaw), L = ledgeAhead(player.pos, dx, dz, MOVE.climbUp);
@@ -6624,7 +6704,10 @@ MODE_ICON.drones = '<circle cx="32" cy="20" r="7" class="a"/><path d="M8 10h14M4
 MODES.tdm = { name: 'TEAM DEATHMATCH', jp: 'チームデスマッチ', ch: '05', tag: 'TEAMS · FIRST TO 30 KILLS', color: '#20e3b2', clock: Infinity, sd: 0, hp: MAX_HP, team: 'tdm',
   desc: 'MINT vs PINK on any map (BROADCAST DISTRICT is the big one). 4 vs 4 on the big map, 3 vs 3 on the others: you plus bot teammates, or you and a friend online. Every drop is a point; first team to 30 or the most after 8 minutes wins. Respawn in 5 seconds.' };
 MODES.ctf = { name: 'CAPTURE THE FLAG', jp: 'フラッグ戦', ch: '06', tag: 'TEAMS · FIRST TO 3 CAPTURES', color: '#ff7a1a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'ctf',
-  desc: 'Run into the PINK lot, grab their flag and bring it home while your own flag is safe. Touch your dropped flag to send it home. Play solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
+  desc: '3 vs 3. Run into the PINK lot, grab their flag and bring it home while your own flag is safe. You spawn a short run from your own flag, close enough to defend it. Touch your dropped flag to send it home. Solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
+MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'TEAMS · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush',
+  desc: '3 vs 3, everyone drops in somewhere random on the map. About a minute in, one flag lands at a random spot. First team to touch it wins. No carrying, no bases. Respawn in 5 seconds, somewhere random again.' };
+MODE_ICON.rush = '<path d="M32 36V6" class="w"/><path d="M32 7l18 6-18 6z" class="a"/><circle cx="10" cy="30" r="4" class="w"/><circle cx="54" cy="30" r="4" class="w"/><circle cx="20" cy="10" r="4" class="w"/>';
 MODE_ICON.tdm = '<circle cx="14" cy="14" r="6" class="a"/><circle cx="26" cy="22" r="6" class="a"/><circle cx="38" cy="14" r="6" class="w"/><circle cx="50" cy="22" r="6" class="w"/>';
 MODE_ICON.ctf = '<path d="M14 36V4" class="w"/><path d="M14 5l22 7-22 7z" class="a"/><path d="M50 36V14" class="w"/><path d="M50 15l-12 4 12 4z" class="w"/>';
 const DRONE_T = {
@@ -8178,7 +8261,7 @@ function mapPickSet(id, fromNet) {
   sel.onchange = () => { uiSound('click'); mapPickSet(sel.value); };
   sel.addEventListener('keydown', (e) => e.stopPropagation());
 }
-const NET_MODES = ['duel', 'gungame', 'waves', 'drones', 'tdm', 'ctf']; // modes that work online so far
+const NET_MODES = ['duel', 'gungame', 'waves', 'drones', 'tdm', 'ctf', 'rush']; // modes that work online so far
 let netMeSent = '';
 function netLobbyUI() { // the normal lobby, with an ONLINE strip and PLAY starting the online match
   const on = !!NET.conn?.open, bar = $('netBar'), pb = $('playBot');
@@ -8220,7 +8303,8 @@ addEventListener('pagehide', () => { netSend({ t: 'bye' }); });
 var SQ = { units: [], nid: 0, score: [0, 0], clock: 0, flags: [], feed: [], youK: 0, youD: 0, pResp: 0, pProt: 0, grid: null, gridMap: '', actors: [], know: [null, null], knowT: [0, 0],
   sendT: 0, qd: {}, mateDmg: 0, mateBy: 0, over: false, mateCarry: false, lastBy: null, first: false, markers: [] };
 const TEAM_COL = [0x20e3b2, 0xff2e93], TEAM_CSS = ['#20e3b2', '#ff2e93'], TEAM_NAME = ['MINT', 'PINK'];
-const TEAM_RULES = { tdm: { goal: 30, time: 480, label: 'FIRST TO 30' }, ctf: { goal: 3, time: 600, label: 'FIRST TO 3 CAPS' } };
+const TEAM_RULES = { tdm: { goal: 30, time: 480, label: 'FIRST TO 30' }, ctf: { goal: 3, time: 600, label: 'FIRST TO 3 CAPS' }, rush: { goal: 1, time: 360, label: 'GRAB THE FLAG' } };
+const RUSH_DELAY = 60, RUSH_COL = 0xffe03a, RUSH_CSS = '#ffe03a'; // FLAG RUSH: the flag lands this many seconds in
 const SQ_SPAWN = [[-8, -51], [-4, -52], [0, -51.5], [4, -52], [8, -51], [-15, -46], [15, -47], [-10, -41.5], [10, -41.5]]; // MINT lot; PINK = mirrored
 const SQ_FLAG_HOME = [new THREE.Vector3(0, 0, -47), new THREE.Vector3(0, 0, 47)];
 const SQ_PATROL = [[-31, -30], [-31, 0], [-31, 30], [0, -24], [0, 0], [0, 24], [31, -30], [31, 0], [31, 30], [14, -22], [-14, -22], [14, 22], [-14, 22], [21, 0], [-21, 0], [-28, -45], [28, 45], [33, -20], [-33, 20]];
@@ -8228,8 +8312,15 @@ const SQ_LANES = [-31, 0, 31];
 const TM = () => !!(MODES[match.mode]?.team) && match.state !== 'menu';
 const sqRule = () => TEAM_RULES[MODES[match.mode]?.team] || TEAM_RULES.tdm;
 const sqCTF = () => MODES[match.mode]?.team === 'ctf';
+const sqRush = () => MODES[match.mode]?.team === 'rush';
+const sqTDM = () => MODES[match.mode]?.team === 'tdm';
 const sqHost = () => !NET.on || NET.host;
-function sqSpawnPoint(team, k) { const L = SQ.base?.spawn?.[team]; if (L?.length) return L[k % L.length].clone(); const [x, z] = SQ_SPAWN[k % SQ_SPAWN.length]; return team ? new THREE.Vector3(-x, 0, -z) : new THREE.Vector3(x, 0, z); }
+function sqSpawnPoint(team, k) {
+  if (sqRush() && SQ.grid) return sqRandomSpawn(team);
+  const C = sqCTF() && SQ.base?.ctfSpawn?.[team]?.length ? SQ.base.ctfSpawn[team] : SQ.base?.spawn?.[team];
+  if (C?.length && match.state === 'playing' && SQ.grid) return sqSafeSpawn(team, C); // mid-match: never next to (or in sight of) an enemy
+  if (sqCTF() && SQ.base?.ctfSpawn?.[team]?.length) { const L = SQ.base.ctfSpawn[team]; return L[k % L.length].clone(); }
+  const L = SQ.base?.spawn?.[team]; if (L?.length) return L[k % L.length].clone(); const [x, z] = SQ_SPAWN[k % SQ_SPAWN.length]; return team ? new THREE.Vector3(-x, 0, -z) : new THREE.Vector3(x, 0, z); }
 
 // --- markers: a small team diamond over every convict (teammates show through walls) ---
 const sqMarkTex = canvasTex(64, 64, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w - 10, h / 2 - 6); g.lineTo(w / 2, h - 10); g.lineTo(10, h / 2 - 6); g.closePath(); g.fill(); g.strokeStyle = '#0a0812'; g.lineWidth = 5; g.stroke(); });
@@ -8242,14 +8333,16 @@ const sqFlagTex = canvasTex(64, 64, (g, w, h) => { g.setTransform(1, 0, 0, 1, 0,
 function sqMakeFlag(team) {
   const g = new THREE.Group(); g.userData.squad = true;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8), toon(0xd8d4e4)); pole.position.y = 1.2; g.add(pole);
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7, 6, 1), new THREE.MeshBasicMaterial({ color: TEAM_COL[team], side: THREE.DoubleSide }));
-  cloth.position.set(0.58, 2.0, 0); g.add(cloth); g.userData.cloth = cloth; g.userData.base = cloth.geometry.attributes.position.array.slice();
+  const col = team === 2 ? RUSH_COL : TEAM_COL[team];
+  const cm = toon(col); cm.side = THREE.DoubleSide; cm.emissive = new THREE.Color(col); cm.emissiveIntensity = 0.6;
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, FLAG_W - 1, FLAG_H - 1), cm); // vertices are written in world space by the cloth sim
+  cloth.frustumCulled = false; cloth.userData.squad = true; scene.add(cloth); g.userData.cloth = cloth; g.userData.sim = null;
   const tip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })); tip.position.y = 2.42; g.add(tip);
   scene.add(g);
-  const bc = new THREE.Sprite(new THREE.SpriteMaterial({ map: sqFlagTex, color: TEAM_COL[team], depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
+  const bc = new THREE.Sprite(new THREE.SpriteMaterial({ map: sqFlagTex, color: col, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
   bc.scale.setScalar(0.9); bc.renderOrder = 7; bc.userData.squad = true; scene.add(bc);
-  const home = (SQ.base?.home?.[team] || SQ_FLAG_HOME[team]).clone(); let pad = null;
-  if (!SQ.base?.big) { pad = new THREE.Group(); pad.userData.squad = true; // the small maps get a glowing pad under each flag
+  const home = team === 2 ? new THREE.Vector3() : (SQ.base?.home?.[team] || SQ_FLAG_HOME[team]).clone(); let pad = null;
+  if (!SQ.base?.big && team !== 2) { pad = new THREE.Group(); pad.userData.squad = true; // the small maps get a glowing pad under each flag
     const r = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.8, 32), new THREE.MeshBasicMaterial({ color: TEAM_COL[team] })); r.rotation.x = -Math.PI / 2; r.position.y = 0.035; pad.add(r);
     const d = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), new THREE.MeshBasicMaterial({ color: TEAM_COL[team], transparent: true, opacity: 0.12, depthWrite: false })); d.rotation.x = -Math.PI / 2; d.position.y = 0.03; pad.add(d);
     pad.position.copy(home); scene.add(pad); }
@@ -8273,9 +8366,9 @@ function sqBuildGrid() {
 // bases for the map in play: the big map has hand-placed lots; any other map gets a flag spot and spawns at each end,
 // found on the walk grid near the duel spawns (every map is point-symmetric, so both teams get the mirror image)
 function sqBases() {
-  const big = !!MAPS[curMap]?.big, G = SQ.grid, N = G.N;
+  const big = curMap === 'district', G = SQ.grid, N = G.N; // the district has hand-placed lots; every other map gets auto bases
   const snap = (x, z) => { const [i, j] = sqCell(x, z), k = sqNearWalk(i, j); return k < 0 ? new THREE.Vector3(x, 0, z) : new THREE.Vector3(-ARENA + (k % N + 0.5) * G.C, 0, -ARENA + (((k / N) | 0) + 0.5) * G.C); };
-  if (big) { SQ.base = { big, home: SQ_FLAG_HOME.map((v) => v.clone()), spawn: [SQ_SPAWN.map(([x, z]) => new THREE.Vector3(x, 0, z)), SQ_SPAWN.map(([x, z]) => new THREE.Vector3(-x, 0, -z))], patrol: SQ_PATROL.map(([x, z]) => new THREE.Vector3(x, 0, z)) }; return; }
+  if (big) { SQ.base = { big, home: SQ_FLAG_HOME.map((v) => v.clone()), spawn: [SQ_SPAWN.map(([x, z]) => new THREE.Vector3(x, 0, z)), SQ_SPAWN.map(([x, z]) => new THREE.Vector3(-x, 0, -z))], patrol: SQ_PATROL.map(([x, z]) => new THREE.Vector3(x, 0, z)) }; sqCtfSpawns(); return; }
   const e = ARENA - 5, home0 = snap(0, -e + 1), sp = [];
   const cands = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { if (!G.walk[j * N + i]) continue; const x = -ARENA + (i + 0.5) * G.C, z = -ARENA + (j + 0.5) * G.C;
     if (z > -e + 6 || z < -ARENA + 1.5 || Math.abs(x) > 14 || Math.hypot(x - home0.x, z - home0.z) < 3 || !sqWalkAt(-x, -z)) continue; cands.push(new THREE.Vector3(x, 0, z)); }
@@ -8284,6 +8377,50 @@ function sqBases() {
   if (!sp.length) sp.push(snap(SPAWNS[0].x, SPAWNS[0].z));
   const s = ARENA / BIG_HALF;
   SQ.base = { big, home: [home0, snap(-home0.x, -home0.z)], spawn: [sp, sp.map((p) => new THREE.Vector3(-p.x, 0, -p.z))], patrol: SQ_PATROL.map(([x, z]) => snap(x * s, z * s)) };
+  sqCtfSpawns();
+}
+// CAPTURE THE FLAG spawns: a short run from your own flag (not on top of it), on the way out toward the middle,
+// so you can still turn back and defend. Ring around the flag, kept on our own side and reachable on foot.
+function sqCtfSpawns() {
+  const G = SQ.grid, N = G.N, home = SQ.base.home[0], lo = SQ.base.big ? 12 : Math.max(7, ARENA * 0.28), hi = lo + (SQ.base.big ? 8 : 6), want = (lo + hi) / 2;
+  const cands = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { if (!G.walk[j * N + i]) continue; const x = -ARENA + (i + 0.5) * G.C, z = -ARENA + (j + 0.5) * G.C, d = Math.hypot(x - home.x, z - home.z);
+    if (d < lo || d > hi || z > home.z * 0.35 || !sqWalkAt(-x, -z)) continue;
+    cands.push([new THREE.Vector3(x, 0, z), Math.abs(d - want) + Math.abs(x) * 0.08 + (z < home.z ? 4 : 0)]); } // prefer in front of the flag, near the centre line
+  cands.sort((a, b) => a[1] - b[1]);
+  const out = [];
+  for (const [c] of cands) { if (out.length >= 6) break; if (!out.every((p) => p.distanceTo(c) > 3)) continue; const path = sqPath(c, home); if (path && path.length < 8) out.push(c); }
+  SQ.base.ctfSpawn = out.length >= 2 ? [out, out.map((p) => new THREE.Vector3(-p.x, 0, -p.z))] : null;
+}
+// FLAG RUSH: a random walkable spot that can reach the middle, well away from the other team if possible
+function sqRandomCell(tries = 40) {
+  const G = SQ.grid, N = G.N;
+  for (let n = 0; n < tries; n++) { const k = (Math.random() * N * N) | 0; if (!G.walk[k]) continue;
+    const p = new THREE.Vector3(-ARENA + (k % N + 0.5) * G.C, 0, -ARENA + (((k / N) | 0) + 0.5) * G.C); if (Math.abs(p.x) > ARENA - 3 || Math.abs(p.z) > ARENA - 3) continue; return p; }
+  return new THREE.Vector3(0, 0, 0);
+}
+function sqReach(p) { const c = SQ.base?.patrol?.[0] || new THREE.Vector3(); return p.distanceTo(c) < 2 || !!sqPath(p, c); }
+// spawn safety: score a spot by how far the nearest living enemy is and whether any enemy can see it
+function sqFoes(team) { const F = [];
+  if (team === 1) { if (player.hp > 0 && !(SQ.pResp > 0)) F.push(player.pos); if (NET.on && NET.conn && MATE.hp > 0 && !MATE.death) F.push(MATE.mesh.position); }
+  for (const u of SQ.units) if (!u.dead && u.team !== team) F.push(u.pos); return F; }
+function sqSpawnScore(p, foes) {
+  let near = 60, seen = false; const eye = sqEye(p, 1.4);
+  for (const f of foes) { const d = Math.hypot(f.x - p.x, f.z - p.z); if (d < near) near = d; if (!seen && d < 50 && sqLOS(sqEye(f, 1.5), eye)) seen = true; }
+  return Math.min(near, 30) - (seen ? 22 : 0) - (near < 14 ? 20 : 0) + Math.random() * 4;
+}
+function sqSafeSpawn(team, list) {
+  const foes = sqFoes(team); let best = null, bs = -1e9;
+  for (const c of list) { const sc = sqSpawnScore(c, foes); if (sc > bs) { bs = sc; best = c; } }
+  if (bs < 10) { // the usual spots are covered (someone is camping the base): look further back on our own side
+    const side = team === 0 ? -1 : 1;
+    for (let n = 0; n < 16; n++) { const p = sqRandomCell(); if (p.z * side < ARENA * 0.25 || !sqReach(p)) continue; const sc = sqSpawnScore(p, foes) - 3; if (sc > bs) { bs = sc; best = p; } } }
+  return (best || list[0]).clone();
+}
+function sqRandomSpawn(team) { // FLAG RUSH: anywhere on the map, as far from and as hidden from the other team as we can find
+  const foes = sqFoes(team); let best = null, bs = -1e9;
+  for (let n = 0; n < 16; n++) { const p = sqRandomCell(); if (!sqReach(p)) continue; const sc = sqSpawnScore(p, foes); if (sc > bs) { bs = sc; best = p; } if (sc > 26) break; }
+  return best || sqRandomCell();
 }
 const sqCell = (x, z) => { const G = SQ.grid; return [Math.max(0, Math.min(G.N - 1, Math.floor((x + ARENA) / G.C))), Math.max(0, Math.min(G.N - 1, Math.floor((z + ARENA) / G.C)))]; };
 const sqWalkAt = (x, z) => { const G = SQ.grid, [i, j] = sqCell(x, z); return G.walk[j * G.N + i] === 1; };
@@ -8371,7 +8508,7 @@ function sqPlace(u, p) {
 }
 function sqClear() {
   for (const u of SQ.units) { for (const c of [...u.mesh.children]) { if (c.userData?.mixer) rigDispose(c); } scene.remove(u.mesh); scene.remove(u.mark); }
-  for (const f of SQ.flags) { scene.remove(f.mesh); scene.remove(f.beacon); if (f.pad) scene.remove(f.pad); }
+  for (const f of SQ.flags) { scene.remove(f.mesh); scene.remove(f.beacon); scene.remove(f.mesh.userData.cloth); f.mesh.userData.cloth.geometry.dispose(); if (f.pad) scene.remove(f.pad); }
   for (const m of SQ.markers) scene.remove(m);
   SQ.units = []; SQ.flags = []; SQ.markers = []; SQ.feed = []; renderFeed();
   $('tmHud')?.classList.add('hidden');
@@ -8381,7 +8518,7 @@ function sqStart() {
   sqClear(); SQ.score = [0, 0]; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
   sqBuildGrid();
   bot.dead = true; bot.hp = 0; bot.death = null; botMesh.visible = false; match.respawnT = 0; // no duel rival in the team modes
-  const coopOn = NET.on && !!NET.conn, small = !SQ.base.big, mine = (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = small ? 3 : 4; // 3 v 3 on the small maps
+  const coopOn = NET.on && !!NET.conn, small = !SQ.base.big || !sqTDM(), mine = (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = small ? 3 : 4; // 3 v 3 on the small maps, and always in CTF / FLAG RUSH
   if (sqHost()) {
     let k = 2; for (let i = 0; i < mine; i++) SQ.units.push(sqNewUnit(0, k++));
     for (let i = 0; i < theirs; i++) SQ.units.push(sqNewUnit(1, i));
@@ -8391,6 +8528,7 @@ function sqStart() {
     if (NET.on && NET.host) netSend({ t: 'qr', u: SQ.units.map((u) => [u.id, u.team, u.fid, u.gun, netClean(u.name), u.k]) });
   } else if (NET.qroster) sqApplyRoster(NET.qroster);
   if (sqCTF()) SQ.flags = [sqMakeFlag(0), sqMakeFlag(1)];
+  SQ.rushT = RUSH_DELAY; if (sqRush()) { const f = sqMakeFlag(2); f.live = false; f.mesh.visible = f.beacon.visible = false; SQ.flags = [f]; }
   const sp = sqSpawnPoint(0, NET.on && !NET.host ? 1 : 0);
   player.pos.copy(sp); player.yaw = Math.PI; player.pitch = 0;
   if (coopOn) { const mp = sqSpawnPoint(0, NET.host ? 1 : 0); MATE.mesh.position.copy(mp); MATE.tgt = mp.clone(); MATE.death = null; }
@@ -8426,7 +8564,9 @@ function sqThink(u, A) {
   else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null; }
   // goal
   const ctf = sqCTF(), my = SQ.flags[u.team], their = SQ.flags[1 - u.team]; let goal = null, urgent = false;
-  if (ctf && their && their.carrier === u) { goal = my.home; urgent = true; }
+  const rf = sqRush() ? SQ.flags[0] : null;
+  if (rf?.live) { goal = rf.pos; urgent = true; } // FLAG RUSH: everyone races for the flag
+  else if (ctf && their && their.carrier === u) { goal = my.home; urgent = true; }
   else if (ctf && my && my.carrier && u.role !== 'attack') { goal = sqFlagCarrierPos(my.carrier); urgent = true; } // get our flag back
   else if (ctf && my && !my.carrier && my.pos.distanceTo(my.home) > 1 && u.pos.distanceTo(my.pos) < 40) { goal = my.pos; urgent = true; } // return the dropped flag
   else if (ctf && u.role === 'attack') { const c = their?.carrier; goal = c && sqTeamOf(c) === u.team ? sqFlagCarrierPos(c) : their?.pos; }
@@ -8445,14 +8585,14 @@ function sqUnitUpdate(u, dt, A) {
   u.prot = Math.max(0, u.prot - dt); u.repath -= dt; u.flinch = Math.max(0, u.flinch - dt);
   if ((u.think -= dt) <= 0) { u.think = 0.25; sqThink(u, A); }
   // movement
-  let want = new THREE.Vector3(), speed = D.speed * (u.urgent ? 1.05 : 1), face = null;
+  let want = new THREE.Vector3(), speed = D.speed * (u.urgent ? 1.05 : 1) * (padAt(u.pos.x, u.pos.z)?.kind === 'strip' ? 1.8 : 1), face = null;
   const t = u.tgt && u.tgt.alive ? u.tgt : null; if (u.tgt && !u.tgt.alive) u.tgt = null;
   const carrying = sqCTF() && SQ.flags[1 - u.team]?.carrier === u;
   if (t) {
     const to = t.pos.clone().sub(u.pos).setY(0), d = to.length(); to.divideScalar(d || 1); face = to;
     const S = D.style || BOT_STYLES.balanced, keep = styleRange(S, 15);
     if ((u.strafeT -= dt) <= 0) { u.strafeT = 0.6 + Math.random() * 1.1; if (Math.random() < 0.6) u.strafe *= -1; }
-    const push = carrying || (u.urgent && u.path) || (sqCTF() && u.role === 'attack' && u.path && d > 9);
+    const push = carrying || (u.urgent && u.path) || (sqRush() && SQ.flags[0]?.live && u.path && d > 6) || (sqCTF() && u.role === 'attack' && u.path && d > 9);
     if (push) { /* objective first: keep running, shoot on the move */ }
     else { want.set(-to.z * u.strafe, 0, to.x * u.strafe).multiplyScalar(0.75); if (d > keep + 4 || S.rush) want.addScaledVector(to, 0.8); else if (d < keep - 6) want.addScaledVector(to, -0.5); speed *= 0.72; }
   }
@@ -8522,7 +8662,7 @@ function squadDamage(u, dmg, head, point, dir) {
 function sqKill(u, by) {
   u.dead = true; u.hp = 0; u.respawn = 5; u.tgt = null; u.path = null; u.death = startDeath(u.mesh, u.yaw); u.mark.visible = false;
   const killerTeam = by === 'me' || by === 'mate' ? 0 : by?.team ?? 1 - u.team;
-  if (!sqCTF() && killerTeam !== u.team) SQ.score[killerTeam]++;
+  if (sqTDM() && killerTeam !== u.team) SQ.score[killerTeam]++;
   if (by === 'me') { SQ.youK++; stats.you.kills++; hype(0.6, 'mint'); sfx('boom', 0.5); if (!SQ.first) { SQ.first = true; wardenSay('ht_first_blood'); } }
   sqFeed(sqName(by), killerTeam, u.name, u.team);
   sqDropFlag(u);
@@ -8535,13 +8675,13 @@ function sqPlayerDied() { // you dropped (from endRound): respawn at your lot in
   banner('YOU DROPPED', `${by ? by.name + ' · ' : ''}BACK IN 5`);
   if (NET.on && !NET.host) { netSend({ t: 'qk', by: by?.id ?? -1 }); return; }
   if (NET.on) netSend({ t: 'qk', by: -2 });
-  if (!sqCTF()) SQ.score[1]++;
+  if (sqTDM()) SQ.score[1]++;
   sqFeed(by ? by.name : TEAM_NAME[1], 1, F().name, 0);
   sqDropFlag('me'); sqCheckWin();
 }
 function sqMateDied(byId) { // host: the friend dropped
   const by = SQ.units.find((u) => u.id === byId);
-  if (!sqCTF()) SQ.score[1]++;
+  if (sqTDM()) SQ.score[1]++;
   sqFeed(by ? by.name : TEAM_NAME[1], 1, sqName('mate'), 0); sqDropFlag('mate'); sqCheckWin();
 }
 function sqRespawnPlayer() {
@@ -8557,11 +8697,12 @@ function sqDropFlag(carrier) {
     sqBanner(`${TEAM_NAME[f.team]} FLAG DROPPED`, '', f.team);
   }
 }
-function sqBanner(b, sub, team) {
-  banner(b, sub); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); hype(0.6, team === 0 ? 'mint' : 'pink');
-  if (NET.on && NET.host) netSend({ t: 'qb', b, s: sub, tm: team });
+function sqBanner(b, sub, team, line) {
+  banner(b, sub); if (line) wardenSay(line, { urgent: line !== 'mo_taken' && line !== 'mo_captured' }); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); hype(0.6, team === 0 ? 'mint' : 'pink');
+  if (NET.on && NET.host) netSend({ t: 'qb', b, s: sub, tm: team, w: line || '' });
 }
 function sqFlags(dt, A) {
+  if (sqRush()) return sqRushFlag(dt, A);
   if (!sqCTF()) return;
   for (const f of SQ.flags) {
     if (f.carrier) {
@@ -8572,7 +8713,7 @@ function sqFlags(dt, A) {
       if (mine.carrier === null && mine.pos.distanceTo(mine.home) < 1 && f.pos.distanceTo(mine.home) < 2.6) {
         SQ.score[1 - f.team]++; f.carrier = null; f.pos.copy(f.home);
         if (c === 'me') { SQ.youCaps = (SQ.youCaps || 0) + 1; hype(1, 'mint'); }
-        sqBanner(`${TEAM_NAME[1 - f.team]} CAPTURED THE FLAG`, `${sqName(c)} · ${SQ.score[0]} – ${SQ.score[1]}`, 1 - f.team); sfx('boom', 0.9);
+        sqBanner(`${TEAM_NAME[1 - f.team]} CAPTURED THE FLAG`, `${sqName(c)} · ${SQ.score[0]} – ${SQ.score[1]}`, 1 - f.team, 'mo_captured'); sfx('boom', 0.9);
         sqCheckWin();
       }
       continue;
@@ -8582,9 +8723,75 @@ function sqFlags(dt, A) {
       if (!a.alive || Math.hypot(a.pos.x - f.pos.x, a.pos.z - f.pos.z) > 1.6 || Math.abs((a.pos.y || 0) - f.pos.y) > 2) continue;
       if (a.team === f.team) { if (f.pos.distanceTo(f.home) > 1) { f.pos.copy(f.home); f.dropT = 0; sqBanner(`${TEAM_NAME[f.team]} FLAG RETURNED`, sqName(a.key), f.team); } break; }
       if (SQ.flags.some((o) => o.carrier === a.key)) continue;
-      f.carrier = a.key; sqBanner(`${TEAM_NAME[a.team]} HAS THE ${TEAM_NAME[f.team]} FLAG`, sqName(a.key), a.team); sfx('rack', 1); break;
+      f.carrier = a.key; sqBanner(`${TEAM_NAME[a.team]} HAS THE ${TEAM_NAME[f.team]} FLAG`, sqName(a.key), a.team, f.team === 0 ? 'mo_taken' : null); sfx('rack', 1); break;
     }
   }
+}
+// FLAG RUSH: the flag lands at a random reachable spot after RUSH_DELAY; first team to touch it wins the match
+function sqRushPlace() {
+  const all = SQ.units.filter((u) => !u.dead).map((u) => u.pos).concat(player.hp > 0 ? [player.pos] : []);
+  let best = null, bestS = -1;
+  for (let n = 0; n < 20; n++) { const p = sqRandomCell(); if (!sqReach(p)) continue; const near = all.length ? Math.min(...all.map((q) => Math.hypot(q.x - p.x, q.z - p.z))) : 30;
+    const s = Math.min(near, 25) - Math.hypot(p.x, p.z) * 0.05; if (s > bestS) { best = p; bestS = s; } } // nobody already standing on it, mild pull to the middle
+  return best || sqRandomCell();
+}
+function sqRushFlag(dt, A) {
+  const f = SQ.flags[0]; if (!f) return;
+  if (!f.live) {
+    const was = SQ.rushT; SQ.rushT = Math.max(0, SQ.rushT - dt);
+    if (was > 10 && SQ.rushT <= 10) sqBanner('FLAG LANDS IN 10', '', 0, 'mo_flag10');
+    if (SQ.rushT <= 0) { f.home.copy(sqRushPlace()); f.pos.copy(f.home); f.live = true; sqBanner('THE FLAG IS DOWN', 'FIRST TEAM TO TOUCH IT WINS', 0, 'mo_flagdown'); sfx('boom', 0.8); }
+    return;
+  }
+  if (SQ.over) return;
+  for (const a of A) {
+    if (!a.alive || Math.hypot(a.pos.x - f.pos.x, a.pos.z - f.pos.z) > 1.6 || Math.abs((a.pos.y || 0) - f.pos.y) > 2.2) continue;
+    SQ.score[a.team] = 1; if (a.key === 'me') { SQ.youCaps = (SQ.youCaps || 0) + 1; }
+    sqBanner(`${TEAM_NAME[a.team]} GRABBED THE FLAG`, sqName(a.key), a.team); sfx('rack', 1); sqEnd(a.team, 'mo_rushwin'); return;
+  }
+}
+// flag cloth: a small verlet sim pinned to the pole, pushed by gusty wind and gravity, so it streams, droops and
+// lags behind when a runner carries it. Cheap: 11 x 7 points, 3 constraint passes.
+const FLAG_W = 11, FLAG_H = 7, FLAG_LEN = 1.1, FLAG_HT = 0.7;
+const _fv = new THREE.Vector3();
+function flagWind(t) { const a = 0.7 + Math.sin(t * 0.045) * 0.9, g = 4.6 + Math.max(-2.2, Math.sin(t * 0.63) * Math.sin(t * 1.71 + 1) * 2.6) + Math.sin(t * 0.21) * 0.8; return [Math.cos(a) * g, Math.sin(a) * g]; }
+function flagCloth(g, dt, t) {
+  const cl = g.userData.cloth, S = g.userData.scl = g.userData.scl || {}, sc = g.scale.x, N = FLAG_W * FLAG_H;
+  const dx = FLAG_LEN * sc / (FLAG_W - 1), dy = FLAG_HT * sc / (FLAG_H - 1), diag = Math.hypot(dx, dy);
+  g.updateMatrixWorld(true);
+  const pin = (j) => g.localToWorld(_fv.set(0.03, 2.35 - (j / (FLAG_H - 1)) * FLAG_HT, 0)); // pole edge, top to bottom
+  let sim = g.userData.sim, top = pin(0).clone();
+  if (!sim || sim.sc !== sc || top.distanceTo(sim.top) > 3) { // (re)build: hang the cloth straight out from the pole
+    sim = g.userData.sim = { p: new Float32Array(N * 3), o: new Float32Array(N * 3), sc, top: top.clone(), acc: 0 };
+    for (let j = 0; j < FLAG_H; j++) { const b = pin(j); for (let i = 0; i < FLAG_W; i++) { const k = (j * FLAG_W + i) * 3; sim.p[k] = b.x + i * dx; sim.p[k + 1] = b.y; sim.p[k + 2] = b.z; } }
+    sim.o.set(sim.p);
+  }
+  sim.top.copy(top);
+  const [wx, wz] = flagWind(t), P = sim.p, O = sim.o, h = 1 / 60;
+  sim.acc = Math.min(sim.acc + dt, 4 * h);
+  while (sim.acc >= h) { sim.acc -= h;
+    for (let j = 0; j < FLAG_H; j++) for (let i = 1; i < FLAG_W; i++) {
+      const k = (j * FLAG_W + i) * 3, fl = Math.sin(t * 9 + i * 0.85 - j * 0.3) * 0.9 + Math.sin(t * 4.3 + i * 0.5) * 0.6; // flutter rides along the cloth
+      const ax = wx * (1 + 0.25 * fl), az = wz * (1 + 0.25 * fl), ay = -2.4 + fl * 1.1;
+      for (let c = 0; c < 3; c++) { const v = (P[k + c] - O[k + c]) * 0.985; O[k + c] = P[k + c]; P[k + c] += v + (c === 0 ? ax : c === 1 ? ay : az) * h * h * 12; }
+    }
+    for (let it = 0; it < 3; it++) {
+      for (let j = 0; j < FLAG_H; j++) { const b = pin(j), k = j * FLAG_W * 3; P[k] = b.x; P[k + 1] = b.y; P[k + 2] = b.z; }
+      for (let j = 0; j < FLAG_H; j++) for (let i = 0; i < FLAG_W; i++) {
+        const a = j * FLAG_W + i;
+        if (i < FLAG_W - 1) flagLink(P, a, a + 1, dx, i === 0);
+        if (j < FLAG_H - 1) flagLink(P, a, a + FLAG_W, dy, i === 0);
+        if (i < FLAG_W - 1 && j < FLAG_H - 1) { flagLink(P, a, a + FLAG_W + 1, diag, i === 0); flagLink(P, a + 1, a + FLAG_W, diag, false); }
+      }
+    }
+  }
+  const pa = cl.geometry.attributes.position; pa.array.set(P); pa.needsUpdate = true; cl.geometry.computeVertexNormals();
+}
+function flagLink(P, a, b, rest, pinA) { // keep two cloth points at their rest distance (a pinned point never moves)
+  const ka = a * 3, kb = b * 3, x = P[kb] - P[ka], y = P[kb + 1] - P[ka + 1], z = P[kb + 2] - P[ka + 2], d = Math.sqrt(x * x + y * y + z * z) || 1e-6;
+  const pinB = (b % FLAG_W) === 0, f = (d - rest) / d;
+  if (pinA && pinB) return; const wa = pinA ? 0 : pinB ? 1 : 0.5, wb = pinB ? 0 : pinA ? 1 : 0.5;
+  P[ka] += x * f * wa; P[ka + 1] += y * f * wa; P[ka + 2] += z * f * wa; P[kb] -= x * f * wb; P[kb + 1] -= y * f * wb; P[kb + 2] -= z * f * wb;
 }
 function sqFlagVisuals(dt) {
   const t = performance.now() / 1000;
@@ -8592,10 +8799,9 @@ function sqFlagVisuals(dt) {
     const c = f.carrier, g = f.mesh;
     if (c) { const p = sqFlagCarrierPos(c), yaw = c === 'me' ? player.yaw + Math.PI : c === 'mate' ? MATE.yaw : c.yaw;
       g.visible = c !== 'me' || thirdPerson; g.position.set(p.x - Math.sin(yaw) * 0.35, (p.y || 0) + 0.3, p.z - Math.cos(yaw) * 0.35); g.rotation.y = yaw + Math.PI / 2; g.scale.setScalar(0.75); }
-    else { g.visible = true; g.position.copy(f.pos); g.rotation.y = t * 0.6; g.scale.setScalar(1); }
-    const cl = g.userData.cloth, pa = cl.geometry.attributes.position, b = g.userData.base; // slow, gentle wave
-    for (let i = 0; i < pa.count; i++) { const x = b[i * 3]; pa.array[i * 3 + 2] = Math.sin(t * 3 + x * 4) * 0.08 * (x + 0.55); } pa.needsUpdate = true;
-    f.beacon.position.set(g.position.x, (c ? sqFlagCarrierPos(c).y || 0 : 0) + 3.4, g.position.z); f.beacon.visible = c !== 'me';
+    else { g.visible = f.team !== 2 || !!f.live; g.position.copy(f.pos); g.rotation.y = 0; g.scale.setScalar(f.team === 2 ? 1.4 : 1); }
+    g.userData.cloth.visible = g.visible; if (g.visible) flagCloth(g, dt, t);
+    f.beacon.position.set(g.position.x, (c ? sqFlagCarrierPos(c).y || 0 : 0) + 3.4, g.position.z); f.beacon.visible = c !== 'me' && g.visible;
   }
 }
 // --- score, clock, win ---
@@ -8604,14 +8810,14 @@ function sqCheckWin() {
   const R = sqRule(), [a, b] = SQ.score;
   if (a >= R.goal || b >= R.goal || SQ.clock <= 0) sqEnd(a === b ? -1 : a > b ? 0 : 1);
 }
-function sqEnd(win) {
+function sqEnd(win, line) {
   if (SQ.over) return; SQ.over = true;
-  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score });
+  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '' });
   match.you = SQ.score[0]; match.bot = SQ.score[1];
   const won = win === 0; commitMatch(won); scoreMatch(won);
   match.state = 'matchEnd'; match.timer = 4; match.post = false; $('postMatch').classList.add('hidden'); deathTv(false);
   banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
-  hype(1, won ? 'mint' : 'pink'); wardenSay(won ? 'pg_win' : 'da_lose', { urgent: true });
+  hype(1, won ? 'mint' : 'pink'); wardenSay(line && clipBuf[line] ? line : won ? 'pg_win' : 'da_lose', { urgent: true });
 }
 // --- kill feed ---
 function sqFeed(a, at, b, bt) {
@@ -8622,6 +8828,8 @@ function renderFeed() { const el = $('tmFeed'); if (!el) return; el.innerHTML = 
 function sqHud() {
   const el = $('tmHud'); if (!el) return;
   let h = '';
+  if (sqRush()) { const f = SQ.flags[0], live = !!f?.live, m = Math.floor(SQ.rushT / 60), sc = Math.ceil(SQ.rushT % 60);
+    h += `<span style="--c:${RUSH_CSS}" class="${live ? 'hot' : ''}"><em>FLAG</em><b>${live ? `DOWN · ${Math.round(player.pos.distanceTo(f.pos))} M` : `LANDS IN ${sc === 60 ? m + 1 : m}:${String(sc === 60 ? 0 : sc).padStart(2, '0')}`}</b></span>`; }
   if (sqCTF()) for (const f of SQ.flags) { const st = f.carrier ? (sqTeamOf(f.carrier) === f.team ? 'HOME' : f.carrier === 'me' ? 'YOU HAVE IT' : 'TAKEN · ' + sqName(f.carrier)) : f.pos.distanceTo(f.home) > 1 ? `DROPPED · ${Math.ceil(f.dropT)}` : 'HOME';
     h += `<span style="--c:${TEAM_CSS[f.team]}" class="${st === 'HOME' ? '' : 'hot'}"><em>${TEAM_NAME[f.team]} FLAG</em><b>${st}</b></span>`; }
   if (SQ.pResp > 0) h += `<span class="resp"><em>RESPAWN</em><b>${Math.ceil(SQ.pResp)}</b></span>`;
@@ -8663,7 +8871,7 @@ function updateSquad(dt) {
   if (MATE.death && MATE.hp > 0) { MATE.death = null; resetPose(MATE.mesh); }
   sqFlagVisuals(dt);
   for (const e of SQ.feed) e.t -= dt; if (SQ.feed.length && SQ.feed[SQ.feed.length - 1].t <= 0) { SQ.feed.pop(); renderFeed(); }
-  if (curMap === 'district') { const px = player.pos.x, pz = player.pos.z; sun.position.set(px + 6, 30, pz + 4); sun.target.position.set(px, 0, pz); sun.target.updateMatrixWorld(); } // shadows follow you on the big map
+  if (MAPS[curMap]?.big) { const px = player.pos.x, pz = player.pos.z; sun.position.set(px + 6, 30, pz + 4); sun.target.position.set(px, 0, pz); sun.target.updateMatrixWorld(); } // shadows follow you on the big map
   sqHud();
 }
 // --- online co-op ---
@@ -8673,7 +8881,7 @@ function sqNet(dt) {
     if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
     const code = (c) => c === 'me' ? 'h' : c === 'mate' ? 'g' : c ? c.id : 0;
     netSend({ t: 'q', u: SQ.units.map((u) => [u.id, Math.round(u.pos.x * 10), Math.round(u.pos.z * 10), Math.round(u.yaw * 100), Math.round(u.hp), (u.dead ? 1 : 0) | (u.fireT > 0 ? 2 : 0), u.tgt ? code(u.tgt.key) : 0, Math.round(u.vel.x * 10), Math.round(u.vel.z * 10)]),
-      s: SQ.score, c: Math.round(SQ.clock), f: SQ.flags.map((f) => [code(f.carrier), Math.round(f.pos.x * 10), Math.round(f.pos.z * 10), Math.round(f.dropT)]) });
+      s: SQ.score, c: Math.round(SQ.clock), f: SQ.flags.map((f) => [code(f.carrier), Math.round(f.pos.x * 10), Math.round(f.pos.z * 10), Math.round(f.dropT), f.live ? 1 : 0]), r: Math.round((SQ.rushT || 0) * 10) });
   } else {
     if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
     const list = Object.entries(SQ.qd).map(([id, [d, h]]) => [+id, Math.round(d), h]); if (list.length) { netSend({ t: 'qd', u: list }); SQ.qd = {}; }
@@ -8693,7 +8901,8 @@ function sqGuestSnap(d) {
   }
   if (Array.isArray(d.s)) { SQ.score = [netNum(d.s[0]), netNum(d.s[1])]; }
   SQ.clock = netNum(d.c, SQ.clock);
-  (d.f || []).forEach((r, i) => { const f = SQ.flags[i]; if (!f) return; f.carrier = r[0] ? dec(r[0]) : null; f.pos.set(r[1] / 10, 0, r[2] / 10); f.dropT = netNum(r[3]); });
+  (d.f || []).forEach((r, i) => { const f = SQ.flags[i]; if (!f) return; f.carrier = r[0] ? dec(r[0]) : null; f.pos.set(r[1] / 10, 0, r[2] / 10); f.dropT = netNum(r[3]); if (f.team === 2) f.live = !!r[4]; });
+  if (sqRush()) SQ.rushT = netNum(d.r, SQ.rushT * 10) / 10;
 }
 function sqGuestMove(u, dt) {
   if (!u.net) return;
@@ -8713,8 +8922,8 @@ function sqOnNet(d) { // team-mode messages (both sides); returns true if handle
     case 'qd': if (NET.host && TM()) for (const r of d.u || []) { const u = SQ.units.find((x) => x.id === r[0]); if (u && u.team === 1) sqDamageUnit(u, Math.min(400, Math.max(0, netNum(r[1]))), !!r[2], 'mate'); } return true;
     case 'qk': if (!TM()) return true; MATE.death = startDeath(MATE.mesh, MATE.yaw); MATE.hp = 0; if (NET.host) sqMateDied(netNum(d.by, -1)); return true;
     case 'qe': if (!NET.host) { SQ.feed.unshift({ a: netClean(d.a), at: d.at ? 1 : 0, b: netClean(d.b), bt: d.bt ? 1 : 0, t: 5 }); SQ.feed.length = Math.min(SQ.feed.length, 4); renderFeed(); } return true;
-    case 'qb': if (!NET.host && TM()) { banner(netClean(d.b, 60), netClean(d.s, 60)); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); } return true;
-    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; sqEnd(netNum(d.w, -1)); } return true;
+    case 'qb': if (!NET.host && TM()) { banner(netClean(d.b, 60), netClean(d.s, 60)); if (MODE_LINES.has(d.w)) wardenSay(d.w, { urgent: d.w !== 'mo_taken' && d.w !== 'mo_captured' }); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); } return true;
+    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; sqEnd(netNum(d.w, -1), MODE_LINES.has(d.l) ? d.l : null); } return true;
   }
   return false;
 }
@@ -8768,7 +8977,8 @@ function tick() {
         if (e.team) hype(0.9, e.team);
       }
       if (!match.announced && match.round === 1) { // the Warden opens the match once, and is done before the fight starts
-        const id = clipBuf.ms_start1 && match.timer > clipBuf.ms_start1.duration + 0.6 ? 'ms_start1' : clipBuf.ms_start2 && match.timer > clipBuf.ms_start2.duration + 0.4 ? 'ms_start2' : null;
+        const mo = MODE_OPENER[match.mode], fits = (k, pad) => clipBuf[k] && match.timer > clipBuf[k].duration + pad;
+        const id = mo ? (fits(mo, 0.3) ? mo : null) : fits('ms_start1', 0.6) ? 'ms_start1' : fits('ms_start2', 0.4) ? 'ms_start2' : null; // never the 1v1 opener in a team or drone mode
         if (id) { match.announced = true; wardenSay(id, { urgent: true, start: true }); } else if (match.timer < 2.8) match.announced = true; // too late (voice still loading): skip it
       }
       if (match.timer <= 3) banner(match.timer > 0 ? String(Math.ceil(match.timer)) : '');
@@ -8832,8 +9042,8 @@ function lbInit() {
 function lbRefresh() {
   const f = F(), m = MODES[modeId], w = WEAPONS[wid()];
   { const sel = $('lbMap'); if (sel) { // the big map is only offered in the team modes (which can use every map)
-    let o = sel.querySelector('option[value="district"]'); if (!o) { o = document.createElement('option'); o.value = 'district'; o.textContent = MAPS.district.name + ' (BIG)'; sel.appendChild(o); }
-    o.hidden = o.disabled = !m.team; let p = 'random'; try { p = localStorage.getItem('deadair.mapPick') || 'random'; } catch (e) { /* storage unavailable */ }
+    for (const id of ['district', 'expressway']) { let o = sel.querySelector(`option[value="${id}"]`); if (!o) { o = document.createElement('option'); o.value = id; o.textContent = MAPS[id].name + (MAPS[id].rush ? ' (SPEED)' : ' (BIG)'); sel.appendChild(o); }
+      o.hidden = o.disabled = !m.team; } let p = 'random'; try { p = localStorage.getItem('deadair.mapPick') || 'random'; } catch (e) { /* storage unavailable */ }
     sel.value = MAPS[p] && (m.team || !MAPS[p].big) ? p : 'random'; sel.disabled = false; } }
   $('lbName').textContent = f.name; $('lbKind').textContent = ` ${f.kind.toUpperCase()} · ${f.crime || ''}`; $('lbTag').textContent = `INMATE #${f.inmate}`;
   $('lbModeCount').textContent = Object.keys(MODES).length; $('lbModeName').textContent = m.name; $('lbModeTag').textContent = m.tag; $('lbModePips').innerHTML = Object.keys(MODES).map((id) => `<i class="${id === modeId ? 'on' : ''}"></i>`).join(''); $('lbModeBtn').style.setProperty('--mc', m.color);
