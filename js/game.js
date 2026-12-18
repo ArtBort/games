@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=wcall3'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=wcall3'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=wcall3'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=wcall4'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=wcall4'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=wcall4'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -3098,7 +3098,7 @@ function resetRound() {
   if (nadesReady) { player.nades = NADE_COUNT; bot.nades = NADE_COUNT; bot.nadeCd = 4; clearNades(); }
   if (match.round === 1 || !MODE().waves) { player.stims = STIM.count; } player.stimJab = 0; player.stimHeal = 0; bot.stims = STIM.count; bot.stimHeal = 0; bot.stimCd = 0; // STIM PACKS
   player.pos.set(ps.x + (NET.on && coop() ? (NET.host ? -1.5 : 1.5) : 0), 0, ps.z); player.vel.set(0, 0, 0); player.down = false; player.ground = 0; player.camY = null; player.air = false;
-  bot.hp = MAX_HP; bot.dead = false; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
+  bot.hp = MAX_HP; bot.dead = false; bot.climb = null; bot.airV = null; bot.wallJumps = 0; bot.pos.set(bs.x, 0, bs.z); bot.yaw = bs.yaw === 0 ? Math.PI : 0;
   bot.target = null; bot.seeTime = 0; bot.cd = 0.5; bot.lastSeen = null;
   clearProjs();
   Object.assign(bot, { baseY: 0, blind: 0, tag: 0, glued: 0, stun: 0, kb: new THREE.Vector3(), ammo: botMag(), reload: 0, mode: 'hunt', think: 0, unseenT: 0, brave: Math.random(), burst: 0, vy: 0, hop: 0, slide: 0, slideJ: false, airV: null });
@@ -4371,6 +4371,13 @@ function updateBot(dt) {
     if (bot.slam > 0 && bot.kb.length() > 3 && Math.hypot(bot.pos.x - bx, bot.pos.z - bz) > 0.004) { bot.kb.set(0, 0, 0); wallSlam(); }
   }
   if (bot.stun > 0) { bot.stun -= dt; animateBody(botMesh, bot.anim || (bot.anim = {}), bot.kb && bot.kb.lengthSq() > 0.1 ? bot.kb : _zero3, dt, { twitch: Math.sin(performance.now() / 40) * 0.06 }); return; } // shocked/staggered: twitching in place
+  if (bot.climb) { // RUSHER CLIMB: pulling up onto a ledge (same timing as the player's climb)
+    const k = bot.climb; k.t += dt; const u = Math.min(1, k.t / (MOVE.climbT * 1.15));
+    bot.baseY = k.y0 + (k.top - k.y0) * Math.min(1, u * 1.25); if (u > 0.6) { const q = (u - 0.6) / 0.4; bot.pos.x = k.x0 + (k.x - k.x0) * q; bot.pos.z = k.z0 + (k.z - k.z0) * q; }
+    bot.vy = 0; bot.airV = null; bot.yaw = Math.atan2(k.x - k.x0, k.z - k.z0); botMesh.rotation.y = bot.yaw;
+    if (u >= 1) { bot.climb = null; bot.baseY = k.top; bot.wallJumps = 0; }
+    bot.pos.y = bot.baseY; animateBody(botMesh, bot.anim || (bot.anim = {}), _zero3, dt, { air: true }); return;
+  }
   const eye = botEye(), aim = playerAimPoint();
   const toPlayer = aim.clone().sub(eye), flat = toPlayer.clone().setY(0);
   const dist = toPlayer.length();
@@ -4500,6 +4507,7 @@ function updateBot(dt) {
   botMesh.rotation.y = bot.yaw;
   bot.leanA = (bot.leanA || 0) + ((bot.mode === 'lean' && !bot.dead ? bot.leanSide : 0) - (bot.leanA || 0)) * Math.min(1, dt * 9);
   if (!bot.dead) botMesh.rotation.z = -(bot.leanA || 0) * LEAN.botRoll;
+  if (S.rush) botParkour(dt, move, sees, dist, D, flat); // rushers close in with hops, wall kicks and climbs
   // move + collide (+ dodge hop)
   bot.pos.addScaledVector(move, dt);
   bot.pos.y = bot.baseY;
@@ -4522,6 +4530,40 @@ function updateBot(dt) {
   // simple walk animation
   const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3, pitch: Math.atan2(player.pos.y - bot.pos.y, Math.hypot(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z) + 0.01), heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
   bot.pos.y = bot.baseY + (bot.hop > 0 ? 0 : Math.max(0, bob));
+}
+// RUSHER PARKOUR (Bort 2026-12-17): when an aggressive bot comes for you it bunny-hops in, kicks off walls and climbs
+// straight up ledges/walls (jump + grab, same reach as the player) instead of walking the long way round.
+const _bpF = new THREE.Vector3();
+function botParkour(dt, move, sees, dist, D, flat) {
+  const closing = (sees || bot.mode === 'push' || bot.mode === 'hunt' || bot.mode === 'flank') && dist < 28 && player.hp > 0;
+  const air = bot.hop > 0 || bot.vy > 0, feet = _bpF.set(bot.pos.x, bot.baseY, bot.pos.z);
+  if (!air) bot.wallJumps = 0;
+  bot.pkCd = Math.max(0, (bot.pkCd || 0) - dt);
+  if (!closing || bot.slide > 0 || bot.blind > 0 || bot.stun > 0) return;
+  const ml = Math.hypot(move.x, move.z); if (ml < 0.5) return;
+  const dx = move.x / ml, dz = move.z / ml, wall = wallNear(feet, 0.3), into = wall && dx * -wall.nx + dz * -wall.nz > 0.45;
+  if (air) {
+    // grab a ledge in front and pull up
+    const L = ledgeAhead(feet, dx, dz, MOVE.climbUp);
+    if (L && into && bot.vy < 4) { bot.climb = { t: 0, y0: bot.baseY, top: L.top, x0: bot.pos.x, z0: bot.pos.z, x: L.x, z: L.z }; bot.slide = 0; sfx('hop', 0.5); dustPuff(new THREE.Vector3(L.x, L.top, L.z), 3, 0.12); return; }
+    // wall kick: bounce off the wall back toward you (twice per jump at most)
+    if (wall && into && !L && bot.vy < 3 && (bot.wallJumps || 0) < 2 && bot.pkCd <= 0) {
+      const f = flat.lengthSq() > 0.01 ? flat.clone().setY(0).normalize() : new THREE.Vector3(wall.nx, 0, wall.nz);
+      bot.vy = MOVE.wallJumpUp; bot.wallJumps = (bot.wallJumps || 0) + 1; bot.pkCd = 0.25;
+      bot.airV = new THREE.Vector3(wall.nx * MOVE.wallJumpOut * 0.8 + f.x * D.speed * 0.7, 0, wall.nz * MOVE.wallJumpOut * 0.8 + f.z * D.speed * 0.7);
+      dustPuff(new THREE.Vector3(bot.pos.x - wall.nx * PLAYER_R, bot.baseY + 1, bot.pos.z - wall.nz * PLAYER_R), 4, 0.14); sfx('hop', 0.45);
+    }
+    return;
+  }
+  if (bot.pkCd > 0) return;
+  // on foot, running into a wall it can get on top of (too tall to vault): jump for the ledge, then the grab above takes over
+  if (into) {
+    const L = ledgeAhead(feet, dx, dz, MOVE.climbUp + 1.25);
+    if (L && L.top - bot.baseY > 1.85) { bot.vy = MOVE.jump; bot.airV = move.clone().setLength(Math.max(ml, D.speed * 0.6)); bot.pkCd = 0.4; return; }
+    if (!L && sees && wall.c && Math.random() < dt * 4) { bot.vy = MOVE.jump * 0.95; bot.airV = move.clone().setLength(D.speed * 0.5); bot.pkCd = 0.3; return; } // too tall to climb: jump into it and wall-kick off
+  }
+  // bunny-hop in: unpredictable hops while closing the gap under fire
+  if (sees && dist > 3.5 && dist < 18 && Math.random() < dt * 1.3) { bot.vy = MOVE.jump * 0.92; bot.airV = move.clone().setLength(Math.max(ml, D.speed) * 1.1); bot.pkCd = 0.35; }
 }
 function botShoot(dist, aim, selfSpeed = 0) {
   const D = bot.diff;
@@ -4547,8 +4589,8 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (hit) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (bot.gk || 1) * (bot.waveK || 1) * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     if (NET.proxy) { stats.bot.hits++; player.hp -= dmg; if (head) NET.proxyHead = true; const ch = playerAimPoint(); bloodSpray(ch, ch.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7); return; } // co-op: this shot hit the friend
-    stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
-    player.hp -= dmg; player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head);
+    stats.bot.hits++; stats.bot.dmg += Math.min(player.hp + (player.shield || 0), dmg); if (head) stats.bot.heads++;
+    player.hp -= vestSoak(player, dmg, null); player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head); // ARMOR VEST soaks first (headshots too)
     hurtFlash(head); (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
@@ -4593,7 +4635,7 @@ function updateBroadcast(dt) {
   });
   if (match.sd) { // outside the closing broadcast zone: the collar shocks you
     if (player.hp > 0 && outside(player.pos, zone.r)) {
-      player.hp -= 14 * dt * (F().kind === 'Robot' ? 0.85 : 1) * (F().crimeId === 'pirate' ? 0.75 : 1); /* RIOT PLATING, SIGNAL JAMMER */ player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
+      player.hp -= vestSoak(player, 14 * dt * (F().kind === 'Robot' ? 0.85 : 1) * (F().crimeId === 'pirate' ? 0.75 : 1), null); /* RIOT PLATING, SIGNAL JAMMER */ player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
       if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); return; }
     }
     if (!NET.on && !bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
@@ -6738,7 +6780,7 @@ function vestSoak(who, dmg, point) { // shield takes the hit first; returns what
   const s = who.shield || 0; if (s <= 0 || dmg <= 0) return dmg;
   const took = Math.min(s, dmg); who.shield = s - took;
   if (who.shield <= 0) { who.shield = 0; sfx('vestBreak'); vestWear(who === player ? playerMesh : botMesh, false); if (point) { hitSparks(point, _UP, 14, VEST.col); starBurst(point, VEST.col, 0.6); } if (who === player) beatPop('SHIELD BROKEN'); }
-  else { sfx('vestHit', 0.8); if (point) hitSparks(point, _UP, 5, VEST.col); }
+  else { const now = performance.now(); if (now - (who.vestSfxT || 0) > 120) { who.vestSfxT = now; sfx('vestHit', 0.8); } if (point) hitSparks(point, _UP, 5, VEST.col); }
   if (who === player) vestHud();
   return dmg - took;
 }
