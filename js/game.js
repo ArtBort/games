@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=fix1'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=fix1'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=fix1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=tabs1'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=tabs1'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=tabs1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -4781,8 +4781,8 @@ const MODS = {
 };
 const GRIME_LVL = { fresh: 0, survivor: 1, scraped: 2 };
 const DECALS = [['none', 'NONE'], ['star', '★'], ['nosig', 'NO SIGNAL'], ['kana', 'デッド'], ['smile', 'SMILE'], ['e404', '404'], ['pardon', 'PARDON ME']];
-const CALL_A = ['STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL', 'SODA'];
-const CALL_B = ['RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH', 'DRIFT', 'CRASH', 'BOLT', 'HISS'];
+const CALL_A = ['STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL', 'SODA', 'ACID', 'AMP', 'ASH', 'BLACKOUT', 'BURN', 'CHALK', 'CINDER', 'CROOK', 'DUST', 'FERAL', 'FUSE', 'GRIT', 'HAZARD', 'IRON', 'JINX', 'LOCKDOWN', 'MERCY', 'MURK', 'NOISE', 'OZONE', 'PIRATE', 'PULSE', 'RIOT', 'SALT', 'SHIV', 'SIREN', 'SMOG', 'SNARL', 'SOOT', 'SPOOK', 'STRAY', 'SULFUR', 'TOXIC', 'VOLT', 'WRECK', 'ZERO'];
+const CALL_B = ['RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH', 'DRIFT', 'CRASH', 'BOLT', 'HISS', 'ANTENNA', 'BANDIT', 'BONES', 'BRUISER', 'CROW', 'DOG', 'FLY', 'GOBLIN', 'GRIN', 'HORNET', 'JACKAL', 'KNUCKLE', 'LIZARD', 'MAGPIE', 'MONGREL', 'PHANTOM', 'PUNK', 'RASCAL', 'ROACH', 'SHADE', 'SKULL', 'SNAKE', 'SPIDER', 'STITCH', 'TOOTH', 'VANDAL', 'VIPER', 'WASP', 'WEASEL', 'WIDOW', 'WOLF', 'ZOMBIE'];
 
 function randomCallsign() {
   const r = Math.random();
@@ -9587,7 +9587,7 @@ ctlText();
 
 $('stClear').onclick = () => { if ($('stClear').dataset.c !== '1') { $('stClear').dataset.c = '1'; $('stClear').textContent = 'CONFIRM CLEAR?'; setTimeout(() => { $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; }, 3000); return; }
   try { localStorage.removeItem(MLOG_KEY); localStorage.removeItem(PICK_KEY); localStorage.removeItem(MAPVOTE_KEY); } catch (e) { /* storage unavailable */ } $('stClear').dataset.c = ''; $('stClear').textContent = 'CLEAR LOG'; renderStatsView(); };
-document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); });
+document.querySelectorAll('#hub .hub-tabs button').forEach((b) => b.onclick = () => { uiSound('click'); hubOpen(b.dataset.s); lbTab(b.dataset.s === 'loadout' ? 'loadouts' : 'convict'); });
 // one tab system: the bar is always on top, any tab jumps straight to any other, ✕ / Esc / BACK all return to the lobby
 let lbCur = 'lobby';
 function lbTab(t) { lbCur = t; document.querySelectorAll('#lbBar .lb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); $('lbClose').hidden = t === 'lobby'; }
@@ -9605,8 +9605,9 @@ function lbCloseAll() {
 function lbOpen(t) {
   if (match.state !== 'menu') return;
   uiSound('click'); wakeAudio(); lbCloseAll();
-  if (t === 'weapons') { lo.browse = true; document.body.classList.add('wbrowse'); $('loadout').querySelector('.lo-head h2').innerHTML = 'ARSENAL <span>//</span> ALL WEAPONS'; openLoadout(); }
-  else if (t === 'convict' || t === 'loadout' || t === 'roster' || t === 'profile') { hubOpen(t === 'convict' ? 'look' : t === 'roster' ? 'look' : t); t = 'convict'; }
+  if (t === 'weapons' || t === 'gunlab') { lo.browse = true; document.body.classList.add('wbrowse'); $('loadout').querySelector('.lo-head h2').innerHTML = 'GUN LAB <span>//</span> BUILD & TUNE'; openLoadout(); t = 'gunlab'; }
+  else if (t === 'loadout' || t === 'loadouts') { hubOpen('loadout'); t = 'loadouts'; }
+  else if (t === 'convict' || t === 'roster' || t === 'profile') { hubOpen(t === 'profile' ? t : 'look'); t = 'convict'; }
   else { showLobby(); if (t === 'settings') $('settings').classList.remove('hidden'); else if (t === 'scores') openHS(); else if (t === 'stats') { renderStatsView(); $('statsView').classList.remove('hidden'); } }
   lbTab(t);
 }
