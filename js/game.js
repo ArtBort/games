@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab2'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=gunlab2'; // self-learning bot DNA (see BOT LEARNING below)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=nades1'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=nades1'; // self-learning bot DNA (see BOT LEARNING below)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -2317,6 +2317,27 @@ function boostRing(pos, color = 0x20e3b2) {
   m.rotation.x = -Math.PI / 2; m.position.set(pos.x, 0.03, pos.z);
   scene.add(m); fx.push({ obj: m, life: 0.35, max: 0.35, expand: 6 });
 }
+// GRENADE BLAST: a hot core and an orange fireball that swell fast and fade once (no flashing), dark smoke rising,
+// a floor shockwave, flying chunks and a scorch mark left on the ground until the round resets.
+const scorchMat = new THREE.MeshBasicMaterial({ color: 0x15121c, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+function blastFx(pos, size = 1) {
+  const c = pos.clone().setY(Math.max(0.5, pos.y + 0.3)), add = (geo, color, life, extra, blend) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: blend ? THREE.AdditiveBlending : THREE.NormalBlending }));
+    m.position.copy(c); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); scene.add(m); fx.push({ obj: m, life, max: life, ...extra }); return m;
+  };
+  add(new THREE.IcosahedronGeometry(1, 1), 0xfff1b8, 0.3, { blast: [0.3 * size, 1.7 * size] }, true); // white-hot core
+  add(new THREE.IcosahedronGeometry(1, 1), 0xff7a1a, 0.7, { blast: [0.5 * size, 2.9 * size], fade: 0.9 }); // fireball
+  for (let i = 0; i < 7; i++) { // smoke
+    const a = (i / 7) * Math.PI * 2, m = add(new THREE.IcosahedronGeometry(0.5 * size * (0.7 + Math.random() * 0.6), 0), i % 2 ? 0x2a2533 : 0x3b3542, 1.6 + Math.random() * 0.5, { expand: 0.9, fade: 0.85, drift: new THREE.Vector3(Math.cos(a) * 1.3, 1.4 + Math.random(), Math.sin(a) * 1.3) });
+    m.position.x += Math.cos(a) * 0.5; m.position.z += Math.sin(a) * 0.5;
+  }
+  for (let i = 0; i < 10; i++) { // chunks
+    const m = add(new THREE.TetrahedronGeometry(0.05 + Math.random() * 0.06), i % 3 ? 0x2a2630 : 0xffb347, 0.9, { vel: new THREE.Vector3((Math.random() - 0.5) * 12, 3 + Math.random() * 6, (Math.random() - 0.5) * 12) });
+    m.material.depthWrite = true;
+  }
+  boostRing(pos, 0xffb347); const r = fx[fx.length - 1]; r.max = r.life = 0.5; r.expand = 7;
+  if (pos.y < groundAt(pos.x, pos.z, pos.y + 0.5, 0.1, 1) + 0.6) { const d = groundSplat(pos.x, pos.z, 1.1 * size); d.material = scorchMat; d.position.y = groundAt(pos.x, pos.z, pos.y + 0.5, 0.1, 1) + 0.014; }
+}
 // Blood: a spray of droplets, splats left on the ground, and a pool that spreads under a body.
 const BLOOD = 0xb0001e, decals = [];
 const decalMat = new THREE.MeshBasicMaterial({ color: 0x7a0014, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -2355,6 +2376,8 @@ function updateFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt; f.obj.material.opacity = Math.max(0, f.life / f.max);
     if (f.expand) f.obj.scale.multiplyScalar(1 + dt * f.expand);
+    if (f.blast) { const k = 1 - Math.max(0, f.life) / f.max; f.obj.scale.setScalar(f.blast[0] + (f.blast[1] - f.blast[0]) * Math.pow(k, 0.35)); }
+    if (f.fade) f.obj.material.opacity *= f.fade;
     if (f.drift) f.obj.position.addScaledVector(f.drift, dt);
     if (f.vel) { f.obj.position.addScaledVector(f.vel, dt); f.vel.y -= 12 * dt; if (f.obj.position.y < 0.03) { f.obj.position.y = 0.03; f.vel.set(0, 0, 0); } }
     if (f.grow) { f.obj.scale.setScalar(Math.min(f.grow, f.obj.scale.x + dt * 0.5)); f.life = f.max; }
@@ -5745,8 +5768,8 @@ function smokeCloud(p) {
   scene.add(group); smokes.push({ group, c: new THREE.Vector3(p.x, 1.3, p.z), r: 0.1, t: 6, max: 6 });
 }
 function explode(p, dir) {
-  starBurst(p.clone().setY(Math.max(0.6, p.y)), 0xff8a1f, 1.6); boostRing(p, 0xff8a1f); dustPuff(p, 8, 0.32);
-  sfx('boom', 1.4); sfx('shot', 1.2);
+  blastFx(p, 0.8); dustPuff(p, 8, 0.32);
+  sfx('nadeBlast', Math.max(0.35, 1.2 - camera.position.distanceTo(p) / 45));
   splash(p, 3.6, 70, dir);
 }
 
@@ -9800,13 +9823,14 @@ function launchNade(type, from, vel, byBot) {
   nades.push({ type, mesh: m, pos: from.clone(), vel, fuse: NADES[type].fuse || 4, byBot, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, 0) });
   sfx('hop', 0.6);
 }
+const nadeVol = (p, r) => Math.max(0, 1 - camera.position.distanceTo(p) / r); // louder the closer it is to you
 function throwNade() {
   if (!canShoot() || player.hp <= 0 || !(player.nades > 0) || player.reload > 0 || match.state !== 'playing') return;
   player.nades--; updateHud(); if (match.mlog) match.mlog.nades[nadeId] = (match.mlog.nades[nadeId] || 0) + 1;
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const from = new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z).addScaledVector(dir, 0.5);
   const vel = dir.clone().multiplyScalar(17).add(new THREE.Vector3(0, 3.5, 0)).add(new THREE.Vector3(player.vel.x * 0.5, 0, player.vel.z * 0.5));
-  launchNade(nadeId, from, vel, false); botHeard(player.pos);
+  if (nadeId !== 'molotov') sfx('pinPull', 1); launchNade(nadeId, from, vel, false); botHeard(player.pos);
   player.recoil = Math.max(player.recoil, 0.3);
 }
 function clearNades() { for (const n of nades) scene.remove(n.mesh); nades.length = 0; }
@@ -9837,8 +9861,8 @@ function updateNades(dt) {
       _pr.set(n.pos, step.clone().normalize()); _pr.far = len + 0.1;
       const h = _pr.intersectObjects(solids, true)[0];
       if (h && h.face) {
-        impact = true; const nrm = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-        if (N.bounce) { n.vel.reflect(nrm).multiplyScalar(N.bounce); n.pos.copy(h.point).addScaledVector(nrm, 0.1); sfx('clang', 0.25); }
+        impact = true; nadeLanded(n); const nrm = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        if (N.bounce) { const sp = n.vel.length(); n.vel.reflect(nrm).multiplyScalar(N.bounce); n.pos.copy(h.point).addScaledVector(nrm, 0.1); if (sp > 2.5) sfx('clang', 0.25); }
         else n.pos.copy(h.point).addScaledVector(nrm, 0.1);
       } else n.pos.add(step);
     }
@@ -9847,11 +9871,15 @@ function updateNades(dt) {
     if (!n.byBot && SW() && swarmNearest(n.pos, 0.25)) impact = true;
     if (n.byBot && Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) < 0.5 && n.pos.y > player.pos.y && n.pos.y < player.pos.y + 2) impact = true;
     const g = groundAt(n.pos.x, n.pos.z, n.pos.y + 0.05, 0.1, 0.3);
-    if (n.pos.y < g + 0.09) { n.pos.y = g + 0.09; impact = true; if (N.bounce) { if (n.vel.y < -1.2) sfx('clang', 0.2); n.vel.y = Math.abs(n.vel.y) * N.bounce; n.vel.x *= 0.7; n.vel.z *= 0.7; } }
+    if (n.pos.y < g + 0.09) { n.pos.y = g + 0.09; impact = true; nadeLanded(n); if (N.bounce) { if (n.vel.y < -1.2) sfx('clang', 0.2); n.vel.y = Math.abs(n.vel.y) * N.bounce; n.vel.x *= 0.7; n.vel.z *= 0.7; } }
     n.mesh.position.copy(n.pos); n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.z += n.spin.y * dt;
     n.fuse -= dt;
     if ((N.fuse === 0 && impact) || (N.fuse > 0 && n.fuse <= 0) || n.pos.y < -5) { detonate(n); scene.remove(n.mesh); nades.splice(i, 1); }
   }
+}
+function nadeLanded(n) { // first touch down: a loud clunk you can't miss when it is near you (bounces after that just clang)
+  if (n.landed || n.type === 'molotov') return; n.landed = true;
+  const v = nadeVol(n.pos, 28); if (v > 0) sfx('nadeLand', 0.3 + 1.2 * v * v);
 }
 function hurtPlayer(dmg, from, big) {
   if (NET.proxy) { player.hp -= dmg; return; } // co-op: the enemy hit the friend
@@ -9868,7 +9896,7 @@ function detonate(n) {
   const p = n.pos.clone(), dir = new THREE.Vector3(0, 1, 0), pc = playerAimPoint();
   const pl = (r) => player.hp > 0 && pc.distanceTo(p) < r && !blocked(p.clone().setY(Math.max(p.y, 0.3)), pc);
   if (n.type === 'frag') {
-    starBurst(p.clone().setY(Math.max(0.6, p.y)), 0xff8a1f, 1.8); boostRing(p, 0xff8a1f); dustPuff(p, 10, 0.35); sfx('boom', 1.5); sfx('shot', 1.2); addShake(0.25);
+    blastFx(p, 1); dustPuff(p, 10, 0.35); sfx('nadeBlast', Math.max(0.35, 1.3 - camera.position.distanceTo(p) / 45)); addShake(Math.max(0.08, 0.45 - camera.position.distanceTo(p) / 30));
     if (n.byBot) { if (pl(5.5)) hurtPlayer(90 * (1 - 0.6 * pc.distanceTo(p) / 5.5), p, true); }
     else { splash(p, 5.5, 90, dir); if (pl(5.5)) hurtPlayer(45 * (1 - 0.6 * pc.distanceTo(p) / 5.5), p, false); }
   } else if (n.type === 'whiteout') {
@@ -9909,7 +9937,8 @@ function botMaybeThrow(dt, sees, dist) {
   const from = new THREE.Vector3(bot.pos.x, bot.baseY + 1.7, bot.pos.z);
   const dx = at.x - from.x, dz = at.z - from.z, dh = Math.hypot(dx, dz), T = Math.min(1.4, Math.max(0.5, dh / 14)), miss = (1 - D.track) * 2.5;
   const vel = new THREE.Vector3(dx / T + (Math.random() - 0.5) * miss, (at.y + 0.2 - from.y + 0.5 * 16 * T * T) / T, dz / T + (Math.random() - 0.5) * miss);
-  launchNade(t, from, vel, true);
+  const v = nadeVol(from, 35); if (t !== 'molotov' && v > 0) sfx('pinPull', 0.35 + 0.9 * v); // you hear the rival pull the pin, then it throws
+  setTimeout(() => { if (match.state === 'playing' && !bot.dead) launchNade(t, new THREE.Vector3(bot.pos.x, bot.baseY + 1.7, bot.pos.z), vel, true); }, t === 'molotov' ? 0 : 380);
 }
 window.__nadeStep = (dt) => updateNades(dt);
 lbRefresh();
