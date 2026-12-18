@@ -948,6 +948,9 @@
   /* TEAM MODES HUD: flag status, respawn count, kill feed */
   #tmHud { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; font-family: 'Chakra Petch', sans-serif; z-index: 3; }
   #tmHud.hidden, body:not(.teammode) #tmFeed { display: none; }
+  #flagArrow { position: absolute; top: 96px; left: 50%; width: 34px; height: 40px; transform-origin: 50% 50%; pointer-events: none; z-index: 3; filter: drop-shadow(0 2px 0 #0a0812); }
+  #flagArrow svg { width: 100%; height: 100%; display: block; } #flagArrow path { fill: #ffe03a; stroke: #0a0812; stroke-width: 3; stroke-linejoin: round; }
+  #flagArrow.hidden, body.racemode #ammo { display: none; }
   #tmHud span { display: flex; flex-direction: column; align-items: center; min-width: 104px; padding: 3px 12px; background: rgba(10,9,16,.78); border: 2px solid #f2ead833; border-top: 3px solid var(--c, #f2ead8); color: #f2ead8; line-height: 1.1; }
   #tmHud span.hot b { color: var(--c); } #tmHud span.resp { border-top-color: #ffe600; } #tmHud span.resp b { font-size: 20px; color: #ffe600; }
   #tmHud em { font-style: normal; font-size: 10px; opacity: .7; } #tmHud b { font-size: 14px; font-weight: 700; }
@@ -1104,13 +1107,14 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 <header class="lb-top" id="lbBar">
     <div class="lb-logo">DEAD AIR<small>デッド・エアー</small></div>
     <nav class="lb-tabs" aria-label="Lobby">
-      <button type="button" data-tab="lobby" class="on">LOBBY</button>
-      <button type="button" data-tab="convict" id="lbConvict">CONVICT</button>
-      <button type="button" data-tab="weapons" id="lbWeapons">WEAPONS</button>
-      <button type="button" data-tab="scores" id="openScores">HIGH SCORES</button>
+      <button type="button" data-tab="lobby" class="on">PLAY</button>
+      <button type="button" data-tab="convict" id="lbConvict">CHARACTER</button>
+      <button type="button" data-tab="loadouts" id="lbLoadouts">LOADOUTS</button>
+      <button type="button" data-tab="gunlab" id="lbWeapons">GUN LAB</button>
+      <button type="button" data-tab="scores" id="openScores">LEADERBOARD</button>
       <button type="button" data-tab="settings" id="openSettings">SETTINGS</button>
     </nav>
-    <button type="button" id="lbClose" hidden title="Back to lobby (Esc)">✕ LOBBY</button>
+    <button type="button" id="lbClose" hidden title="Back to Play (Esc)">✕ BACK</button>
   </header>
 <div id="menu" class="lobby">
 <canvas id="lbModel" width="2" height="2" hidden></canvas>
@@ -1137,7 +1141,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
     <p id="npMsg">Host a room and send the code to your friend, or type their code to join.</p>
     <div class="np-btns"><button type="button" id="npStart" hidden>START MATCH ▶</button><button type="button" id="npClose">CLOSE</button></div>
   </div>
-  <div id="hiscores" class="hidden" role="dialog" aria-label="High scores"><h3>HIGH SCORES</h3><nav id="hsTabs"></nav><div id="hsList"></div><p class="hs-how">Score = damage + 50 per headshot + 500 per round or wave won + a win bonus, times the rival level (Easy ×1, Normal ×1.5, Hard ×2).</p></div>
+  <div id="hiscores" class="hidden" role="dialog" aria-label="Leaderboard"><h3>LEADERBOARD</h3><nav id="hsTabs"></nav><div id="hsList"></div><p class="hs-how">Score = damage + 50 per headshot + 500 per round or wave won + a win bonus, times the rival level (Easy ×1, Normal ×1.5, Hard ×2).</p></div>
   <div id="statsView" class="hidden" role="dialog" aria-label="Match stats"><h3>MATCH STATS <small id="stCount"></small></h3><div class="st-btns"><button type="button" id="stBack">◀ SETTINGS</button><button type="button" id="stJson">DOWNLOAD JSON</button><button type="button" id="stCsv">DOWNLOAD CSV</button><button type="button" id="stClear">CLEAR LOG</button></div><p id="stMsg" class="hs-how"></p><div id="stBody"></div></div>
   <div id="settings" class="hidden">
     <nav id="stTabs"><button type="button" data-stab="general" class="on">GENERAL</button><button type="button" data-stab="controls">CONTROLS</button></nav>
@@ -1183,7 +1187,7 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 <div id="hud" class="hidden">
   <div id="deathTv"><canvas id="deathNoise" width="200" height="112"></canvas><div class="dtv-scan"></div><div class="dtv-black"></div></div>
   <div id="bug">● LIVE</div>
-  <div id="ggHud" class="hidden"></div><div id="swHud" class="hidden"></div><div id="tmHud" class="hidden"></div><div id="tmFeed"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
+  <div id="ggHud" class="hidden"></div><div id="swHud" class="hidden"></div><div id="tmHud" class="hidden"></div><div id="flagArrow" class="hidden"><svg viewBox="0 0 40 48"><path d="M20 2 L37 30 L25 26 L25 46 L15 46 L15 26 L3 30 Z"/></svg></div><div id="tmFeed"></div><div id="mapToast" class="hidden"></div><div id="score"><div class="you"><span id="youName">YOU</span> <span id="sYou">0</span></div><div class="round" id="roundLbl">ROUND 1</div><div class="bot"><span id="sBot">0</span> <span id="botName">VOLT</span></div></div>
   <div id="hitDirs"></div>
 <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="sightRet"><i></i></div>
@@ -1224,6 +1228,6 @@ label.vol output { width: 3.2em; text-align: right; font-family: "Share Tech Mon
 </div>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="js/game.js?v=fix1"></script>
+<script type="module" src="js/game.js?v=steps2"></script>
 </body>
 </html>
