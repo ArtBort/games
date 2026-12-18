@@ -35,15 +35,11 @@ L = {
   'p_mochi_drop': 'Mochi Drop!', 'p_gasket': 'Gasket!', 'p_shutter': 'Shutter!', 'p_pixie_tape': 'Pixie Tape!',
   'p_shellback': 'Shellback!', 'p_unit_404': 'Unit four oh four!', 'p_no-name': 'No name!',
 }
-WORDS = [  # keep in sync with CALL_A + CALL_B in js/game.js
-  'STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL',
-  'SODA', 'ACID', 'AMP', 'ASH', 'BLACKOUT', 'BURN', 'CHALK', 'CINDER', 'CROOK', 'DUST', 'FERAL', 'FUSE', 'GRIT', 'HAZARD', 'IRON', 'JINX',
-  'LOCKDOWN', 'MERCY', 'MURK', 'NOISE', 'OZONE', 'PIRATE', 'PULSE', 'RIOT', 'SALT', 'SHIV', 'SIREN', 'SMOG', 'SNARL', 'SOOT', 'SPOOK', 'STRAY',
-  'SULFUR', 'TOXIC', 'VOLT', 'WRECK', 'ZERO', 'RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH',
-  'DRIFT', 'CRASH', 'BOLT', 'HISS', 'ANTENNA', 'BANDIT', 'BONES', 'BRUISER', 'CROW', 'DOG', 'FLY', 'GOBLIN', 'GRIN', 'HORNET', 'JACKAL', 'KNUCKLE',
-  'LIZARD', 'MAGPIE', 'MONGREL', 'PHANTOM', 'PUNK', 'RASCAL', 'ROACH', 'SHADE', 'SKULL', 'SNAKE', 'SPIDER', 'STITCH', 'TOOTH', 'VANDAL', 'VIPER',
-  'WASP', 'WEASEL', 'WIDOW', 'WOLF', 'ZOMBIE']
-SAY = {'LO-FI': 'Low fi', 'BYTE': 'Bite'}
+# callsign words come straight from CALL_A / CALL_B in js/game.js, so new words get clips on the next run
+import re
+_src = open(os.path.join(os.path.dirname(__file__), '..', 'js', 'game.js'), encoding='utf8').read()
+WORDS = [w for k in ('CALL_A', 'CALL_B') for w in re.findall(r"'([^']+)'", re.search(k + r" = \[(.*?)\];", _src).group(1))]
+SAY = {'LO-FI': 'Low fi', 'BYTE': 'Bite'}  # spoken spellings where Piper needs help
 for w in WORDS: L['w_' + w.lower()] = (SAY.get(w, w.title())) + '!'
 ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
 TENS = {20: 'twenty', 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 70: 'seventy', 80: 'eighty', 90: 'ninety'}
