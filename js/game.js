@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=train2'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=train2'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=train2'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=fix1'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=fix1'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=fix1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -4405,7 +4405,7 @@ function updateBot(dt) {
   bot.hop = bot.baseY - bg > 0.02 ? bot.baseY - bg : 0;
   // unstick
   bot.stuckT += dt; bot.vestCd = Math.max(0, (bot.vestCd || 0) - dt);
-  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; bot.vestCd = 6; } // stuck: forget the vest for a while too, or it walks into the same wall again bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
+  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; bot.vestCd = 6; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; } // stuck: also forget the vest for a while, or it walks into the same wall again
   // simple walk animation
   const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3, pitch: Math.atan2(player.pos.y - bot.pos.y, Math.hypot(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z) + 0.01), heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
   bot.pos.y = bot.baseY + (bot.hop > 0 ? 0 : Math.max(0, bob));
@@ -6580,7 +6580,7 @@ function vestSpots() { // two ground spots either side of the line between the s
   });
 }
 function vestReset() {
-  for (const v of vests) scene.remove(v.g); vests.length = 0;
+  for (const v of vests) scene.remove(v.g); freeTree(...vests.map((v) => v.g)); vests.length = 0;
   player.shield = 0; bot.shield = 0; vestWear(playerMesh, false); vestWear(botMesh, false); vestHud();
   if (!vestOn() || !document.body.classList.contains('ingame')) return;
   for (const p of vestSpots()) {
@@ -6635,7 +6635,7 @@ function updateVests(dt) {
     if (player.hp > 0 && (player.shield || 0) < VEST.shield && near(player.pos)) { vestGive(player, v); continue; }
     if (!bot.dead && (bot.shield || 0) < VEST.shield && near(bot.pos)) { vestGive(bot, v); continue; }
     // the rival goes for a free vest when it has lost track of you
-    if (!bot.dead && !(bot.shield > 0) && bot.mode === 'hunt' && (bot.unseenT || 0) > 1 && !(bot.vestCd > 0) && bot.pos.distanceTo(v.g.position) < 16 && reachable(v.g.position)) { // only a vest it can walk straight to (it has no path-finding) bot.mode = 'flank'; bot.target = v.g.position.clone(); }
+    if (!bot.dead && !(bot.shield > 0) && bot.mode === 'hunt' && (bot.unseenT || 0) > 1 && !(bot.vestCd > 0) && bot.pos.distanceTo(v.g.position) < 16 && reachable(v.g.position)) { bot.mode = 'flank'; bot.target = v.g.position.clone(); } // only a vest it can walk straight to (no path-finding)
   }
 }
 // ---------- GUN LAB: build your own junk gun ----------
