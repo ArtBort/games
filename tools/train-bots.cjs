@@ -11,30 +11,28 @@ async function page(b) {
   await p.goto(`http://localhost:${PORT}/index.html?train`); await p.waitForFunction(() => window.__dustline?.step, null, { timeout: 120000 }); await p.waitForTimeout(2000);
   return p;
 }
+const CKPT = path.join(require('os').tmpdir(), 'deadair-train-ckpt.json'); // resume after a crash: rerun the same command
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
-  const pages = await Promise.all(Array.from({ length: WORKERS }, () => page(b)));
-  // each worker evolves its own population in chunks; the page is reloaded between chunks (rig meshes pile up otherwise)
-  const CHUNK = 100, reload = async (p) => { await p.goto(`http://localhost:${PORT}/index.html?train`); await p.waitForFunction(() => window.__dustline?.step, null, { timeout: 120000 }); await p.waitForTimeout(1500); };
-  const runs = await Promise.all(pages.map(async (p, i) => {
-    let state = null, res = null, done = 0; const want = Math.ceil(ROUNDS / WORKERS);
-    while (done < want) {
-      const n = Math.min(CHUNK, want - done);
-      res = await p.evaluate(async ({ n, i, state, done }) => { const T = await import('/tools/bot-trainer.js'); return T.train({ rounds: n, state, log: (m) => console.log(`[train] w${i} +${done} ${m}`) }); }, { n, i, state, done });
-      state = res.state; done += n; await reload(p);
-    }
-    return res;
-  }));
-  const cands = runs.flatMap((r) => r.members.filter((m) => m.n >= 2).sort((a, b) => b.fit - a.fit).slice(0, 2));
+  // The browser is relaunched for every chunk of rounds: GPU memory for rival bodies piles up in the shared GPU process otherwise.
+  const CHUNK = 60, want = Math.ceil(ROUNDS / WORKERS);
+  const inChunk = async (fn) => { for (let tries = 0; ; tries++) { const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--js-flags=--expose-gc'] });
+    try { const pages = await Promise.all(Array.from({ length: WORKERS }, () => page(b))); return await Promise.all(pages.map(fn)); } catch (e) { if (tries >= 2) throw e; console.log('chunk failed, retrying:', e.message.split('\n')[0]); } finally { await b.close().catch(() => {}); } } };
+  let ck = fs.existsSync(CKPT) ? JSON.parse(fs.readFileSync(CKPT, 'utf8')) : null;
+  if (!ck || ck.rounds !== ROUNDS || ck.workers !== WORKERS) ck = { rounds: ROUNDS, workers: WORKERS, done: 0, states: Array(WORKERS).fill(null), runs: null, evals: [] };
+  while (ck.done < want) {
+    const n = Math.min(CHUNK, want - ck.done);
+    ck.runs = await inChunk((p, i) => p.evaluate(async ({ n, i, state, done }) => { const T = await import('/tools/bot-trainer.js'); return T.train({ rounds: n, state, log: (m) => console.log(`[train] w${i} +${done} ${m}`) }); }, { n, i, state: ck.states[i], done: ck.done }));
+    ck.states = ck.runs.map((r) => r.state); ck.done += n; fs.writeFileSync(CKPT, JSON.stringify(ck));
+  }
+  const runs = ck.runs;
+  const cands = runs.flatMap((r) => r.members.filter((m) => m.n >= 1).sort((a, b) => b.fit - a.fit).slice(0, 2));
   const list = [{ id: 'DEFAULT', g: {} }, ...cands.map((m, i) => ({ id: 'T' + i, g: m.g }))];
   const per = Math.ceil(EVAL / WORKERS);
-  const evals = await Promise.all(pages.map(async (p, i) => {
-    const all = []; for (let done = 0; done < per; done += CHUNK) {
-      all.push(...await p.evaluate(async ({ list, n, i }) => { const T = await import('/tools/bot-trainer.js'); return T.evaluate(list, { rounds: n, log: (m) => console.log(`[train] w${i} ${m}`) }); }, { list, n: Math.min(CHUNK, per - done), i }));
-      await reload(p);
-    }
-    return all;
-  }));
+  while (ck.evals.length * Math.min(CHUNK, per) < per) {
+    const res = await inChunk((p, i) => p.evaluate(async ({ list, n, i }) => { const T = await import('/tools/bot-trainer.js'); return T.evaluate(list, { rounds: n, log: (m) => console.log(`[train] w${i} ${m}`) }); }, { list, n: Math.min(CHUNK, per), i }));
+    ck.evals.push(res.flat()); fs.writeFileSync(CKPT, JSON.stringify(ck));
+  }
+  const evals = ck.evals;
   const tot = {}; for (const e of evals) for (const m of e) { const t = (tot[m.id] = tot[m.id] || { id: m.id, g: m.g, n: 0, fit: 0, w: 0 }); t.n += m.n; t.fit += (m.fit || 0) * m.n; t.w += (m.winRate || 0) * m.n; }
   const res = Object.values(tot).map((t) => ({ id: t.id, g: t.g, n: t.n, fit: +(t.fit / t.n).toFixed(3), winRate: +(t.w / t.n).toFixed(3) })).sort((a, b) => b.fit - a.fit);
   console.log(JSON.stringify(res.map(({ g, ...r }) => r)));
@@ -44,5 +42,5 @@ async function page(b) {
     g: best.fit > def.fit ? best.g : null, trained: { fit: best.fit, winRate: best.winRate, n: best.n }, def: { fit: def.fit, winRate: def.winRate, n: def.n }, hist };
   fs.writeFileSync(path.join(ROOT, 'js/trained-dna.js'), `// Best bot DNA from bot-vs-bot training (written by tools/train-bots.cjs). g: null = training found nothing better than the default.\nexport const TRAINED = ${JSON.stringify(out, null, 1)};\n`);
   console.log(best.fit > def.fit ? `trained DNA wins: ${best.fit} vs default ${def.fit}` : `no improvement over default (${best.fit} vs ${def.fit}); g left null`);
-  await b.close(); srv.close();
+  fs.unlinkSync(CKPT); srv.close();
 })();

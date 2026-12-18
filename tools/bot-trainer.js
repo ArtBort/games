@@ -75,6 +75,7 @@ function playRound(diff) {
     if (G.match.you !== y0 || G.match.bot !== b0) break;
   }
   G.player.mouseDown = false; G.touch.mx = G.touch.my = 0;
+  window.gc?.(); // free the old rival's body now (canvas textures pile up between lazy GCs and crash the page)
   return { style: p.style, botWon: G.match.bot !== b0, t };
 }
 
