@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=steps4'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=steps4'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=steps4'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=steps5'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=steps5'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=steps5'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
