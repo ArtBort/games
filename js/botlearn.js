@@ -19,7 +19,15 @@ export const GENES = { // name: [min, max, plain-words label when higher, when l
   lean:      [0.5, 1.6, 'leans round corners more', 'leans less'],
   slide:     [0.5, 1.8, 'slides more', 'slides less'],
 };
-const GENE_IDS = Object.keys(GENES);
+export const SQUAD_GENES = { // TDM / CTF / FLAG RUSH enemy squads: one DNA for the whole team, scored per match
+  keep:   [0.6, 1.6, 'fights from further away', 'fights up close'],
+  strafe: [0.5, 1.8, 'strafes in longer runs', 'changes direction faster'],
+  chase:  [0.4, 1.8, 'closes in harder', 'holds its ground'],
+  hunt:   [0.4, 2.0, 'hunts you down longer', 'gives up the chase sooner'],
+  intel:  [0.4, 2.0, 'shares your position longer', 'acts on its own'],
+  attack: [0.5, 1.6, 'sends more attackers', 'keeps more defenders'],
+  post:   [0.5, 1.8, 'defends further out', 'defends close to the flag'],
+};
 export const POP = 6, TRIALS = 2, CONTROL_EVERY = 6, WINDOW = 60, HIST_MAX = 200;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -30,12 +38,13 @@ export function fitness(r) { // 0..1: half for the round win, a quarter each for
   return { f: 0.5 * (r.botWon ? 1 : 0) + 0.25 * dealt + 0.25 * (1 - taken), dealt, taken };
 }
 
-export function createLearner({ load = () => null, save = () => {}, rng = Math.random, pop = POP, trials = TRIALS, controlEvery = CONTROL_EVERY, start = null, fixed = null } = {}) {
+export function createLearner({ genes = GENES, load = () => null, save = () => {}, rng = Math.random, pop = POP, trials = TRIALS, controlEvery = CONTROL_EVERY, start = null, fixed = null } = {}) {
   // pop/trials/controlEvery: population size, rounds per member before a new generation, default-DNA round spacing (0 = never)
   // start: genes the first generation grows from (e.g. bot-vs-bot trained DNA) · fixed: [{id, g}] played in turn, never evolved (evaluation)
   const gauss = () => { let u = 0, v = 0; while (!u) u = rng(); while (!v) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const GENES_ = genes, GENE_IDS = Object.keys(GENES_);
   const base = () => Object.fromEntries(GENE_IDS.map((k) => [k, 1]));
-  const mutate = (g, sigma) => { const o = {}; for (const k of GENE_IDS) { const [a, b] = GENES[k]; o[k] = r2(clamp(g[k] * Math.exp(gauss() * sigma), a, b)); } return o; };
+  const mutate = (g, sigma) => { const o = {}; for (const k of GENE_IDS) { const [a, b] = GENES_[k]; o[k] = r2(clamp(g[k] * Math.exp(gauss() * sigma), a, b)); } return o; };
   const cross = (a, b) => Object.fromEntries(GENE_IDS.map((k) => [k, rng() < 0.5 ? a[k] : b[k]]));
   const fresh = () => {
     const s = { v: 1, on: true, gen: 1, next: 1, rounds: 0, pop: [], ctl: { id: 'G0', g: base(), n: 0, sum: 0, w: 0 }, recent: [], hist: [], best: null };
@@ -78,7 +87,8 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
   }
 
   return {
-    GENES, POP, TRIALS,
+    GENES: GENES_, POP, TRIALS,
+    get genes() { return cur ? cur.m.g : null; }, // the DNA of the round/match in play
     get enabled() { return S.on; }, set enabled(v) { S.on = !!v; persist(); },
     get cur() { return cur; }, get state() { return S; },
     begin(ctx) { const m = choose(); cur = { m, pHp0: ctx.pHp, bHp0: ctx.bHp, t0: ctx.t, diff: ctx.diff || 'normal', style: ctx.style || '' }; return cur; },
@@ -110,8 +120,8 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
       const rate = (a) => (a.length ? a.reduce((t, x) => t + x.w, 0) / a.length : null), fit = (a) => (a.length ? a.reduce((t, x) => t + x.f, 0) / a.length : null);
       const champ = S.best || { id: S.pop[0].id, g: S.pop[0].g, fit: null, gen: S.gen };
       const traits = GENE_IDS.map((k) => [k, champ.g[k]]).filter(([, v]) => Math.abs(v - 1) >= 0.15).sort((a, b) => Math.abs(b[1] - 1) - Math.abs(a[1] - 1))
-        .slice(0, 4).map(([k, v]) => GENES[k][v > 1 ? 2 : 3]);
-      const left = S.pop.reduce((t, m) => t + Math.max(0, trials - m.n), 0);
+        .slice(0, 4).map(([k, v]) => GENES_[k][v > 1 ? 2 : 3]);
+      const left = S.pop.reduce((t, m) => t + Math.ceil(Math.max(0, trials - m.n)), 0);
       return { on: S.on, gen: S.gen, rounds: S.rounds, learned: { n: L.length, winRate: rate(L), fit: fit(L) }, def: { n: C.length, winRate: rate(C), fit: fit(C) },
         champ, traits, hist: S.hist, nextGenIn: left };
     },

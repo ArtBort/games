@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
 import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=wcall4'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=wcall4'; // self-learning bot DNA (see BOT LEARNING below)
+import { createLearner, SQUAD_GENES } from './botlearn.js?v=squad1'; // self-learning bot DNA (see BOT LEARNING below)
 import { TRAINED } from './trained-dna.js?v=wcall4'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
@@ -3336,6 +3336,16 @@ let BL = createLearner({ start: TRAINED?.g, load: () => JSON.parse(localStorage.
 if (TRAINED?.g) BL.seed(TRAINED.g, TRAINED.tag); // existing learning picks up new trained DNA once
 const TRAIN = new URLSearchParams(location.search).has('train'); // ?train: no rendering, tools/train-bots.cjs drives the sim through step()
 function useLearner(L) { const old = BL; BL = L; return old; }
+// squads (TDM / CTF / FLAG RUSH): the enemy team shares one DNA per match, scored when the match ends
+const SQL = createLearner({ genes: SQUAD_GENES, pop: 6, trials: 1, controlEvery: 6, load: () => JSON.parse(localStorage.getItem(BL_KEY + '.squad') || 'null'), save: (s) => localStorage.setItem(BL_KEY + '.squad', JSON.stringify(s)) });
+const sqlOn = () => BL.enabled && !NET.on;
+const sqG = (u, k) => (u.team === 1 && SQ.dna ? SQ.dna[k] : 1); // a squad bot's gene (your own team plays default)
+function sqlStart() { SQL.abort(); SQ.dna = null; if (sqlOn()) { SQL.begin({ pHp: 1, bHp: 1, t: performance.now() / 1000, diff: match.baseDiff }); SQ.dna = SQL.genes; } }
+function sqlEnd(win) { // win: 0 your team, 1 enemy, -1 draw
+  if (!SQL.cur || !sqlOn()) { SQL.abort(); return; }
+  const k = SQ.youK || 0, d = SQ.youD || 0, a = SQ.score[0] || 0, b = SQ.score[1] || 0;
+  SQL.end({ botWon: win === 1, pHp: 1 - (k + d ? d / (k + d) : 0.5), bHp: a + b ? b / (a + b) : 0.5, t: performance.now() / 1000 }); // score: win + how often they drop you + their share of the points
+}
 const blOn = () => BL.enabled && !NET.on && !TM() && !MODE().drones;
 function blDiff(D) { // called from updateBot: starts the round's DNA on the bot's first live frame, then applies it
   if (!blOn()) return D;
@@ -3432,7 +3442,12 @@ function blPanel() {
     <p class="hs-how">Score per round: 50 for winning it + 25 for damage dealt + 25 for damage avoided.</p>
     ${TRAINED ? `<p>Bot-vs-bot training (${TRAINED.date.slice(0, 10)}, ${TRAINED.rounds.toLocaleString('en-US')} rounds vs sparring convicts): ${TRAINED.g ? `trained bots won <b>${pc(TRAINED.trained.winRate)}</b> of test rounds (score ${sc(TRAINED.trained.fit)}), default bots ${pc(TRAINED.def.winRate)} (score ${sc(TRAINED.def.fit)}). Learning above starts from the trained DNA.` : 'nothing beat the default bot yet, so learning starts from the default.'}</p>` : ''}
     <p>Best DNA so far${s.champ.fit != null ? ` (gen ${s.champ.gen}, score ${sc(s.champ.fit)})` : ''}: ${s.traits.length ? s.traits.join(', ') : 'still plays like the default bot'}.</p>
-    ${blChart(s.hist)}`;
+    ${blChart(s.hist)}${sqlPanel(pc)}`;
+}
+function sqlPanel(pc) { // squad learning: one line + the best squad DNA in words
+  const q = SQL.summary();
+  return `<h4>SQUAD BOTS · TDM, CTF, FLAG RUSH</h4><p>Generation <b>${q.gen}</b> · ${q.rounds} match${q.rounds === 1 ? '' : 'es'} learned · next generation in ${q.nextGenIn} match${q.nextGenIn === 1 ? '' : 'es'}. Enemy squads won ${pc(q.learned.winRate)} of ${q.learned.n} learned matches${q.def.n ? `, default squads ${pc(q.def.winRate)} of ${q.def.n}` : ''}.</p>
+    <p>Best squad DNA so far: ${q.traits.length ? q.traits.join(', ') : 'still plays like the default squad'}. Endless Waves rivals use the duel DNA above.</p>`;
 }
 function blWire() {
   const t = $('blToggle'), r = $('blReset'); if (!t) return;
@@ -9128,14 +9143,15 @@ function sqClear() {
 // match start (from resetRound): teams, spawns, flags, HUD
 function sqStart() {
   sqClear(); SQ.score = [0, 0]; SQ.rushBy = null; SQ.rushN = 0; SQ.rushCaps = new Map(); SQ.rushRes = null; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
-  sqBuildGrid();
+  sqBuildGrid(); sqlStart();
   bot.dead = true; bot.hp = 0; bot.death = null; botMesh.visible = false; match.respawnT = 0; // no duel rival in the team modes
   const coopOn = NET.on && !!NET.conn, small = !SQ.base.big || !sqTDM(), mine = sqRush() ? 0 : (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = sqRush() ? (coopOn ? 1 : 2) : small ? 3 : 4; // FLAG RUSH: free for all, three runners // 3 v 3 on the small maps, and always in CTF / FLAG RUSH
   if (sqHost()) {
     let k = 2; for (let i = 0; i < mine; i++) SQ.units.push(sqNewUnit(0, k++));
     for (let i = 0; i < theirs; i++) SQ.units.push(sqNewUnit(1, i));
     const roles = ['attack', 'defend', 'attack', 'roam'];
-    for (const t of [0, 1]) SQ.units.filter((u) => u.team === t).forEach((u, i) => { u.role = t === 0 && mine < 3 ? ['attack', 'defend'][i] : roles[i % roles.length]; sqPlace(u, sqSpawnPoint(t, u.k)); });
+    const nAtk = Math.max(1, Math.min(theirs, Math.round(theirs * 0.5 * (SQ.dna?.attack || 1)))), eRoles = (i) => (i < nAtk ? (i === nAtk - 1 && i > 1 ? 'roam' : 'attack') : 'defend'); // enemy: learned attacker share
+    for (const t of [0, 1]) SQ.units.filter((u) => u.team === t).forEach((u, i) => { u.role = t === 0 && mine < 3 ? ['attack', 'defend'][i] : t === 1 && SQ.dna ? eRoles(i) : roles[i % roles.length]; sqPlace(u, sqSpawnPoint(t, u.k)); });
     const seen = {}; for (const u of SQ.units) { const n = (seen[u.name] = (seen[u.name] || 0) + 1); if (n > 1) u.name += ' ' + ['', '', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n]; } // no two bots share a name
     if (NET.on && NET.host) netSend({ t: 'qr', u: SQ.units.map((u) => [u.id, u.team, u.fid, u.gun, netClean(u.name), u.k]) });
   } else if (NET.qroster) sqApplyRoster(NET.qroster);
@@ -9173,7 +9189,7 @@ function sqThink(u, A) {
   // target: the nearest enemy we can actually see (check the three closest)
   const foes = RACE() ? [] : A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
   let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, sqAimY(a)))) { seen = a; break; }
-  if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6; }
+  if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6 * sqG(u, 'intel'); }
   else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null;
     if (match.tp && foes.length) { const c = shoulderCam(eye, u.yaw || 0); if (c) for (const [a] of foes) if (sqLOS(c, sqEye(a.pos, sqAimY(a)))) { u.last = a.pos.clone(); SQ.know[u.team] = a.pos.clone(); SQ.knowT[u.team] = Math.max(SQ.knowT[u.team], 3); break; } } } // 3rd person match: spots you over its shoulder (no shooting)
   // goal
@@ -9184,8 +9200,8 @@ function sqThink(u, A) {
   else if (ctf && my && my.carrier && u.role !== 'attack') { goal = sqFlagCarrierPos(my.carrier); urgent = true; } // get our flag back
   else if (ctf && my && !my.carrier && my.pos.distanceTo(my.home) > 1 && u.pos.distanceTo(my.pos) < 40) { goal = my.pos; urgent = true; } // return the dropped flag
   else if (ctf && u.role === 'attack') { const c = their?.carrier; goal = c && sqTeamOf(c) === u.team ? sqFlagCarrierPos(c) : their?.pos; }
-  else if (ctf && u.role === 'defend') { if (!u.post || Math.random() < 0.08) { const h = my.home; u.post = new THREE.Vector3(h.x + (Math.random() - 0.5) * 14, 0, h.z + (u.team ? -1 : 1) * (5 + Math.random() * 7)); } goal = u.post; }
-  else if (!u.tgt && u.last && u.lostT < 6) goal = u.last; // hunt where we last saw them
+  else if (ctf && u.role === 'defend') { if (!u.post || Math.random() < 0.08) { const h = my.home; u.post = new THREE.Vector3(h.x + (Math.random() - 0.5) * 14, 0, h.z + (u.team ? -1 : 1) * (5 + Math.random() * 7) * sqG(u, 'post')); } goal = u.post; }
+  else if (!u.tgt && u.last && u.lostT < 6 * sqG(u, 'hunt')) goal = u.last; // hunt where we last saw them
   else if (SQ.know[u.team] && SQ.knowT[u.team] > 0 && u.role !== 'defend') goal = SQ.know[u.team];
   if (!goal) { if (!u.roamP || u.pos.distanceTo(u.roamP) < 4 || Math.random() < 0.02) { const P = SQ.base.patrol; u.roamP = P[(Math.random() * P.length) | 0].clone(); } goal = u.roamP; }
   // take the bot's own lane across the middle when going far, so the three lanes all see traffic
@@ -9204,11 +9220,11 @@ function sqUnitUpdate(u, dt, A) {
   const carrying = sqCTF() && SQ.flags[1 - u.team]?.carrier === u;
   if (t) {
     const to = t.pos.clone().sub(u.pos).setY(0), d = to.length(); to.divideScalar(d || 1); face = to;
-    const S = D.style || BOT_STYLES.balanced, keep = styleRange(S, 15);
-    if ((u.strafeT -= dt) <= 0) { u.strafeT = 0.6 + Math.random() * 1.1; if (Math.random() < 0.6) u.strafe *= -1; }
+    const S = D.style || BOT_STYLES.balanced, keep = styleRange(S, 15) * sqG(u, 'keep');
+    if ((u.strafeT -= dt) <= 0) { u.strafeT = (0.6 + Math.random() * 1.1) * sqG(u, 'strafe'); if (Math.random() < 0.6) u.strafe *= -1; }
     const push = carrying || (u.urgent && u.path) || (sqRush() && SQ.flags[0]?.live && u.path && d > 6) || (sqCTF() && u.role === 'attack' && u.path && d > 9);
     if (push) { /* objective first: keep running, shoot on the move */ }
-    else { want.set(-to.z * u.strafe, 0, to.x * u.strafe).multiplyScalar(0.75); if (d > keep + 4 || S.rush) want.addScaledVector(to, 0.8); else if (d < keep - 6) want.addScaledVector(to, -0.5); speed *= 0.72; }
+    else { want.set(-to.z * u.strafe, 0, to.x * u.strafe).multiplyScalar(0.75); if (d > keep + 4 || S.rush) want.addScaledVector(to, 0.8 * sqG(u, 'chase')); else if (d < keep - 6) want.addScaledVector(to, -0.5); speed *= 0.72; }
   }
   if (want.lengthSq() < 0.01 && u.path && u.pi < u.path.length) { // follow the path
     const n = u.path[u.pi], dx = n.x - u.pos.x, dz = n.z - u.pos.z, d = Math.hypot(dx, dz);
@@ -9439,7 +9455,7 @@ function sqCheckWin() {
   if (a >= R.goal || b >= R.goal || SQ.clock <= 0) sqEnd(a === b ? -1 : a > b ? 0 : 1);
 }
 function sqEnd(win, line) {
-  if (SQ.over) return; SQ.over = true;
+  if (SQ.over) return; SQ.over = true; sqlEnd(win);
   if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '', g: sqRush() ? (SQ.rushRes?.mate ?? 1) : undefined }); // FLAG RUSH: did the guest grab it
   match.you = SQ.score[0]; match.bot = SQ.score[1];
   const won = win === 0; commitMatch(won); scoreMatch(won);
@@ -9665,7 +9681,7 @@ resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { step: (dt) => step(dt), useLearner, TRAIN, seesFrom, pm: () => playerMesh, AIM_POSE, corpses, BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { sqEnd: (w) => sqEnd(w), SQL, step: (dt) => step(dt), useLearner, TRAIN, seesFrom, pm: () => playerMesh, AIM_POSE, corpses, BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 Object.assign(window.__dustline, { SQ, updateSquad: (dt) => updateSquad(dt), sqPath: (a, b) => sqPath(a, b), sqLOS: (a, b) => sqLOS(a, b), sqStart: () => sqStart(), squadDamage: (...a) => squadDamage(...a) }); // team modes test hook
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
