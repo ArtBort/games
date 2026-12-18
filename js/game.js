@@ -2476,11 +2476,20 @@ scene.add(playerMesh);
 let playerGunTip = new THREE.Object3D(); playerGunTip.position.set(0.14, 1.3, 0.85); playerMesh.add(playerGunTip);
 let thirdPerson = false;
 try { thirdPerson = localStorage.getItem('dustline.view') === '3p'; } catch (e) { /* storage unavailable */ }
-function setView(tp) {
-  thirdPerson = tp;
-  try { localStorage.setItem('dustline.view', tp ? '3p' : '1p'); } catch (e) { /* storage unavailable */ }
-  const sel = document.getElementById('view'); if (sel) sel.value = tp ? '3p' : '1p';
+// The camera is picked before a match (lobby VIEW or Settings) and locked for everyone in it until the match ends:
+// no switching mid-match. Online, both players use the host's pick. viewPref = the saved pick, thirdPerson = the live camera.
+let viewPref = thirdPerson;
+function viewUi() {
+  const sel = document.getElementById('view'); if (sel) { sel.value = (match.state === 'menu' ? viewPref : thirdPerson) ? '3p' : '1p'; sel.disabled = match.state !== 'menu'; }
+  document.querySelectorAll('#lbView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '3p') === viewPref));
 }
+function setView(tp) {
+  if (match.state !== 'menu') { viewUi(); return; } // locked for the match
+  thirdPerson = viewPref = !!tp;
+  try { localStorage.setItem('dustline.view', tp ? '3p' : '1p'); } catch (e) { /* storage unavailable */ }
+  viewUi();
+}
+function lockView(tp) { thirdPerson = typeof tp === 'boolean' ? tp : viewPref; match.tp = thirdPerson; viewUi(); const sel = document.getElementById('view'); if (sel) { sel.value = thirdPerson ? '3p' : '1p'; sel.disabled = true; } } // match start: the host's / your pick
 scene.add(botMesh);
 const bot = { pos: botMesh.position, hp: MAX_HP, yaw: 0, target: null, seeTime: 0, cd: 0, burst: 0, strafe: 1, strafeT: 0, stuckT: 0, lastPos: new THREE.Vector3(), lastSeen: null, diff: DIFF.normal, dead: false };
 const match = { you: 0, bot: 0, round: 1, state: 'menu', timer: 0 };
@@ -3159,6 +3168,7 @@ function startMatch(diff, mode = 'duel') {
   setBoard(false);
   match.you = 0; match.bot = 0; match.round = 1; match.snap = blank(); match.respawnT = 0;
   if (!match.keepMap) { match.map = pickMap(); setMap(match.map); } match.keepMap = false; mapToast(); mlogStart();
+  lockView(NET.on ? match.netView : undefined); match.netView = undefined; // camera locked for the whole match
   ggRestore(); if (MODES[match.mode].gungame) { match.ggSaved = weaponId; ggArmPlayer(); dressBot(GG[0]); }
   updateGG();
   hud.menu.classList.add('hidden'); hud.hud.classList.remove('hidden');
@@ -3411,9 +3421,17 @@ function leaveMatch(then) {
   match.state = 'menu'; clearCorpses(); ggRestore(); updateGG(); swarmClear(); sqClear(); document.body.classList.remove('teammode'); if (SQ.mateMark) SQ.mateMark.visible = false; updateSwarmHud(); document.body.classList.remove('dronehunt'); match.post = false; banner(''); stopVoice(); clearProjs();
   $('postMatch').classList.add('hidden'); hud.hud.classList.add('hidden'); setPaused(false); setBoard(false);
   $('touch').classList.add('hidden'); document.body.classList.remove('ingame', 'deadair'); document.exitPointerLock?.();
-  modeId = match.mode || modeId; then();
+  modeId = match.mode || modeId; thirdPerson = viewPref; viewUi(); then();
 }
-$('pmRematch').onclick = () => { if (NET.on) { uiSound('click'); if (NET.conn?.open) netRematch(); return; } uiSound('scratch'); $('postMatch').classList.add('hidden'); channelSwitch(() => startMatch(diffId, match.mode || modeId), true); };
+function postRestart(newMap) { // run it back: same map; NEW MAP: a different one (never the one just played)
+  if (NET.on) { uiSound('click'); if (NET.conn?.open) netRematch(newMap); return; }
+  uiSound('scratch'); $('postMatch').classList.add('hidden');
+  const map = newMap ? otherMap(match.mode || modeId) : match.map;
+  channelSwitch(() => { if (MAPS[map]) { setMap(map); match.map = map; match.keepMap = true; } startMatch(diffId, match.mode || modeId); }, true);
+}
+function otherMap(mode) { const team = !!MODES[mode]?.team, cur = match.map || curMap, ids = Object.keys(MAPS).filter((k) => k !== cur && (team || !MAPS[k].big) && (!MAPS[k].rush || MODES[mode]?.team === 'rush')); return ids[(Math.random() * ids.length) | 0] || cur; }
+$('pmRematch').onclick = () => postRestart(false);
+$('pmNewMap').onclick = () => postRestart(true);
 $('pmWeapons').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => lbOpen('loadout'))); };
 $('pmMenu').onclick = () => { uiSound('click'); channelSwitch(() => leaveMatch(() => showLobby())); };
 // DEATH TV: when you go down the feed turns grey, darkens and fills with static (soft grain, never flashes)
@@ -3536,8 +3554,9 @@ addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopImmediatePropagation();
   if (paused) resumeGame(); else { setPaused(true); document.exitPointerLock?.(); }
 }, true);
-$('view').value = thirdPerson ? '3p' : '1p';
 $('view').onchange = () => setView($('view').value === '3p');
+document.querySelectorAll('#lbView button').forEach((b) => b.onclick = () => { uiSound('click'); setView(b.dataset.v === '3p'); });
+viewUi();
 const statsBtn = $('trackStats');
 const showTrack = () => { statsBtn.textContent = 'WEAPON STATS: ' + (trackStats ? 'TRACKING ON' : 'OFF'); };
 statsBtn.onclick = () => { trackStats = !trackStats; saveNum('deadair.trackStats', trackStats ? 'on' : 'off'); try { localStorage.setItem('deadair.trackStats', trackStats ? 'on' : 'off'); } catch (e) { /* storage unavailable */ } showTrack(); };
@@ -3623,7 +3642,7 @@ const BIND_DEFS = [
   ['reload', 'RELOAD', ['KeyR']], ['nade', 'THROW GRENADE', ['KeyG']], ['stim', 'USE STIM', ['KeyH']], ['melee', 'MELEE', ['KeyF']],
   ['leanL', 'LEAN LEFT', ['KeyQ']], ['leanR', 'LEAN RIGHT', ['KeyE']],
   ['primary', 'PRIMARY GUN', ['Digit1']], ['secondary', 'SIDEARM', ['Digit2']], ['swap', 'SWAP GUN', ['KeyX']],
-  ['view', '1ST / 3RD PERSON', ['KeyV']], ['board', 'SCOREBOARD (HOLD)', ['Tab']], ['mute', 'MUTE SOUND', ['KeyM']],
+['board', 'SCOREBOARD (HOLD)', ['Tab']], ['mute', 'MUTE SOUND', ['KeyM']],
 ];
 const BIND_DEFAULT = Object.fromEntries(BIND_DEFS.map(([a, , d]) => [a, d.slice()]));
 const binds = (() => {
@@ -3652,7 +3671,6 @@ function inputDown(code, repeat) { // shared by keyboard and mouse
   if (isB('melee', code)) meleeAttack();
   if (isB('primary', code)) swapWeapon('primary'); else if (isB('secondary', code)) swapWeapon('secondary'); else if (isB('swap', code)) swapWeapon(null);
   if (isB('stim', code)) useStim();
-  if (isB('view', code) && match.state !== 'menu') setView(!thirdPerson);
   if (isB('board', code) && match.state !== 'menu') setBoard(true);
   if (isB('crouch', code)) slideOrCrouch();
   if (isB('jump', code)) jump();
@@ -3761,7 +3779,6 @@ if (IS_TOUCH) {
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => { if (touch.lean === sd) touch.lean = 0; $(id).classList.remove('on'); });
   }
   btn('tStim', () => useStim());
-  btn('tCam', () => setView(!thirdPerson));
   $('tBoard').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (match.state !== 'matchEnd') setBoard($('board').classList.contains('hidden')); });
   $('tPause').addEventListener('pointerdown', (e) => { e.stopPropagation(); setPaused(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && match.state !== 'menu') setPaused(true); });
@@ -4120,6 +4137,13 @@ function updatePlayer(dt) {
 const LEAN = { dist: 0.5, roll: 0.13, botRoll: 0.33, botDist: 0.55 };
 function leanOff() { const a = player.leanA || 0; return a ? new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw)).multiplyScalar(a * (player.leanMax ?? LEAN.dist)) : new THREE.Vector3(); }
 function botLeanOff(h = 1) { const a = bot.leanA || 0; return a ? new THREE.Vector3(Math.cos(bot.yaw), 0, -Math.sin(bot.yaw)).multiplyScalar(a * LEAN.botDist * h) : new THREE.Vector3(); }
+// Third-person matches: everyone, bots too, gets the over-the-shoulder view (same offsets as the player's camera), so a bot
+// can spot you around a corner it couldn't see past with its own eyes. It only learns where you are: it still needs a
+// clear line from its own eyes and gun to shoot. First-person matches: bots only see from their eyes.
+function shoulderCam(eye, yaw) {
+  const f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), cam = eye.clone().addScaledVector(f, -3).add(new THREE.Vector3(-f.z * 0.75, 0.35, f.x * 0.75));
+  return blocked(eye, cam) ? null : cam; // a wall right behind it: no extra view
+}
 function botEye() { return new THREE.Vector3(bot.pos.x, (bot.baseY || 0) + 1.65, bot.pos.z).add(botLeanOff()); }
 function playerAimPoint() { return new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.25, player.pos.z).add(leanOff()); }
 function updateLean(dt) {
@@ -4271,7 +4295,8 @@ function updateBot(dt) {
   else if (bot.ammo <= 0 || (!sees && bot.ammo < Math.min(12, botMag() * 0.4) && bot.unseenT > 1)) bot.reload = botReload();
 
   if (sees) { bot.seeTime += dt; bot.unseenT = 0; bot.lastSeen = player.pos.clone(); }
-  else { bot.seeTime = Math.max(0, bot.seeTime - dt * 2); bot.unseenT += dt; }
+  else { bot.seeTime = Math.max(0, bot.seeTime - dt * 2); bot.unseenT += dt;
+    if (match.tp && player.hp > 0 && inView && !(bot.blind > 0) && (bot.tpT = (bot.tpT || 0) - dt) <= 0) { bot.tpT = 0.12; const c = shoulderCam(eye, bot.yaw); if (c && !blocked(c, aim)) bot.lastSeen = player.pos.clone(); } } // 3rd person match: peeks over its shoulder
 
   // decide what to do a few times a second
   bot.think -= dt;
@@ -8295,8 +8320,8 @@ function netDressRival() {
   Object.assign(rival, { name: f.name, tag: 'ONLINE · ' + f.tag, css: f.css, kind: f.kind, mine: false }); rival.f = f;
   dressBot(w); $('botName').textContent = rival.name; $('score').style.setProperty('--bot', rival.css[2]);
 }
-function netLaunch(map, mode = 'duel') { // both sides: start the match on the host's map and mode
-  if (!NET_MODES.includes(mode)) mode = 'duel'; modeId = mode;
+function netLaunch(map, mode = 'duel', tp = viewPref) { // both sides: start the match on the host's map, mode and camera
+  if (!NET_MODES.includes(mode)) mode = 'duel'; modeId = mode; match.netView = !!tp;
   $('netPanel').classList.add('hidden'); $('postMatch').classList.add('hidden'); $('settings').classList.add('hidden');
   NET.again = NET.remAgain = false; NET.quiet = false; NET.tgt = null;
   if (MAPS[map]) { setMap(map); match.map = map; match.keepMap = true; }
@@ -8308,7 +8333,8 @@ function netLaunch(map, mode = 'duel') { // both sides: start the match on the h
 }
 function netBegin() { // host: new map, tell the friend, go
   if (!NET.host || !NET.conn?.open) return;
-  const mode = NET_MODES.includes(modeId) ? modeId : 'duel', map = pickMap(mode); netSend({ ...netMe(), t: 'start', map, mode }); netLaunch(map, mode);
+  const mode = NET_MODES.includes(modeId) ? modeId : 'duel', again = match.post && match.map && MAPS[match.map], map = again ? (NET.newMap ? otherMap(mode) : match.map) : pickMap(mode); NET.newMap = false; netSend( // rematch: same map unless either player asked for a new one
+    { ...netMe(), t: 'start', map, mode, v: viewPref ? '3p' : '1p' }); netLaunch(map, mode, viewPref);
 }
 function netOnData(d) {
   if (!d || typeof d !== 'object') return;
@@ -8317,7 +8343,7 @@ function netOnData(d) {
     case 'stim': if (coop()) { MATE.stimJab = STIM.jab; if (MATE.mesh) boostRing(MATE.mesh.position, 0x3aff7a); } else { bot.stimJab = STIM.jab; boostRing(bot.pos, 0x3aff7a); } break; // the friend jabbed a stim
     case 'me': NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; if (NET.on) (coop() ? mateDress() : netDressRival()); if (!NET.on) netMsg(NET.host ? `${NET.remote.n || 'Friend'} is here! Press PLAY ONLINE.` : `Connected to ${NET.remote.n || 'the host'}. Waiting for them to start…`, 'ok'); break;
     case 'full': netMsg('That room already has two players.', 'err'); netReset(); break;
-    case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel')); break;
+    case 'start': if (NET.host) break; NET.remote = { id: String(d.id || ''), c: d.c || null, w: String(d.w || ''), n: netClean(d.n) }; netSend(netMe()); netLaunch(String(d.map || ''), String(d.mode || 'duel'), d.v === '3p'); break;
     case 's': { // the friend's convict: position, facing, motion, health
       const p = netV3(d.p); if (!p) break;
       if (coop()) { MATE.tgt = p; MATE.tYaw = netNum(d.y); MATE.vel.set(netNum(d.v?.[0]), 0, netNum(d.v?.[1])); MATE.air = !!d.a; MATE.slide = !!d.sl; MATE.crouch = !!d.c; MATE.lean = netNum(d.l); MATE.hp = netNum(d.hp, MATE.hp); netFlush(); break; }
@@ -8346,7 +8372,7 @@ function netOnData(d) {
     case 'died': if (NET.on && match.state === 'playing' && !bot.dead) { NET.forceKill = true; killBot(); NET.forceKill = false; } break;
     case 'tko': if (NET.on && !NET.host && match.state === 'playing' && player.hp > 0) { banner('TIME!', 'DECISION BY RATINGS'); match.timeout = true; player.hp = 0; stats.bot.kills++; endRound(false); } break;
     case 'round': if (NET.on && !NET.host && match.state !== 'menu') { match.you = netNum(d.g); match.bot = netNum(d.h); match.round = netNum(d.n, match.round + 1); banner(''); resetRound(); } break;
-    case 'again': NET.remAgain = true; if (match.post) $('pmRematch').innerHTML = NET.again ? 'STARTING…' : 'FRIEND WANTS A REMATCH <span>▶</span>'; if (NET.host && NET.again) netBegin(); break;
+    case 'again': NET.remAgain = true; if (d.nm) NET.newMap = true; if (match.post) $('pmRematch').innerHTML = NET.again ? 'STARTING…' : 'FRIEND WANTS A REMATCH <span>▶</span>'; if (NET.host && NET.again) netBegin(); break;
     case 'lobby': if (NET.on && match.state !== 'menu') { NET.quiet = true; banner('FRIEND LEFT THE MATCH', 'BACK TO THE LOBBY'); setTimeout(() => { if (NET.on) channelSwitch(() => leaveMatch(() => { showLobby(); netLobbyUI(); })); }, 1500); } break;
     case 'bye': netGone(); break;
     case 'hb': case 'hi': break;
@@ -8541,7 +8567,7 @@ function netAnimRemote(dt) { // the friend's convict, smoothed between packets
   bot.crouchK = bot.anim.ck || 0; // a crouching friend has a lower hitbox (rayBot)
 }
 function netSendFire(muzzle, dir) { netSend({ t: 'fire', m: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], d: [r2(dir.x), r2(dir.y), r2(dir.z)] }); }
-function netRematch() { NET.again = true; netSend({ t: 'again' }); $('pmRematch').innerHTML = NET.remAgain ? 'STARTING…' : 'WAITING FOR FRIEND…'; if (NET.host && NET.remAgain) netBegin(); }
+function netRematch(newMap) { NET.again = true; if (newMap) NET.newMap = true; netSend({ t: 'again', nm: newMap ? 1 : 0 }); $('pmRematch').innerHTML = NET.remAgain ? 'STARTING…' : 'WAITING FOR FRIEND…'; if (NET.host && NET.remAgain) netBegin(); }
 // MAP PICK in the lobby: RANDOM or one map (saved; online it is shared and the host's pick is played)
 function mapPickSet(id, fromNet) {
   if (id !== 'random' && !MAPS[id]) id = 'random';
@@ -8857,7 +8883,8 @@ function sqThink(u, A) {
   const foes = A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
   let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, sqAimY(a)))) { seen = a; break; }
   if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6; }
-  else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null; }
+  else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null;
+    if (match.tp && foes.length) { const c = shoulderCam(eye, u.yaw || 0); if (c) for (const [a] of foes) if (sqLOS(c, sqEye(a.pos, sqAimY(a)))) { u.last = a.pos.clone(); SQ.know[u.team] = a.pos.clone(); SQ.knowT[u.team] = Math.max(SQ.knowT[u.team], 3); break; } } } // 3rd person match: spots you over its shoulder (no shooting)
   // goal
   const ctf = sqCTF(), my = SQ.flags[u.team], their = SQ.flags[1 - u.team]; let goal = null, urgent = false;
   const rf = sqRush() ? SQ.flags[0] : null;
