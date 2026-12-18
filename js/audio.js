@@ -142,6 +142,15 @@ const WSFX = {
   disc: (t, v) => { tone(t, 'sawtooth', 300, 1400, 0.12, 0.07 * v); },
   flash: (t, v) => { tone(t, 'sine', 900, 3200, 0.12, 0.07 * v); },
   pon: (t, v) => { tone(t, 'sine', 700, 350, 0.12, 0.07 * v); },
+  // GRENADES: pin pull (scrape + ring ping + spoon flick), landing clunk (heavy can hits the floor and rattles), and a full blast
+  pinPull: (t, v) => { noiseBurst(t, 0.07, 1.5, 'highpass', 3500, 6000, 0.35 * v); tone(t, 'sine', 3300, 3250, 0.32, 0.15 * v, 0.05); tone(t, 'sine', 4900, 4850, 0.22, 0.08 * v, 0.05); tone(t, 'triangle', 1700, 900, 0.09, 0.2 * v, 0.16); noiseBurst(t + 0.16, 0.05, 2, 'bandpass', 2400, 1400, 0.26 * v, 3); },
+  nadeLand: (t, v) => { tone(t, 'sine', 240, 85, 0.16, 0.5 * v); noiseBurst(t, 0.1, 2.5, 'lowpass', 2200, 300, 0.55 * v); for (const [d, f] of [[0, 1450], [0.07, 1900], [0.15, 1300], [0.24, 1700]]) tone(t, 'square', f * rnd(0.95, 1.05), f * 0.8, 0.04, 0.05 * v * (1 - d * 2), d); },
+  nadeBlast: (t, v) => {
+    tone(t, 'sine', 95, 26, 1.1, 0.95 * v); tone(t, 'sine', 160, 45, 0.35, 0.5 * v); // sub thump
+    noiseBurst(t, 0.3, 2.2, 'lowpass', 7000, 350, 1.0 * v); // crack
+    noiseBurst(t, 1.8, 1.6, 'lowpass', 700, 70, 0.6 * v); // rumble tail
+    for (let i = 0; i < 7; i++) noiseBurst(t + 0.18 + Math.random() * 0.7, 0.03, 1, 'highpass', 2500 + Math.random() * 3000, 2000, 0.05 * v); // debris pattering down
+  },
   vestOn: (t, v) => { noiseBurst(t, 0.18, 1, 'bandpass', 1800, 900, 0.18 * v, 1.5); tone(t, 'sine', 520, 1040, 0.12, 0.06 * v, 0.05); }, // velcro rip + rising ping (armor vest on)
   vestHit: (t, v) => { tone(t, 'sine', 2600 * rnd(0.95, 1.05), 1900, 0.06, 0.04 * v); noiseBurst(t, 0.03, 1, 'highpass', 4000, 4000, 0.06 * v); }, // light tick on the shield
   vestBreak: (t, v) => { noiseBurst(t, 0.25, 2, 'highpass', 5000, 2500, 0.22 * v); for (const [f, d] of [[3100, 0], [2300, 0.03], [3900, 0.06], [1700, 0.1]]) tone(t, 'sine', f * rnd(0.97, 1.03), f * 0.8, 0.14, 0.05 * v, d); }, // glassy crack (armor vest broken)
@@ -151,6 +160,7 @@ export function sfx(type, vol = 1) {
   if (!ctx) return;
   const t = ctx.currentTime;
   if (GUNS.has(type)) { pv = rnd(0.93, 1.07); punch(t, (PUNCH[type] || 1) * vol); STATS.shots.push(+pv.toFixed(3)); }
+  STATS.sfx = (STATS.sfx || []).slice(-40); STATS.sfx.push(type); // test hook: recent sound names
   if (WSFX[type]) WSFX[type](t, vol);
   else { const [f, w] = BLIP[type] || [220, 'sine']; tone(t, w, f, f * 0.999, 0.08, 0.08 * vol); } // short UI-ish blips (hit, reload steps, hurt)
   pv = 1;
