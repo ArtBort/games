@@ -4528,8 +4528,8 @@ function botShoot(dist, aim, selfSpeed = 0) {
   if (hit) {
     const head = Math.random() < D.head, dmg = BOT_DMG * (bot.gk || 1) * (bot.waveK || 1) * (head ? 2.5 : 1) * sdMult() * (F().kind === 'Robot' ? 0.85 : 1);
     if (NET.proxy) { stats.bot.hits++; player.hp -= dmg; if (head) NET.proxyHead = true; const ch = playerAimPoint(); bloodSpray(ch, ch.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7); return; } // co-op: this shot hit the friend
-    stats.bot.hits++; stats.bot.dmg += Math.min(player.hp, dmg); if (head) stats.bot.heads++;
-    player.hp -= dmg; player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head);
+    stats.bot.hits++; stats.bot.dmg += Math.min(player.hp + (player.shield || 0), dmg); if (head) stats.bot.heads++;
+    player.hp -= vestSoak(player, dmg, null); player.hurtT = 0; wardenHit(null); hitDir(bot.pos, head); // ARMOR VEST soaks first (headshots too)
     hurtFlash(head); (player.anim || (player.anim = {})).flinch = head ? 1.4 : 1; sfx('hurt'); sfx('clang', 0.7); addShake(head ? 0.22 : 0.12);
     const chest = playerAimPoint(); bloodSpray(chest, chest.clone().sub(bot.pos).setY(0).normalize(), head ? 14 : 7);
     hype(head ? 0.5 : 0.12, 'pink');
@@ -4574,7 +4574,7 @@ function updateBroadcast(dt) {
   });
   if (match.sd) { // outside the closing broadcast zone: the collar shocks you
     if (player.hp > 0 && outside(player.pos, zone.r)) {
-      player.hp -= 14 * dt * (F().kind === 'Robot' ? 0.85 : 1) * (F().crimeId === 'pirate' ? 0.75 : 1); /* RIOT PLATING, SIGNAL JAMMER */ player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
+      player.hp -= vestSoak(player, 14 * dt * (F().kind === 'Robot' ? 0.85 : 1) * (F().crimeId === 'pirate' ? 0.75 : 1), null); /* RIOT PLATING, SIGNAL JAMMER */ player.hurtT = 0; if (Math.random() < dt * 3) { hurtFlash(false); sfx('hurt'); }
       if (player.hp <= 0) { player.hp = 0; stats.bot.kills++; endRound(false); return; }
     }
     if (!NET.on && !bot.dead && outside(bot.pos, zone.r)) { bot.hp -= 14 * dt; if (bot.hp <= 0) { killBot(); return; } }
@@ -6718,7 +6718,7 @@ function vestSoak(who, dmg, point) { // shield takes the hit first; returns what
   const s = who.shield || 0; if (s <= 0 || dmg <= 0) return dmg;
   const took = Math.min(s, dmg); who.shield = s - took;
   if (who.shield <= 0) { who.shield = 0; sfx('vestBreak'); vestWear(who === player ? playerMesh : botMesh, false); if (point) { hitSparks(point, _UP, 14, VEST.col); starBurst(point, VEST.col, 0.6); } if (who === player) beatPop('SHIELD BROKEN'); }
-  else { sfx('vestHit', 0.8); if (point) hitSparks(point, _UP, 5, VEST.col); }
+  else { const now = performance.now(); if (now - (who.vestSfxT || 0) > 120) { who.vestSfxT = now; sfx('vestHit', 0.8); } if (point) hitSparks(point, _UP, 5, VEST.col); }
   if (who === player) vestHud();
   return dmg - took;
 }
