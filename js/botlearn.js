@@ -30,20 +30,24 @@ export function fitness(r) { // 0..1: half for the round win, a quarter each for
   return { f: 0.5 * (r.botWon ? 1 : 0) + 0.25 * dealt + 0.25 * (1 - taken), dealt, taken };
 }
 
-export function createLearner({ load = () => null, save = () => {}, rng = Math.random } = {}) {
+export function createLearner({ load = () => null, save = () => {}, rng = Math.random, pop = POP, trials = TRIALS, controlEvery = CONTROL_EVERY, start = null, fixed = null } = {}) {
+  // pop/trials/controlEvery: population size, rounds per member before a new generation, default-DNA round spacing (0 = never)
+  // start: genes the first generation grows from (e.g. bot-vs-bot trained DNA) · fixed: [{id, g}] played in turn, never evolved (evaluation)
   const gauss = () => { let u = 0, v = 0; while (!u) u = rng(); while (!v) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
   const base = () => Object.fromEntries(GENE_IDS.map((k) => [k, 1]));
   const mutate = (g, sigma) => { const o = {}; for (const k of GENE_IDS) { const [a, b] = GENES[k]; o[k] = r2(clamp(g[k] * Math.exp(gauss() * sigma), a, b)); } return o; };
   const cross = (a, b) => Object.fromEntries(GENE_IDS.map((k) => [k, rng() < 0.5 ? a[k] : b[k]]));
   const fresh = () => {
     const s = { v: 1, on: true, gen: 1, next: 1, rounds: 0, pop: [], ctl: { id: 'G0', g: base(), n: 0, sum: 0, w: 0 }, recent: [], hist: [], best: null };
-    s.pop.push(member(s, base())); // gen 1 starts from the default plus 5 variations
-    while (s.pop.length < POP) s.pop.push(member(s, mutate(base(), 0.25)));
+    if (fixed) { s.pop = fixed.map((f) => ({ id: f.id, g: { ...base(), ...f.g }, n: 0, sum: 0, w: 0, born: 1 })); return s; }
+    const g0 = start ? { ...base(), ...start } : base();
+    s.pop.push(member(s, g0)); // gen 1 starts from the default (or trained) DNA plus variations
+    while (s.pop.length < pop) s.pop.push(member(s, mutate(g0, start ? 0.12 : 0.25)));
     return s;
   };
   const member = (s, g) => ({ id: 'D' + (s.next++), g, n: 0, sum: 0, w: 0, born: s.gen });
   let S = null;
-  try { const o = load(); if (o && o.v === 1 && Array.isArray(o.pop) && o.pop.length) S = o; } catch (e) { /* corrupt: start over */ }
+  try { const o = fixed ? null : load(); if (o && o.v === 1 && Array.isArray(o.pop) && o.pop.length) S = o; } catch (e) { /* corrupt: start over */ }
   if (!S) S = fresh();
   for (const m of [...S.pop, S.ctl]) for (const k of GENE_IDS) if (!(m.g[k] > 0)) m.g[k] = 1; // new genes added later default to 1
   const persist = () => { try { save(S); } catch (e) { /* storage full or unavailable */ } };
@@ -52,12 +56,13 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
   let cur = null;
 
   function choose() { // the default DNA every CONTROL_EVERY rounds, otherwise the least-tested member
-    if ((S.rounds + 1) % CONTROL_EVERY === 0) return S.ctl;
+    if (fixed) return S.pop[S.rounds % S.pop.length];
+    if (controlEvery && (S.rounds + 1) % controlEvery === 0) return S.ctl;
     let lo = Infinity, pick = []; for (const m of S.pop) { if (m.n < lo) { lo = m.n; pick = [m]; } else if (m.n === lo) pick.push(m); }
     return pick[(rng() * pick.length) | 0];
   }
   function evolve() {
-    const ranked = [...S.pop].sort((a, b) => mean(b) - mean(a)), elite = ranked.slice(0, POP / 2);
+    const ranked = [...S.pop].sort((a, b) => mean(b) - mean(a)), elite = ranked.slice(0, Math.max(1, Math.floor(S.pop.length / 2)));
     const n = S.pop.reduce((t, m) => t + m.n, 0), w = S.pop.reduce((t, m) => t + m.w, 0);
     const win = S.recent.filter((x) => !x.c), ctl = S.recent.filter((x) => x.c);
     const avg = (a, k) => (a.length ? a.reduce((t, x) => t + x[k], 0) / a.length : null);
@@ -67,7 +72,7 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
     S.best = { id: ranked[0].id, g: { ...ranked[0].g }, fit: r2(mean(ranked[0])), gen: S.gen };
     S.gen++;
     // elites stay but count for half, so a lucky streak has to hold up again
-    const kids = []; for (let i = elite.length; i < POP; i++) { const a = elite[(rng() * elite.length) | 0], b = elite[(rng() * elite.length) | 0]; kids.push(member(S, mutate(cross(a.g, b.g), 0.12))); }
+    const kids = []; for (let i = elite.length; i < S.pop.length; i++) { const a = elite[(rng() * elite.length) | 0], b = elite[(rng() * elite.length) | 0]; kids.push(member(S, mutate(cross(a.g, b.g), 0.12))); }
     for (const m of elite) { m.n /= 2; m.sum /= 2; m.w /= 2; }
     S.pop = [...elite, ...kids]; cache.clear();
   }
@@ -96,7 +101,7 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
       const rec = { id: m.id, c: m === S.ctl, f: r2(sc.f), w: r.botWon ? 1 : 0, dealt: r2(sc.dealt), t: r2(Math.max(0, (r.t - c.t0))), diff: c.diff, gen: S.gen };
       S.recent.push(rec); while (S.recent.length > WINDOW) S.recent.shift();
       let evolved = false;
-      if (S.pop.every((x) => x.n >= TRIALS)) { evolve(); evolved = true; }
+      if (!fixed && S.pop.every((x) => x.n >= trials)) { evolve(); evolved = true; }
       persist(); return { ...rec, evolved };
     },
     reset() { S = { ...fresh(), on: S.on }; cache.clear(); cur = null; persist(); },
@@ -106,10 +111,16 @@ export function createLearner({ load = () => null, save = () => {}, rng = Math.r
       const champ = S.best || { id: S.pop[0].id, g: S.pop[0].g, fit: null, gen: S.gen };
       const traits = GENE_IDS.map((k) => [k, champ.g[k]]).filter(([, v]) => Math.abs(v - 1) >= 0.15).sort((a, b) => Math.abs(b[1] - 1) - Math.abs(a[1] - 1))
         .slice(0, 4).map(([k, v]) => GENES[k][v > 1 ? 2 : 3]);
-      const left = S.pop.reduce((t, m) => t + Math.max(0, TRIALS - m.n), 0);
+      const left = S.pop.reduce((t, m) => t + Math.max(0, trials - m.n), 0);
       return { on: S.on, gen: S.gen, rounds: S.rounds, learned: { n: L.length, winRate: rate(L), fit: fit(L) }, def: { n: C.length, winRate: rate(C), fit: fit(C) },
         champ, traits, hist: S.hist, nextGenIn: left };
     },
+    seed(g, tag) { // put trained DNA into the population once per training run (replaces the weakest member)
+      if (!g || S.seeded === tag) return false;
+      const worst = [...S.pop].sort((a, b) => mean(a) - mean(b))[0], m = member(S, { ...base(), ...g });
+      S.pop[S.pop.indexOf(worst)] = m; S.seeded = tag; cache.clear(); persist(); return true;
+    },
+    members() { return S.pop.map((m) => ({ id: m.id, g: { ...m.g }, n: m.n, fit: m.n ? m.sum / m.n : null, winRate: m.n ? m.w / m.n : null })); },
     info() { return { gen: S.gen, rounds: S.rounds, on: S.on }; },
   };
 }

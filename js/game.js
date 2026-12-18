@@ -4,7 +4,8 @@ import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
 import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab2'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=gunlab2'; // self-learning bot DNA (see BOT LEARNING below)
+import { createLearner } from './botlearn.js?v=train1'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=train1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -3192,7 +3193,10 @@ function closeHS() { $('hiscores').classList.add('hidden'); }
 const MLOG_KEY = 'deadair.matchlog', MLOG_MAX = 1000, PICK_KEY = 'deadair.picks';
 // ---------- BOT LEARNING: the solo rival's tactics evolve round by round (logic in js/botlearn.js) ----------
 const BL_KEY = 'deadair.botlearn';
-const BL = createLearner({ load: () => JSON.parse(localStorage.getItem(BL_KEY) || 'null'), save: (s) => localStorage.setItem(BL_KEY, JSON.stringify(s)) });
+let BL = createLearner({ start: TRAINED?.g, load: () => JSON.parse(localStorage.getItem(BL_KEY) || 'null'), save: (s) => localStorage.setItem(BL_KEY, JSON.stringify(s)) });
+if (TRAINED?.g) BL.seed(TRAINED.g, TRAINED.tag); // existing learning picks up new trained DNA once
+const TRAIN = new URLSearchParams(location.search).has('train'); // ?train: no rendering, tools/train-bots.cjs drives the sim through step()
+function useLearner(L) { const old = BL; BL = L; return old; }
 const blOn = () => BL.enabled && !NET.on && !TM() && !MODE().drones;
 function blDiff(D) { // called from updateBot: starts the round's DNA on the bot's first live frame, then applies it
   if (!blOn()) return D;
@@ -3287,6 +3291,7 @@ function blPanel() {
     <tr><td>Learned bots</td><td>${s.learned.n}</td><td><b>${pc(s.learned.winRate)}</b></td><td><b>${sc(s.learned.fit)}</b></td></tr>
     <tr><td>Default bot (1 round in 6)</td><td>${s.def.n}</td><td>${pc(s.def.winRate)}</td><td>${sc(s.def.fit)}</td></tr></tbody></table>
     <p class="hs-how">Score per round: 50 for winning it + 25 for damage dealt + 25 for damage avoided.</p>
+    ${TRAINED ? `<p>Bot-vs-bot training (${TRAINED.date.slice(0, 10)}, ${TRAINED.rounds.toLocaleString('en-US')} rounds vs sparring convicts): ${TRAINED.g ? `trained bots won <b>${pc(TRAINED.trained.winRate)}</b> of test rounds (score ${sc(TRAINED.trained.fit)}), default bots ${pc(TRAINED.def.winRate)} (score ${sc(TRAINED.def.fit)}). Learning above starts from the trained DNA.` : 'nothing beat the default bot yet, so learning starts from the default.'}</p>` : ''}
     <p>Best DNA so far${s.champ.fit != null ? ` (gen ${s.champ.gen}, score ${sc(s.champ.fit)})` : ''}: ${s.traits.length ? s.traits.join(', ') : 'still plays like the default bot'}.</p>
     ${blChart(s.hist)}`;
 }
@@ -9217,7 +9222,13 @@ function squadZone(z, dt) { // your acid / fire puddles burn enemy bots too
   for (const u of SQ.units) if (!u.dead && u.team === 1 && (u.pos.x - z.x) ** 2 + (u.pos.z - z.z) ** 2 < z.r * z.r) squadDamage(u, z.dps * 0.5, false, sqEye(u.pos, 0.3), _UP);
 }
 function tick() {
-  let dt = Math.min(0.05, clock.getDelta());
+  if (TRAIN) return; // training: the trainer calls step() itself, as fast as it can
+  step(Math.min(0.05, clock.getDelta()));
+  renderer.render(scene, camera);
+  camera.position.sub(_shk);
+  requestAnimationFrame(tick);
+}
+function step(dt) { // one frame of game logic (everything but drawing)
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; } // freeze-frame on heavy hits
   if (paused && !NET.on) { /* frozen (online the match keeps running) */ } else if (match.state !== 'menu') {
     if (lobbyRig) lobbyRig.visible = false;
@@ -9271,17 +9282,14 @@ function tick() {
   if (!paused) { updateCrowd(dt); updateMC(dt); updateWardenMatch(dt); updateStadium(dt); updateDark(dt); updateBlock(dt); updateDrones(dt); }
   updateBotBar();
   shake = Math.max(0, shake - dt * 1.6); // screen shake: offset only for this frame's render
-  _shk.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0).applyQuaternion(camera.quaternion); camera.position.add(_shk);
-  perfFrame(dt);
-  renderer.render(scene, camera);
-  camera.position.sub(_shk);
-  requestAnimationFrame(tick);
+  _shk.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0).applyQuaternion(camera.quaternion); camera.position.add(_shk); if (TRAIN) camera.position.sub(_shk);
+  if (!TRAIN) perfFrame(dt);
 }
 resetRound(); match.state = 'menu'; showRecord();
 tick();
 
 // Debug/test hook
-window.__dustline = { pm: () => playerMesh, AIM_POSE, corpses, BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
+window.__dustline = { step: (dt) => step(dt), useLearner, TRAIN, seesFrom, pm: () => playerMesh, AIM_POSE, corpses, BOT_STYLES, GUN_STYLE, pickBotStyle, styledDiff, setMap, MAPS, mapReg, curMap: () => curMap, rollRival, rival, hurtPlayer, GG, RIG, makeRig, lobbyRig: () => lobbyRig, crModelRef: () => cr.model, botMesh, playerMesh, animateBody, throwNade: () => throwNade(), nadesList: () => nades, setNade: (i) => setNade(i), launchNade: (...a) => launchNade(...a), blocked, PERF: null, colliders, groundAt, updatePlayer, keys, STRUCTS, waypoints, botMoveTo, renderer, makeRival, FIGHTERS, warden, wardenSay, stadium, THREE, camera, scene, player, bot, match, startMatch, touch, stats, endRound, setBoard, killBot, clipBuf, updateBot, setFighter, setWeapon, openLoadout, selectGear, openModes, pickMode, dark, openCreator, custom, crChanged, customFighter, projs, fireWeapon, smokes, zones, guns: () => guns, gl, WEAPONS, GEAR, GEAR_ORDER, AUTO_GUNS, wid, mlogLoad: () => mlogLoad(), leaveMatch, glOpen, ed: () => ed, edSet: (k, h) => edSet(k, h), edApply: () => edApply(), roster: () => roster, nadeOrder: () => NADE_ORDER, QFIT, QH, slideOrCrouch: () => slideOrCrouch(), jump: () => jump(), setPaused: (v) => setPaused(v), MOVE, wallNear, ledgeAhead, swarm, droneDamage, swarmRay, loadHS, useStim: () => useStim(), updateStims: (dt) => updateStims(dt), STIM: () => STIM, damageBot: (...a) => damageBot(...a), deathTv: (v) => deathTv(v), setSight: (w, id) => setSight(w, id), sightOf: (w) => sightOf(w), applyLoadout: () => applyLoadout(), openSlots: () => openSlots(), sl: () => sl, renderSlots: () => renderSlots(), viewGun, WARD, randomizeBuild: () => randomizeBuild(), swapWeapon: (t) => swapWeapon(t), meleeAttack: () => meleeAttack(), setSidearm: (i) => setSidearm(i), setMelee: (i) => setMelee(i), sidearm: () => sidearmId, MELEE, playerAimPoint: () => playerAimPoint(), tracer: (a, b, c) => tracer(a, b, c), fxList: () => fx };
 Object.assign(window.__dustline, { SQ, updateSquad: (dt) => updateSquad(dt), sqPath: (a, b) => sqPath(a, b), sqLOS: (a, b) => sqLOS(a, b), sqStart: () => sqStart(), squadDamage: (...a) => squadDamage(...a) }); // team modes test hook
 
 // ---------- LOBBY HUB: tabs, convict on a slow turntable, mode + rival level, PLAY ----------
