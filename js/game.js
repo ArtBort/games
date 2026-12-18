@@ -8822,7 +8822,7 @@ function sqStart() {
   if (sqCTF()) SQ.flags = [sqMakeFlag(0), sqMakeFlag(1)];
   SQ.rushT = RUSH_DELAY; if (sqRush()) { const f = sqMakeFlag(2); f.live = false; f.mesh.visible = f.beacon.visible = false; SQ.flags = [f]; }
   const sp = sqSpawnPoint(0, NET.on && !NET.host ? 1 : 0);
-  player.pos.copy(sp); player.yaw = Math.PI; player.pitch = 0;
+  player.pos.copy(sp); player.yaw = sqRush() ? Math.atan2(sp.x, sp.z) : Math.PI; player.pitch = 0; // FLAG RUSH: face down the street
   if (coopOn) { const mp = sqSpawnPoint(0, NET.host ? 1 : 0); MATE.mesh.position.copy(mp); MATE.tgt = mp.clone(); MATE.death = null; }
   SQ.mateMark = SQ.mateMark || sqMarker(0, true); SQ.mateMark.visible = false;
   $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]);
@@ -8980,7 +8980,7 @@ function sqMateDied(byId) { // host: the friend dropped
 }
 function sqRespawnPlayer() {
   const sp = sqSpawnPoint(0, ((Math.random() * 7) | 0));
-  player.pos.copy(sp); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
+  player.pos.copy(sp); player.vel.set(0, 0, 0); player.yaw = sqRush() ? Math.atan2(sp.x, sp.z) : Math.PI; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
   player.hp = pMax(); player.hurtT = 0; Object.assign(player, { ammo: magSize(), reload: 0, cd: 0.4 }); player.nades = Math.max(player.nades || 0, 1);
   resetPose(playerMesh); deathTv(false); SQ.pProt = 2; banner('');
 }
