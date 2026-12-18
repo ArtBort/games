@@ -1200,7 +1200,7 @@ const QFIT = { s: [1.4, 1.1, 1.18], c: [0, 1.72, -0.0125], t: [0, 0.1, 0.008], f
 const QHAIR = { scarpart: ['parted', { flip: true, sx: 0.97 }], }; // long (2026-12-18) is our own layered style now; the rest are shrink-wrapped in fitHair()
 const QBEARD = { beard: ['beard', { sx: 0.8, sz: 0.88, sh: 0.85, dy: 0.012, dz: -0.004 }], goatee: ['beard', { goatee: true, sx: 0.8, sz: 0.85, sh: 0.85, dy: 0.014, dz: -0.004 }], stubble: ['beard', { stubble: true, sx: 0.78, sz: 0.86, sh: 0.85, dy: 0.012, dz: -0.008 }] };
 const QBROW = { thick: ['eyebrows_m', { sx: 0.74, dz: -0.02 }], arched: ['eyebrows_f', { sx: 0.74, dz: -0.02 }] };
-fetch('assets/models/quaternius/hair_parts.json').then((r) => r.json()).then((j) => { QH.src = j.pieces; QH.ready = true; if (RIG.ready) rigRefreshAll(); }).catch(() => { /* optional pack: base hair is used */ });
+const QH_LOAD = fetch('assets/models/quaternius/hair_parts.json').then((r) => r.json()).then((j) => { QH.src = j.pieces; QH.ready = true; if (RIG.ready) rigRefreshAll(); }).catch(() => { /* optional pack: base hair is used */ });
 function qGeo(key, opt = {}) { // one cached BufferGeometry per piece + variant, in head-group coordinates
   const ck = key + JSON.stringify(opt); if (QH.geo[ck]) return QH.geo[ck];
   const P = QH.src && QH.src[key]; if (!P) return null;
@@ -1217,9 +1217,11 @@ function qGeo(key, opt = {}) { // one cached BufferGeometry per piece + variant,
 {
   const loader = new GLTFLoader();
   const first = async (urls) => { for (const u of urls) { try { return await loader.loadAsync(u); } catch (e) { /* try the next file */ } } return null; };
-  Promise.all([first(['assets/models/human.glb', 'assets/models/convict_base.json']), first(['assets/models/robot.glb', 'assets/models/RobotExpressive.json'])])
+  // bundled models load first (no 404 probe delay); a drop-in .glb is only tried if the bundled file is missing
+  Promise.all([first(['assets/models/convict_base.json', 'assets/models/human.glb']), first(['assets/models/RobotExpressive.json', 'assets/models/robot.glb'])])
     .then(([h, r]) => { RIG.human = h; RIG.robot = r; RIG.ready = !!h; if (RIG.ready) { rigRefreshAll(); } })
-    .catch(() => { /* stay on procedural bodies */ });
+    .catch(() => { /* stay on procedural bodies */ })
+    .then(() => QH_LOAD).finally(() => { RIG.done = true; if (RIG.ready) rigRefreshAll(); const q = RIG.queued; RIG.queued = null; if (q) q(); }); // models settled: show bodies, run a Play pressed while loading
 }
 // JSRF-style realistic cel shader for skinned meshes: crisp 3-band ramp (lit base, warm mid-shadow, deep cool indigo),
 // sharp Fresnel rim pow(1 - N.V, 3) tinted to the arena floodlights, flat emissive lift so shadows never go muddy
@@ -3243,6 +3245,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
 }
 function startMatch(diff, mode = 'duel') {
+  if (!RIG.done) { RIG.queued = () => startMatch(diff, mode); return; } // never start on the placeholder bodies
   match.announced = !caster.voice; // the Warden's opening line plays once per match, in the first countdown
   match.firstBlood = false; match.post = false; $('postMatch').classList.add('hidden');
   match.mode = MODES[mode] ? mode : 'duel';
@@ -9625,6 +9628,7 @@ function step(dt) { // one frame of game logic (everything but drawing)
     playerMesh.visible = true; playerMesh.position.set(c.x, 0, c.z); playerMesh.scale.set(1, 1, 1);
     playerMesh.rotation.set(0, Math.atan2(toC.x, toC.z), 0);
     playerMesh.position.y += animateBody(playerMesh, lobbyAnim, _zeroV, dt, { aim: false });
+    if (!RIG.done) { playerMesh.visible = false; if (lobbyRig) lobbyRig.visible = false; } // hide the placeholder body until the real models load
     if (RIG.ready) { // rigged convict stands in for the procedural one in the lobby
       const key = fighterId + '|' + (weaponId || '') + '|' + (fighterId === 'custom' ? JSON.stringify(custom) : '');
       if (key !== lobbyRigKey) { rigDispose(lobbyRig); lobbyRig = makeRig(F(), { weapon: W().model, clip: 'Idle' }); lobbyRigKey = key; if (lobbyRig) scene.add(lobbyRig); }
