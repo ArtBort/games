@@ -1,6 +1,6 @@
 # Generates the Warden's fight-night intro clips (audio/warden/fn/*.mp3).
 # Piper TTS, voice en-us-libritts-high speaker 92 (same as the other Warden lines), then a pirate-radio filter.
-# Usage: python3 tools/warden_fightnight.py /path/to/en-us-libritts-high.onnx
+# Usage: python3 tools/warden_fightnight.py /path/to/en-us-libritts-high.onnx [--all]
 import subprocess, sys, os, json
 MODEL = sys.argv[1]
 OUT = os.path.join(os.path.dirname(__file__), '..', 'audio', 'warden', 'fn')
@@ -29,8 +29,14 @@ L = {
   'p_mochi_drop': 'Mochi Drop!', 'p_gasket': 'Gasket!', 'p_shutter': 'Shutter!', 'p_pixie_tape': 'Pixie Tape!',
   'p_shellback': 'Shellback!', 'p_unit_404': 'Unit four oh four!', 'p_no-name': 'No name!',
 }
-WORDS = ['STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL', 'SODA',
-  'RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH', 'DRIFT', 'CRASH', 'BOLT', 'HISS']
+WORDS = [  # keep in sync with CALL_A + CALL_B in js/game.js
+  'STATIC', 'KILO', 'CHROME', 'DEAD', 'NEON', 'GLITCH', 'RUST', 'HEX', 'FUZZ', 'SCRAP', 'TAPE', 'LO-FI', 'NULL', 'WIRE', 'DIAL', 'BLOCK', 'VINYL',
+  'SODA', 'ACID', 'AMP', 'ASH', 'BLACKOUT', 'BURN', 'CHALK', 'CINDER', 'CROOK', 'DUST', 'FERAL', 'FUSE', 'GRIT', 'HAZARD', 'IRON', 'JINX',
+  'LOCKDOWN', 'MERCY', 'MURK', 'NOISE', 'OZONE', 'PIRATE', 'PULSE', 'RIOT', 'SALT', 'SHIV', 'SIREN', 'SMOG', 'SNARL', 'SOOT', 'SPOOK', 'STRAY',
+  'SULFUR', 'TOXIC', 'VOLT', 'WRECK', 'ZERO', 'RAT', 'BEAT', 'BYTE', 'HOUND', 'GHOST', 'KID', 'QUEEN', 'SAINT', 'SPARK', 'JAW', 'FANG', 'MOTH',
+  'DRIFT', 'CRASH', 'BOLT', 'HISS', 'ANTENNA', 'BANDIT', 'BONES', 'BRUISER', 'CROW', 'DOG', 'FLY', 'GOBLIN', 'GRIN', 'HORNET', 'JACKAL', 'KNUCKLE',
+  'LIZARD', 'MAGPIE', 'MONGREL', 'PHANTOM', 'PUNK', 'RASCAL', 'ROACH', 'SHADE', 'SKULL', 'SNAKE', 'SPIDER', 'STITCH', 'TOOTH', 'VANDAL', 'VIPER',
+  'WASP', 'WEASEL', 'WIDOW', 'WOLF', 'ZOMBIE']
 SAY = {'LO-FI': 'Low fi', 'BYTE': 'Bite'}
 for w in WORDS: L['w_' + w.lower()] = (SAY.get(w, w.title())) + '!'
 ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
@@ -41,6 +47,7 @@ FILT = ('silenceremove=start_periods=1:start_threshold=-45dB,areverse,silencerem
         'highpass=f=170,lowpass=f=5200,acompressor=threshold=-20dB:ratio=4:attack=5:release=80:makeup=2,asoftclip=type=tanh,'
         'aecho=0.8:0.5:45:0.16,loudnorm=I=-16:TP=-1')
 for k, text in L.items():
+  if os.path.exists(os.path.join(OUT, k + '.mp3')) and '--all' not in sys.argv: continue  # only new clips unless --all
   wav = f'/tmp/fn_{k}.wav'
   subprocess.run(['piper', '-m', MODEL, '-s', '92', '--length_scale', '0.86', '-f', wav], input=text.encode(), check=True, capture_output=True)
   subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-af', FILT, '-ar', '22050', '-ac', '1', '-b:a', '48k', os.path.join(OUT, k + '.mp3')], check=True)
