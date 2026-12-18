@@ -178,9 +178,30 @@ export function footsteps(dt, speed, grounded) {
   stepDist -= stride; stepFoot ^= 1; STATS.steps++;
   const t = ctx.currentTime, run = Math.min(1, speed / 8.4), v = 0.55 + run * 0.45;
   pv = rnd(0.88, 1.12) * (stepFoot ? 1 : 0.94); // random pitch + slight left/right difference
-  tone(t, 'sine', 120, 55, 0.07, 0.22 * v); // heel thud
-  noiseBurst(t, 0.06 + run * 0.03, 2.5, 'bandpass', 1500, 600, 0.16 * v, 1.4); // grit under the sole
+  tone(t, 'sine', 120, 55, 0.07, 0.17 * v); // heel thud (kept a little under other players' steps so theirs cut through)
+  noiseBurst(t, 0.06 + run * 0.03, 2.5, 'bandpass', 1500, 600, 0.12 * v, 1.4); // grit under the sole
   pv = 1;
+}
+// Other players' footsteps (rivals, squad bots, your online mate), placed in 3D so you can tell where they are.
+// x/y/z = the step's position relative to the camera, in camera space (x right, y up, -z ahead), in meters.
+// HRTF panning gives left/right/behind; volume falls off linearly to silence at STEP_HEAR; far and behind steps sound duller.
+export const STEP_HEAR = 30; // meters: beyond this you hear nothing
+const STEP_MIX = { enemy: 1.0, ally: 0.45 }; // enemies loud and clear, teammates softer
+export function stepAt(x, y, z, speed, enemy = true) {
+  if (!ctx) return;
+  const d = Math.hypot(x, y, z); if (d > STEP_HEAR) return;
+  const t = ctx.currentTime, run = Math.min(1, speed / 8.4), v = 0.7 + run * 0.5;
+  const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'linear'; p.refDistance = 2; p.maxDistance = STEP_HEAR; p.rolloffFactor = 1;
+  if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = (9000 - 5500 * d / STEP_HEAR) * (z > 0 ? 0.6 : 1); // behind you = muffled, a clear front/back cue
+  const g = ctx.createGain(); g.gain.value = enemy ? STEP_MIX.enemy : STEP_MIX.ally;
+  g.connect(lp).connect(p).connect(sfxBus);
+  pv = rnd(0.86, 1.1);
+  tone(t, 'sine', 105, 48, 0.09, 0.5 * v, 0, g); // heavy heel thud
+  noiseBurst(t, 0.07 + run * 0.03, 2.5, 'bandpass', 1700, 650, 0.42 * v, 1.3, g); // grit
+  noiseBurst(t, 0.025, 1, 'highpass', 3800, 3000, 0.2 * v, 1, g); // sharp sole scuff: the high end is what the ear uses to place a sound
+  pv = 1; STATS.osteps = (STATS.osteps || 0) + 1; STATS.lastStep = [+x.toFixed(1), +y.toFixed(1), +z.toFixed(1), enemy];
+  setTimeout(() => { try { g.disconnect(); p.disconnect(); } catch (e) { /* already gone */ } }, 500);
 }
 // Jump: short airy whoosh on takeoff.
 export function jumpSound(vol = 1) {
