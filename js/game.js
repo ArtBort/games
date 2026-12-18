@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=steps2'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=steps2'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=steps2'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=steps3'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=steps3'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=steps3'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -6676,6 +6676,21 @@ const JUNK = {
     register: ['CASH DRAWER', { front: -0.3, top: 0.07, bot: -0.05, back: 0.03, w: 0.09 }, (mk, P) => {
       mk(gbx(0.18, 0.12, 0.33), P.paint, 0, 0.01, -0.135); mk(gbx(0.16, 0.04, 0.012), 0x14101e, 0, -0.01, -0.302);
       for (let k = 0; k < 3; k++) mk(gbx(0.03, 0.012, 0.03), P.acc, -0.05 + k * 0.05, 0.075, -0.2 + k * 0.02); mk(gbx(0.04, 0.012, 0.006), 0xe8e2d0, 0, -0.01, -0.31); }],
+    jerry: ['JERRY CAN', { front: -0.3, top: 0.07, bot: -0.07, back: 0.03, w: 0.06 }, (mk, P) => {
+      mk(gbx(0.12, 0.14, 0.32), P.paint, 0, 0, -0.13); for (const y of [-0.03, 0.03]) mk(gbx(0.124, 0.012, 0.3), 0x14101e, 0, y, -0.13);
+      mk(gcy(0.016, 0.016, 0.04, 10), P.acc, 0, 0.085, -0.27); mk(gbx(0.03, 0.02, 0.14), 0x26262b, 0, 0.08, -0.08); }],
+    cooler: ['COOLER BOX', { front: -0.32, top: 0.07, bot: -0.06, back: 0.03, w: 0.1 }, (mk, P) => {
+      mk(gbx(0.2, 0.13, 0.35), 0xe8e2d0, 0, 0, -0.145); mk(gbx(0.204, 0.035, 0.354), P.paint, 0, 0.05, -0.145);
+      mk(gbx(0.03, 0.02, 0.12), P.acc, 0, 0.078, -0.145); mk(gbx(0.204, 0.012, 0.012), P.acc, 0, -0.03, -0.32); }],
+    mailbox: ['MAILBOX', { front: -0.34, top: 0.08, bot: -0.05, back: 0.03, w: 0.065 }, (mk, P) => {
+      mk(gbx(0.13, 0.08, 0.36), P.paint, 0, -0.01, -0.15); mk(gcz(0.065, 0.065, 0.36, 18), P.paint, 0, 0.03, -0.15);
+      mk(gbx(0.006, 0.08, 0.016), P.acc, 0.07, 0.07, -0.08); mk(gbx(0.006, 0.03, 0.05), P.acc, 0.07, 0.1, -0.06); }],
+    arcade: ['ARCADE STICK', { front: -0.3, top: 0.04, bot: -0.04, back: 0.03, w: 0.11 }, (mk, P) => {
+      mk(gbx(0.22, 0.08, 0.33), P.paint, 0, 0, -0.135); mk(gcy(0.008, 0.008, 0.06, 8), 0x14101e, -0.05, 0.07, -0.1); mk(new THREE.SphereGeometry(0.022, 10, 8), P.acc, -0.05, 0.1, -0.1);
+      for (const [x, z] of [[0.03, -0.08], [0.07, -0.08], [0.03, -0.14], [0.07, -0.14]]) mk(gcy(0.014, 0.014, 0.012, 12), [0xff2e55, 0xffe03a, 0x2bf0ff, 0x7dffc4][(x * 100 + z * 10) & 3], x, 0.045, z, { glow: true }); }],
+    speaker: ['SPEAKER CAB', { front: -0.3, top: 0.08, bot: -0.08, back: 0.03, w: 0.09 }, (mk, P) => {
+      mk(gbx(0.18, 0.16, 0.33), 0x26262b, 0, 0, -0.135); mk(gcz(0.06, 0.06, 0.01, 20), P.paint, 0, 0, -0.302); mk(gcz(0.025, 0.025, 0.014, 14), P.acc, 0, 0, -0.306);
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) mk(gbx(0.02, 0.02, 0.012), 0x9aa3ad, sx * 0.08, sy * 0.07, -0.302); }],
   },
   barrel: {
     pipe: ['COPPER PIPE', 0.42, (mk, f) => { mk(gcz(0.022, 0.022, 0.4, 12), 0xb8733a, 0, 0, f - 0.2); mk(gcz(0.03, 0.03, 0.04, 12), 0x8a5a2a, 0, 0, f - 0.02); mk(gcz(0.028, 0.028, 0.03, 12), 0x8a5a2a, 0, 0, f - 0.39); }],
@@ -6688,6 +6703,11 @@ const JUNK = {
     horn: ['MEGAPHONE', 0.32, (mk, f, P) => { mk(gcz(0.024, 0.024, 0.12, 14), 0x26262b, 0, 0, f - 0.06); mk(gcz(0.09, 0.026, 0.2, 20), P.acc, 0, 0, f - 0.22); mk(gcz(0.084, 0.084, 0.004, 20), 0x0a0616, 0, 0, f - 0.321); }],
     rebar: ['REBAR BUNDLE', 0.46, (mk, f) => { for (const [x, y] of [[-0.018, -0.01], [0.018, -0.01], [0, 0.02]]) mk(gcz(0.011, 0.011, 0.44, 8), 0x8a5a3a, x, y, f - 0.22); for (const z of [0.08, 0.24, 0.4]) mk(new THREE.TorusGeometry(0.03, 0.004, 4, 12), 0x9aa3ad, 0, 0, f - z); }],
     nozzle: ['HOSE NOZZLE', 0.27, (mk, f, P) => { mk(gcz(0.03, 0.03, 0.12, 14), 0x2f7a3a, 0, 0, f - 0.06); mk(gcz(0.018, 0.03, 0.12, 14), P.acc, 0, 0, f - 0.18); mk(gcz(0.014, 0.014, 0.03, 10), 0xc8a24a, 0, 0, f - 0.255); }],
+    rod: ['CURTAIN ROD', 0.52, (mk, f, P) => { mk(gcz(0.012, 0.012, 0.48, 10), 0xc8a24a, 0, 0, f - 0.24); mk(new THREE.SphereGeometry(0.022, 10, 8), P.acc, 0, 0, f - 0.5); for (const z of [0.12, 0.3]) mk(new THREE.TorusGeometry(0.02, 0.005, 4, 12), 0x9aa3ad, 0, 0, f - z); }],
+    stove: ['STOVE PIPE', 0.34, (mk, f) => { mk(gcz(0.05, 0.05, 0.32, 18), 0x26262b, 0, 0, f - 0.16); for (const z of [0.05, 0.17, 0.29]) mk(gcz(0.053, 0.053, 0.012, 18), 0x5a5a62, 0, 0, f - z); mk(gcz(0.044, 0.044, 0.004, 18), 0x0a0616, 0, 0, f - 0.322); }],
+    umbrella: ['UMBRELLA', 0.44, (mk, f, P) => { mk(gcz(0.009, 0.009, 0.42, 8), 0x9aa3ad, 0, 0, f - 0.21); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; mk(gbx(0.012, 0.012, 0.22), P.acc, Math.cos(a) * 0.022, Math.sin(a) * 0.022, f - 0.2); } mk(gcz(0.004, 0.012, 0.04, 8), 0x14101e, 0, 0, f - 0.43); }],
+    triple: ['TRIPLE STACK', 0.4, (mk, f) => { for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + Math.PI / 2; mk(gcz(0.014, 0.014, 0.38, 10), 0x6a707c, Math.cos(a) * 0.024, Math.sin(a) * 0.024, f - 0.19); } mk(gcz(0.044, 0.044, 0.03, 14), 0x26262b, 0, 0, f - 0.36); }],
+    syringe: ['GIANT SYRINGE', 0.38, (mk, f, P) => { mk(gcz(0.03, 0.03, 0.26, 14), 0xffffff, 0, 0, f - 0.13, { glass: true }); mk(gcz(0.024, 0.024, 0.2, 12), P.acc, 0, 0, f - 0.15, { glow: true }); mk(gcz(0.006, 0.006, 0.1, 6), 0xd8dce4, 0, 0, f - 0.32); mk(gcz(0.036, 0.036, 0.012, 14), 0x9aa3ad, 0, 0, f - 0.01); }],
   },
   mag: {
     soda: ['SODA CAN', (mk, y, z) => { const m = mk(gcy(0.033, 0.033, 0.12, 14), 0xa83232, 0, y - 0.06, z); mk(gcy(0.03, 0.03, 0.008, 14), 0xb8bcc4, 0, y - 0.124, z); mk(gcy(0.034, 0.034, 0.03, 14), 0xe8e2d0, 0, y - 0.06, z); return m; }],
@@ -6698,6 +6718,10 @@ const JUNK = {
     tapes: ['CASSETTE STACK', (mk, y, z, P) => { const m = mk(gbx(0.05, 0.12, 0.085), 0x26262b, 0, y - 0.06, z); for (let k = 0; k < 4; k++) mk(gbx(0.052, 0.006, 0.07), k % 2 ? P.acc : 0xe8e2d0, 0, y - 0.018 - k * 0.028, z); return m; }],
     fuel: ['FUEL CAN', (mk, y, z, P) => { const m = mk(gbx(0.06, 0.13, 0.1), 0xa83232, 0, y - 0.065, z); mk(gcy(0.012, 0.012, 0.03, 8), P.acc, 0, y - 0.005, z - 0.03); mk(gbx(0.062, 0.01, 0.06), 0x14101e, 0, y - 0.09, z); return m; }],
     coil: ['SPRING COIL', (mk, y, z, P) => { const m = mk(gcy(0.012, 0.012, 0.13, 8), 0x9aa3ad, 0, y - 0.065, z); for (let k = 0; k < 6; k++) mk(new THREE.TorusGeometry(0.03, 0.006, 4, 14).rotateX(Math.PI / 2), P.acc, 0, y - 0.012 - k * 0.022, z); return m; }],
+    tennis: ['BALL TUBE', (mk, y, z, P) => { const m = mk(gcy(0.034, 0.034, 0.15, 14), 0xffffff, 0, y - 0.075, z, { glass: true }); for (let k = 0; k < 2; k++) mk(new THREE.SphereGeometry(0.03, 12, 8), 0xc8ff3a, 0, y - 0.035 - k * 0.064, z); mk(gcy(0.036, 0.036, 0.014, 14), P.acc, 0, y - 0.155, z); return m; }],
+    gas: ['GAS CYLINDER', (mk, y, z, P) => { const m = mk(gcy(0.03, 0.03, 0.13, 14), 0xd84a2a, 0, y - 0.075, z); mk(new THREE.SphereGeometry(0.03, 12, 8), 0xd84a2a, 0, y - 0.14, z); mk(gcy(0.012, 0.012, 0.02, 8), P.acc, 0, y - 0.005, z); return m; }],
+    bulb: ['LIGHT BULB', (mk, y, z, P) => { const m = mk(gcy(0.02, 0.02, 0.04, 12), 0x9aa3ad, 0, y - 0.02, z); mk(new THREE.SphereGeometry(0.045, 14, 10), 0xffffff, 0, y - 0.08, z, { glass: true }); mk(new THREE.SphereGeometry(0.02, 8, 6), P.acc, 0, y - 0.08, z, { glow: true }); return m; }],
+    spindle: ['CD SPINDLE', (mk, y, z, P) => { const m = mk(gcy(0.05, 0.05, 0.1, 18), 0xffffff, 0, y - 0.06, z, { glass: true }); for (let k = 0; k < 6; k++) mk(gcy(0.046, 0.046, 0.004, 18), k % 2 ? 0xd8dce4 : P.acc, 0, y - 0.025 - k * 0.013, z); mk(gcy(0.052, 0.052, 0.012, 18), 0x14101e, 0, y - 0.115, z); return m; }],
   },
   grip: {
     wrench: ['WRENCH', (mk, y, z) => { mk(gbx(0.03, 0.15, 0.018), 0x9aa3ad, 0, y - 0.07, z).rotation.x = 0.3; mk(gbx(0.06, 0.03, 0.02), 0x9aa3ad, 0, y - 0.14, z + 0.04).rotation.x = 0.3; }],
@@ -6705,6 +6729,10 @@ const JUNK = {
     stick: ['TAPED STICK', (mk, y, z) => { mk(gbx(0.04, 0.13, 0.05), 0x6a5a3a, 0, y - 0.06, z).rotation.x = 0.3; for (let k = 0; k < 3; k++) mk(gbx(0.044, 0.012, 0.054), 0xe8e2d0, 0, y - 0.03 - k * 0.035, z + k * 0.011).rotation.x = 0.3; }],
     driver: ['SCREWDRIVER', (mk, y, z, P) => { mk(gcy(0.022, 0.018, 0.12, 10), P.acc, 0, y - 0.065, z).rotation.x = 0.3; mk(gcy(0.006, 0.006, 0.04, 6), 0x9aa3ad, 0, y - 0.005, z - 0.004); }],
     hammer: ['HAMMER HANDLE', (mk, y, z) => { mk(gbx(0.03, 0.15, 0.04), 0x8a6a3a, 0, y - 0.07, z).rotation.x = 0.3; mk(gbx(0.034, 0.03, 0.044), 0x26262b, 0, y - 0.14, z + 0.04).rotation.x = 0.3; }],
+    bat: ['BAT HANDLE', (mk, y, z, P) => { mk(gcy(0.018, 0.024, 0.15, 12), 0xc8a26a, 0, y - 0.07, z).rotation.x = 0.3; mk(gcy(0.03, 0.03, 0.014, 12), P.acc, 0, y - 0.145, z + 0.04).rotation.x = 0.3; }],
+    drill: ['DRILL GRIP', (mk, y, z, P) => { mk(gbx(0.04, 0.14, 0.06), P.acc, 0, y - 0.065, z).rotation.x = 0.25; mk(gbx(0.044, 0.05, 0.09), 0x26262b, 0, y - 0.14, z + 0.025).rotation.x = 0.25; mk(gbx(0.016, 0.03, 0.02), 0x14101e, 0, y - 0.02, z - 0.04); }],
+    plunger: ['PLUNGER HANDLE', (mk, y, z) => { mk(gcy(0.016, 0.016, 0.14, 10), 0x8a5a3a, 0, y - 0.065, z).rotation.x = 0.3; mk(new THREE.SphereGeometry(0.03, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0xa83232, 0, y - 0.14, z + 0.04).rotation.x = Math.PI + 0.3; }],
+    knuckle: ['KNUCKLE GUARD', (mk, y, z) => { mk(gbx(0.035, 0.13, 0.04), 0x26262b, 0, y - 0.06, z).rotation.x = 0.3; mk(new THREE.TorusGeometry(0.06, 0.006, 4, 16, Math.PI).rotateY(Math.PI / 2), 0xc8a24a, 0, y - 0.06, z - 0.03); }],
   },
   stock: {
     none: ['NO STOCK', () => {}],
@@ -6713,6 +6741,10 @@ const JUNK = {
     hanger: ['COAT HANGER', (mk, z) => { mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, 0.02, z + 0.12); mk(gbx(0.01, 0.01, 0.24), 0x9aa3ad, 0, -0.07, z + 0.12); mk(gbx(0.01, 0.1, 0.01), 0x9aa3ad, 0, -0.025, z + 0.24); }],
     skate: ['SKATE DECK', (mk, z, P) => { mk(gbx(0.02, 0.09, 0.3), P.acc, 0, -0.02, z + 0.16); for (const zz of [0.06, 0.26]) for (const y of [-0.05, 0.01]) mk(gcy(0.014, 0.014, 0.016, 10).rotateZ(Math.PI / 2), 0xe8e2d0, 0.02, y, z + zz); }],
     crutch: ['CRUTCH', (mk, z) => { for (const y of [0.02, -0.05]) mk(gcz(0.008, 0.008, 0.26, 8), 0x9aa3ad, 0, y, z + 0.13); mk(gbx(0.04, 0.1, 0.04), 0x26262b, 0, -0.015, z + 0.27); }],
+    shovel: ['SHOVEL GRIP', (mk, z, P) => { mk(gcz(0.016, 0.016, 0.22, 10), 0xc8a26a, 0, -0.01, z + 0.11); mk(new THREE.TorusGeometry(0.045, 0.01, 6, 14).rotateY(Math.PI / 2), P.acc, 0, -0.01, z + 0.26); }],
+    pan: ['FRYING PAN', (mk, z) => { mk(gcz(0.012, 0.012, 0.14, 8), 0x26262b, 0, -0.01, z + 0.07); mk(gcy(0.09, 0.08, 0.03, 20).rotateZ(Math.PI / 2), 0x2a2a30, 0, -0.01, z + 0.22); }],
+    tire: ['BIKE TIRE', (mk, z, P) => { mk(gcz(0.012, 0.012, 0.12, 8), 0x9aa3ad, 0, -0.01, z + 0.06); mk(new THREE.TorusGeometry(0.08, 0.018, 8, 20).rotateY(Math.PI / 2), 0x14101e, 0, -0.01, z + 0.2); mk(new THREE.TorusGeometry(0.06, 0.004, 4, 20).rotateY(Math.PI / 2), P.acc, 0, -0.01, z + 0.2); }],
+    pipe: ['PIPE FRAME', (mk, z) => { for (const y of [0.02, -0.06]) mk(gcz(0.012, 0.012, 0.24, 8), 0xb8733a, 0, y, z + 0.12); mk(gcy(0.012, 0.012, 0.1, 8), 0xb8733a, 0, -0.02, z + 0.24); for (const y of [0.02, -0.06]) mk(new THREE.SphereGeometry(0.016, 8, 6), 0x8a5a2a, 0, y, z + 0.24); }],
   },
   sight: {
     none: ['NO SIGHT', () => {}],
@@ -6721,6 +6753,10 @@ const JUNK = {
     laser: ['LASER POINTER', (mk, y, z) => { mk(gcz(0.009, 0.009, 0.14, 10), 0x9aa3ad, 0, y + 0.012, z - 0.02); mk(new THREE.SphereGeometry(0.008, 8, 6), 0xff2e55, 0, y + 0.012, z - 0.092, { glow: true }); }],
     binos: ['OPERA GLASSES', (mk, y, z) => { for (const x of [-0.022, 0.022]) { mk(gcz(0.018, 0.022, 0.09, 12), 0x26262b, x, y + 0.035, z); mk(gcz(0.016, 0.016, 0.003, 12), 0x9ff8ff, x, y + 0.035, z - 0.046, { glass: true }); } mk(gbx(0.02, 0.016, 0.03), 0x9aa3ad, 0, y + 0.008, z); }],
     dot: ['WATCH FACE', (mk, y, z, P) => { mk(gbx(0.05, 0.05, 0.008), 0x26262b, 0, y + 0.035, z - 0.02); mk(gcz(0.018, 0.018, 0.004, 14), 0xe8e2d0, 0, y + 0.035, z - 0.026); mk(new THREE.SphereGeometry(0.005, 6, 4), P.acc, 0, y + 0.035, z - 0.03, { glow: true }); mk(gbx(0.03, 0.012, 0.05), 0x14101e, 0, y + 0.005, z - 0.02); }],
+    tincan: ['TIN CAN SCOPE', (mk, y, z, P) => { mk(gcz(0.03, 0.03, 0.14, 16), 0xb8bcc4, 0, y + 0.045, z); for (const k of [-0.04, 0, 0.04]) mk(gcz(0.031, 0.031, 0.006, 16), 0x8a8e88, 0, y + 0.045, z + k); mk(gcz(0.026, 0.026, 0.003, 16), P.acc, 0, y + 0.045, z - 0.071, { glass: true }); mk(gbx(0.02, 0.016, 0.06), 0x26262b, 0, y + 0.008, z); }],
+    magnifier: ['MAGNIFIER', (mk, y, z) => { mk(new THREE.TorusGeometry(0.035, 0.006, 6, 20), 0x26262b, 0, y + 0.05, z - 0.05); mk(gcz(0.033, 0.033, 0.003, 20), 0x9ff8ff, 0, y + 0.05, z - 0.05, { glass: true }); mk(gbx(0.012, 0.03, 0.012), 0x26262b, 0, y + 0.01, z - 0.05); }],
+    post: ['IRON POSTS', (mk, y, z, P) => { mk(gbx(0.008, 0.035, 0.008), 0x9aa3ad, 0, y + 0.017, z - 0.1); mk(new THREE.SphereGeometry(0.007, 8, 6), P.acc, 0, y + 0.037, z - 0.1, { glow: true }); for (const x of [-0.012, 0.012]) mk(gbx(0.006, 0.03, 0.008), 0x9aa3ad, x, y + 0.015, z + 0.1); }],
+    glowstick: ['GLOW STICK', (mk, y, z, P) => { mk(gcz(0.008, 0.008, 0.16, 8), P.acc, 0.02, y + 0.012, z, { glow: true }); for (const k of [-0.05, 0.05]) mk(gbx(0.03, 0.006, 0.012), 0x9aa3ad, 0.01, y + 0.006, z + k); }],
   },
   deco: {
     tape: ['DUCT TAPE', (mk, A) => { for (const k of [0.3, 0.68]) mk(gbx(A.w * 2 + 0.01, A.top - A.bot + 0.01, 0.028), 0x9aa3ad, 0, (A.top + A.bot) / 2, A.back + (A.front - A.back) * k); }],
@@ -6735,9 +6771,13 @@ const JUNK = {
     lights: ['STRING LIGHTS', (mk, A) => { const cols = [0xff2e55, 0xffe03a, 0x2bf0ff, 0x7dffc4, 0xff8a1f]; for (let k = 0; k < 7; k++) { const t = k / 6; mk(new THREE.SphereGeometry(0.008, 6, 4), cols[k % 5], (k % 2 ? 1 : -1) * (A.w + 0.004), A.top - (A.top - A.bot) * (0.2 + 0.6 * Math.abs(Math.sin(t * 3))), A.back + (A.front - A.back) * t, { glow: true }); } }],
     spikes: ['SPIKES', (mk, A) => { for (let k = 0; k < 5; k++) mk(new THREE.ConeGeometry(0.01, 0.04, 6), 0xb8bcc4, 0, A.top + 0.02, A.back + (A.front - A.back) * (0.1 + k * 0.2)); }],
     patch: ['RAG WRAP', (mk, A, P) => { mk(gbx(A.w * 2 + 0.014, A.top - A.bot + 0.014, 0.06), 0x8a7a5a, 0, (A.top + A.bot) / 2, A.back + (A.front - A.back) * 0.5); mk(gbx(A.w * 2 + 0.016, 0.01, 0.062), P.acc, 0, A.top * 0.3, A.back + (A.front - A.back) * 0.5); }],
+    dice: ['FUZZY DICE', (mk, A) => { for (const [dz, c] of [[0.0, 0xff2e93], [0.04, 0xf2f2f2]]) { const z = A.back + (A.front - A.back) * 0.3 + dz; mk(gcy(0.002, 0.002, 0.05, 4), 0x14101e, A.w + 0.006, A.bot - 0.025, z); mk(gbx(0.026, 0.026, 0.026), c, A.w + 0.006, A.bot - 0.062, z); } }],
+    keys: ['KEYCHAIN', (mk, A, P) => { const z = A.back + (A.front - A.back) * 0.15; mk(new THREE.TorusGeometry(0.014, 0.003, 4, 12).rotateY(Math.PI / 2), 0x9aa3ad, -A.w - 0.006, A.bot - 0.015, z); for (const [dy, dz] of [[-0.04, -0.01], [-0.035, 0.012]]) mk(gbx(0.004, 0.04, 0.012), 0xc8a24a, -A.w - 0.008, A.bot + dy, z + dz); mk(new THREE.SphereGeometry(0.01, 8, 6), P.acc, -A.w - 0.008, A.bot - 0.06, z, { glow: true }); }],
+    bandana: ['BANDANA', (mk, A, P) => { const z = A.back + (A.front - A.back) * 0.8; mk(gbx(A.w * 2 + 0.012, A.top - A.bot + 0.012, 0.035), P.acc, 0, (A.top + A.bot) / 2, z); for (const sx of [-1, 1]) { const t = mk(gbx(0.01, 0.06, 0.025), P.acc, sx * 0.015, A.top + 0.02, z); t.rotation.z = sx * 0.6; } }],
+    caps: ['BOTTLE CAPS', (mk, A) => { const cols = [0xd84a2a, 0xc8a24a, 0x2e3a55, 0x3c7a3a]; for (let k = 0; k < 4; k++) mk(gcy(0.013, 0.013, 0.005, 10).rotateZ(Math.PI / 2), cols[k], A.w + 0.004, A.top * 0.4 - (k % 2) * 0.02, A.back + (A.front - A.back) * (0.35 + k * 0.1)); }],
   },
 };
-const GSLOTS = [['body', 'BODY'], ['barrel', 'BARREL'], ['mag', 'MAG'], ['grip', 'GRIP'], ['stock', 'STOCK'], ['sight', 'SIGHT'], ['deco', 'EXTRAS'], ['paint', 'PAINT']];
+const GSLOTS = [['body', 'BODY'], ['barrel', 'BARREL'], ['mag', 'MAG'], ['grip', 'GRIP'], ['stock', 'STOCK'], ['sight', 'SIGHT'], ['deco', 'EXTRAS'], ['stk', 'STICKERS'], ['paint', 'COLORS']];
 const GSTAT = [['dmg', 'DAMAGE'], ['rof', 'FIRE RATE'], ['range', 'RANGE'], ['acc', 'ACCURACY'], ['mag', 'MAG SIZE'], ['reload', 'RELOAD SPEED']];
 const GTYPES = {
   slug: { name: 'SCRAP SLUGS', jp: 'スクラップ弾', cost: 0, desc: 'Instant hitscan rounds' },
@@ -6763,29 +6803,91 @@ function gunLayout(p) { // snap points for this body
   const A = JUNK.body[p.body][1], len = JUNK.barrel[p.barrel][1];
   return { ...A, tip: A.front - len, magZ: A.back + (A.front - A.back) * 0.62, gripZ: A.back + (A.front - A.back) * 0.12, mid: (A.front + A.back) / 2 };
 }
+
+// ---- per-part colors + stickers ----
+const GCOL = { ...GPAINT, ...GACC }; // every paint and accent can color any single part
+const GCOL_SLOTS = [['body', 'BODY'], ['barrel', 'BARREL'], ['mag', 'MAG'], ['grip', 'GRIP'], ['stock', 'STOCK'], ['sight', 'SIGHT']];
+function gTint(mk, key) { // recolor one part: keeps its light/dark detail, glow and glass stay as they are
+  const c = GCOL[key]?.[0]; if (c == null) return mk;
+  const T = new THREE.Color(c);
+  return (geo, col, x, y, z, o = {}) => {
+    if (o.glow || o.glass) return mk(geo, col, x, y, z, o);
+    const src = new THREE.Color(col), l = 0.2126 * src.r + 0.7152 * src.g + 0.0722 * src.b;
+    return mk(geo, T.clone().multiplyScalar(Math.min(1.25, 0.45 + 1.1 * l)).getHex(), x, y, z, o);
+  };
+}
+// stickers: 64 px die-cut decals drawn on canvas (all original doodles)
+const STK_C = {};
+const stkBase = (g, w, bg, round = true) => { g.clearRect(0, 0, w, w); g.fillStyle = '#f4efe2'; g.beginPath(); if (round) g.arc(32, 32, 31, 0, 7); else g.roundRect(2, 2, 60, 60, 8); g.fill(); g.fillStyle = bg; g.beginPath(); if (round) g.arc(32, 32, 27, 0, 7); else g.roundRect(6, 6, 52, 52, 6); g.fill(); };
+const stkPoly = (g, pts, col) => { g.fillStyle = col; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
+const stkText = (g, t, col, size, y = 33, font = 'Russo One') => { g.fillStyle = col; g.font = `400 ${size}px "${font}", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 32, y); };
+const SINK = '#14101e';
+const STK = {
+  skull: ['SKULL', (g, w) => { stkBase(g, w, SINK); g.fillStyle = '#f4efe2'; g.beginPath(); g.arc(32, 28, 15, 0, 7); g.fill(); g.fillRect(24, 36, 16, 10); g.fillStyle = SINK; for (const x of [26, 38]) { g.beginPath(); g.arc(x, 28, 4.5, 0, 7); g.fill(); } stkPoly(g, [[32, 33], [29, 38], [35, 38]], SINK); for (const x of [27, 31, 35]) g.fillRect(x, 42, 2, 4); }],
+  star: ['STAR', (g, w) => { stkBase(g, w, '#ff2e93'); const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 9 : 21; pts.push([32 + Math.cos(a) * r, 33 + Math.sin(a) * r]); } stkPoly(g, pts, '#ffe03a'); }],
+  bolt: ['LIGHTNING', (g, w) => { stkBase(g, w, SINK); stkPoly(g, [[36, 10], [20, 36], [30, 36], [26, 54], [44, 26], [34, 26]], '#ffe03a'); }],
+  heart: ['HEART', (g, w) => { stkBase(g, w, '#f4efe2'); g.fillStyle = '#e0283c'; g.beginPath(); g.moveTo(32, 50); g.bezierCurveTo(8, 34, 14, 12, 32, 22); g.bezierCurveTo(50, 12, 56, 34, 32, 50); g.fill(); }],
+  eye: ['EYE', (g, w) => { stkBase(g, w, '#2bf0ff'); g.fillStyle = '#f4efe2'; g.beginPath(); g.ellipse(32, 32, 20, 11, 0, 0, 7); g.fill(); g.fillStyle = SINK; g.beginPath(); g.arc(32, 32, 7, 0, 7); g.fill(); g.fillStyle = '#f4efe2'; g.fillRect(34, 28, 3, 3); }],
+  flame: ['FLAME', (g, w) => { stkBase(g, w, SINK); g.fillStyle = '#ff6a1a'; g.beginPath(); g.moveTo(32, 10); g.bezierCurveTo(46, 26, 48, 38, 42, 48); g.bezierCurveTo(36, 56, 26, 56, 22, 48); g.bezierCurveTo(16, 38, 24, 30, 26, 20); g.bezierCurveTo(28, 28, 32, 28, 32, 10); g.fill(); g.fillStyle = '#ffe03a'; g.beginPath(); g.ellipse(32, 44, 6, 9, 0, 0, 7); g.fill(); }],
+  crown: ['CROWN', (g, w) => { stkBase(g, w, '#7c2b35'); stkPoly(g, [[14, 44], [14, 22], [23, 32], [32, 16], [41, 32], [50, 22], [50, 44]], '#ffd21f'); g.fillStyle = '#2bf0ff'; g.fillRect(29, 36, 6, 5); }],
+  eight: ['8-BALL', (g, w) => { stkBase(g, w, SINK); g.fillStyle = '#f4efe2'; g.beginPath(); g.arc(32, 30, 10, 0, 7); g.fill(); stkText(g, '8', SINK, 16, 31); }],
+  smile: ['SMILE', (g, w) => { stkBase(g, w, '#ffe03a'); g.fillStyle = SINK; g.fillRect(23, 22, 5, 9); g.fillRect(36, 22, 5, 9); g.lineWidth = 4; g.strokeStyle = SINK; g.beginPath(); g.arc(32, 32, 13, 0.3, Math.PI - 0.3); g.stroke(); }],
+  deadair: ['DEAD AIR', (g, w) => { stkBase(g, w, '#ff2e55', false); stkText(g, 'DEAD', '#f4efe2', 16, 24); stkText(g, 'AIR', SINK, 18, 42); }],
+  barcode: ['BARCODE', (g, w) => { stkBase(g, w, '#f4efe2', false); g.fillStyle = SINK; let x = 12; for (let i = 0; i < 16; i++) { const bw = 1 + ((i * 7) % 3); g.fillRect(x, 14, bw, 28); x += bw + 1.5; } stkText(g, '0451', SINK, 9, 50); }],
+  thirteen: ['LUCKY 13', (g, w) => { stkBase(g, w, '#e3d6b0'); stkText(g, '13', '#a8322e', 26); }],
+  trefoil: ['HAZARD', (g, w) => { stkBase(g, w, '#ffd21f'); g.fillStyle = SINK; for (let k = 0; k < 3; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 3; g.beginPath(); g.moveTo(32, 32); g.arc(32, 32, 20, a - 0.5, a + 0.5); g.closePath(); g.fill(); } g.fillStyle = '#ffd21f'; g.beginPath(); g.arc(32, 32, 6, 0, 7); g.fill(); g.fillStyle = SINK; g.beginPath(); g.arc(32, 32, 4, 0, 7); g.fill(); }],
+  nope: ['NOPE', (g, w) => { stkBase(g, w, '#f4efe2'); g.strokeStyle = '#e0283c'; g.lineWidth = 6; g.beginPath(); g.arc(32, 32, 19, 0, 7); g.stroke(); g.beginPath(); g.moveTo(19, 19); g.lineTo(45, 45); g.stroke(); }],
+  note: ['MUSIC NOTE', (g, w) => { stkBase(g, w, '#7a5cff'); g.fillStyle = '#f4efe2'; g.fillRect(28, 16, 4, 26); g.fillRect(28, 16, 14, 4); g.fillRect(38, 16, 4, 20); for (const [x, y] of [[25, 43], [35, 37]]) { g.beginPath(); g.ellipse(x, y, 6, 4.5, -0.4, 0, 7); g.fill(); } }],
+  warn: ['WARNING', (g, w) => { stkBase(g, w, SINK, false); stkPoly(g, [[32, 12], [54, 50], [10, 50]], '#ffd21f'); g.fillStyle = SINK; g.fillRect(30, 24, 4, 14); g.fillRect(30, 41, 4, 4); }],
+  kiken: ['危 DANGER', (g, w) => { stkBase(g, w, '#e0283c', false); stkText(g, '危', '#f4efe2', 34, 34, 'sans-serif'); }],
+  dice: ['DICE', (g, w) => { stkBase(g, w, '#2e3a55', false); g.fillStyle = '#f4efe2'; g.beginPath(); g.roundRect(16, 16, 32, 32, 5); g.fill(); g.fillStyle = SINK; for (const [x, y] of [[23, 23], [32, 32], [41, 41], [41, 23], [23, 41]]) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }],
+  cherry: ['CHERRIES', (g, w) => { stkBase(g, w, '#f4efe2'); g.strokeStyle = '#3c7a3a'; g.lineWidth = 3; g.beginPath(); g.moveTo(24, 40); g.quadraticCurveTo(30, 20, 40, 14); g.moveTo(40, 40); g.lineTo(40, 14); g.stroke(); g.fillStyle = '#e0283c'; for (const x of [23, 40]) { g.beginPath(); g.arc(x, 43, 8, 0, 7); g.fill(); } }],
+  alien: ['ALIEN', (g, w) => { stkBase(g, w, SINK); g.fillStyle = '#7dffc4'; g.beginPath(); g.ellipse(32, 30, 15, 18, 0, 0, 7); g.fill(); g.fillStyle = SINK; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(32 + sx * 7, 30, 5, 8, sx * 0.5, 0, 7); g.fill(); } }],
+  cat: ['CAT', (g, w) => { stkBase(g, w, '#ff8a1f'); g.fillStyle = SINK; g.beginPath(); g.arc(32, 36, 15, 0, 7); g.fill(); stkPoly(g, [[18, 30], [20, 14], [30, 24]], SINK); stkPoly(g, [[46, 30], [44, 14], [34, 24]], SINK); g.fillStyle = '#b6ff3a'; for (const x of [26, 38]) g.fillRect(x - 2, 32, 4, 5); }],
+  vip: ['VIP', (g, w) => { stkBase(g, w, '#ffd21f', false); stkText(g, 'VIP', SINK, 20); }],
+  peace: ['PEACE', (g, w) => { stkBase(g, w, '#20e3b2'); g.strokeStyle = '#f4efe2'; g.lineWidth = 4; g.beginPath(); g.arc(32, 32, 18, 0, 7); g.moveTo(32, 14); g.lineTo(32, 50); g.moveTo(32, 32); g.lineTo(19, 45); g.moveTo(32, 32); g.lineTo(45, 45); g.stroke(); }],
+  diamond: ['DIAMOND', (g, w) => { stkBase(g, w, SINK); stkPoly(g, [[20, 24], [26, 16], [38, 16], [44, 24], [32, 48]], '#2bf0ff'); stkPoly(g, [[20, 24], [44, 24], [32, 48]], '#9ff8ff'); }],
+  moon: ['MOON', (g, w) => { stkBase(g, w, '#2e3a55'); g.fillStyle = '#ffe03a'; g.beginPath(); g.arc(30, 32, 16, 0, 7); g.fill(); g.fillStyle = '#2e3a55'; g.beginPath(); g.arc(38, 27, 14, 0, 7); g.fill(); }],
+  tape: ['TAPE', (g, w) => { stkBase(g, w, SINK, false); g.fillStyle = '#f4efe2'; g.fillRect(12, 20, 40, 24); g.fillStyle = SINK; for (const x of [24, 40]) { g.beginPath(); g.arc(x, 32, 5, 0, 7); g.fill(); } g.fillStyle = '#ff2e93'; g.fillRect(12, 20, 40, 5); }],
+  spray: ['SPRAY CAN', (g, w) => { stkBase(g, w, '#f4efe2'); g.fillStyle = '#7a5cff'; g.fillRect(24, 22, 16, 28); g.fillStyle = SINK; g.fillRect(28, 16, 8, 6); g.fillStyle = '#ff2e93'; for (const [x, y] of [[44, 14], [48, 18], [46, 11], [51, 14]]) g.fillRect(x, y, 2, 2); }],
+};
+const stkTex = (k) => STK_C[k] || (STK_C[k] = canvasTex(64, 64, STK[k][1]));
+function gStickers(mk, L, list) { // sticker slaps along both sides of the body, alternating left / right
+  const n = list.length;
+  list.forEach((k, i) => {
+    if (!STK[k]) return;
+    const sx = i % 2 ? 1 : -1, row = Math.floor(i / 2), rows = Math.ceil(n / 2), t = (row + 1) / (rows + 1), sz = Math.min(0.07, Math.max(0.035, (L.top - L.bot) * 0.8));
+    const st = mk(new THREE.PlaneGeometry(sz, sz), 0xffffff, sx * (L.w + 0.007), (L.top + L.bot) / 2 + (row % 2 ? -0.004 : 0.004), L.back + (L.front - L.back) * t, { glass: true });
+    st.material = new THREE.MeshBasicMaterial({ map: stkTex(k), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }); st.rotation.y = sx * Math.PI / 2;
+  });
+}
 function gunModel(p) {
   return (mk) => {
     const P = { paint: GPAINT[p.paint][0], acc: GACC[p.acc][0] }, L = gunLayout(p);
-    JUNK.body[p.body][2](mk, P);
-    JUNK.barrel[p.barrel][2](mk, L.front, P);
-    const mag = JUNK.mag[p.mag][1](mk, L.bot, L.magZ, P);
-    JUNK.grip[p.grip][1](mk, L.bot, L.gripZ, P);
-    JUNK.stock[p.stock][1](mk, L.back, P);
-    JUNK.sight[p.sight][1](mk, L.top, L.mid, P);
+    const C = p.cols || {};
+    JUNK.body[p.body][2](gTint(mk, C.body), P);
+    JUNK.barrel[p.barrel][2](gTint(mk, C.barrel), L.front, P);
+    const mag = JUNK.mag[p.mag][1](gTint(mk, C.mag), L.bot, L.magZ, P);
+    JUNK.grip[p.grip][1](gTint(mk, C.grip), L.bot, L.gripZ, P);
+    JUNK.stock[p.stock][1](gTint(mk, C.stock), L.back, P);
+    JUNK.sight[p.sight][1](gTint(mk, C.sight), L.top, L.mid, P);
     for (const d of p.deco) JUNK.deco[d]?.[1](mk, L, P);
+    gStickers(mk, L, p.stk || []);
     return { mag, tip: new THREE.Vector3(0, 0, L.tip), raw: true };
   };
 }
 function gunIcon(p) { // little flat silhouette for lists, assembled from the same parts
   const B = { can: '<rect x="16" y="13" width="28" height="13" rx="6"/>', toolbox: '<rect x="16" y="13" width="28" height="13"/><rect x="24" y="8" width="12" height="3"/>', tin: '<rect x="20" y="10" width="20" height="18" rx="3"/>',
     lunch: '<rect x="18" y="12" width="26" height="14" rx="2"/>', vhs: '<rect x="14" y="15" width="32" height="9"/>', extinguisher: '<rect x="14" y="13" width="32" height="12" rx="6"/><rect x="40" y="9" width="5" height="5" class="a"/>',
-    boombox: '<rect x="14" y="11" width="32" height="15"/><circle cx="22" cy="19" r="4" class="a"/><circle cx="38" cy="19" r="4" class="a"/>', thermos: '<rect x="14" y="14" width="32" height="10" rx="4"/>', register: '<rect x="15" y="11" width="30" height="15"/><rect x="18" y="8" width="12" height="3" class="a"/>' }[p.body] || '';
+    boombox: '<rect x="14" y="11" width="32" height="15"/><circle cx="22" cy="19" r="4" class="a"/><circle cx="38" cy="19" r="4" class="a"/>', thermos: '<rect x="14" y="14" width="32" height="10" rx="4"/>', register: '<rect x="15" y="11" width="30" height="15"/><rect x="18" y="8" width="12" height="3" class="a"/>',
+    jerry: '<rect x="16" y="10" width="28" height="16"/><rect x="38" y="7" width="4" height="3" class="a"/>', cooler: '<rect x="14" y="10" width="32" height="16"/><rect x="14" y="10" width="32" height="4" class="a"/>', mailbox: '<rect x="15" y="13" width="30" height="12"/><rect x="15" y="9" width="30" height="8" rx="4"/>', arcade: '<rect x="14" y="15" width="32" height="10"/><circle cx="24" cy="11" r="3" class="a"/>', speaker: '<rect x="15" y="9" width="30" height="18"/><circle cx="30" cy="18" r="5" class="a"/>' }[p.body] || '';
   const br = { pipe: '<rect x="44" y="17" width="18" height="4"/>', drain: '<rect x="44" y="14" width="14" height="10"/>', pump: '<rect x="44" y="16" width="18" height="6"/>', torch: '<rect x="44" y="16" width="10" height="6"/><rect x="54" y="13" width="7" height="12" class="a"/>',
     bottle: '<rect x="44" y="14" width="9" height="10"/><rect x="53" y="17" width="9" height="4"/>', twin: '<rect x="44" y="14" width="18" height="3"/><rect x="44" y="21" width="18" height="3"/>',
-    exhaust: '<rect x="44" y="15" width="16" height="8"/>', horn: '<polygon points="44,17 52,17 62,11 62,27 52,21 44,21" class="a"/>', rebar: '<rect x="44" y="15" width="19" height="2"/><rect x="44" y="19" width="19" height="2"/><rect x="44" y="23" width="19" height="2"/>', nozzle: '<rect x="44" y="16" width="8" height="6"/><rect x="52" y="17" width="7" height="4" class="a"/>' }[p.barrel] || '';
-  const mg = { soda: '<rect x="33" y="26" width="7" height="11" class="a"/>', tape: '<circle cx="36" cy="31" r="6" class="a"/>', battery: '<rect x="31" y="26" width="9" height="11" class="a"/>', jar: '<rect x="32" y="26" width="8" height="10" rx="2" class="a"/>', drum: '<circle cx="36" cy="33" r="7" class="a"/>', tapes: '<rect x="32" y="26" width="9" height="11" class="a"/>', fuel: '<rect x="31" y="26" width="10" height="12" class="a"/>', coil: '<rect x="34" y="26" width="4" height="12" class="a"/>' }[p.mag] || '';
-  const st = { none: '', broom: '<rect x="2" y="17" width="14" height="3"/><rect x="0" y="13" width="4" height="11"/>', chair: '<rect x="3" y="17" width="13" height="5"/>', hanger: '<polygon points="2,14 16,14 16,16 4,16 4,24 16,24 16,26 2,26"/>', skate: '<rect x="1" y="14" width="15" height="10" rx="3" class="a"/>', crutch: '<rect x="2" y="15" width="14" height="2"/><rect x="2" y="22" width="14" height="2"/><rect x="0" y="13" width="4" height="13"/>' }[p.stock] || '';
-  const sg = { none: '', cap: '<rect x="38" y="9" width="4" height="4" class="a"/>', roll: '<rect x="24" y="7" width="14" height="5"/>', laser: '<rect x="28" y="10" width="14" height="2" class="a"/>', binos: '<rect x="26" y="6" width="12" height="3"/><rect x="26" y="10" width="12" height="3"/>', dot: '<rect x="30" y="7" width="6" height="6" class="a"/>' }[p.sight] || '';
+    exhaust: '<rect x="44" y="15" width="16" height="8"/>', horn: '<polygon points="44,17 52,17 62,11 62,27 52,21 44,21" class="a"/>', rebar: '<rect x="44" y="15" width="19" height="2"/><rect x="44" y="19" width="19" height="2"/><rect x="44" y="23" width="19" height="2"/>', nozzle: '<rect x="44" y="16" width="8" height="6"/><rect x="52" y="17" width="7" height="4" class="a"/>',
+    rod: '<rect x="44" y="18" width="18" height="2"/><circle cx="62" cy="19" r="2" class="a"/>', stove: '<rect x="44" y="13" width="16" height="12"/>', umbrella: '<rect x="44" y="17" width="18" height="4" class="a"/>', triple: '<rect x="44" y="14" width="18" height="3"/><rect x="44" y="18" width="18" height="3"/><rect x="44" y="22" width="18" height="3"/>', syringe: '<rect x="44" y="15" width="12" height="8" class="a"/><rect x="56" y="18" width="6" height="2"/>' }[p.barrel] || '';
+  const mg = { soda: '<rect x="33" y="26" width="7" height="11" class="a"/>', tape: '<circle cx="36" cy="31" r="6" class="a"/>', battery: '<rect x="31" y="26" width="9" height="11" class="a"/>', jar: '<rect x="32" y="26" width="8" height="10" rx="2" class="a"/>', drum: '<circle cx="36" cy="33" r="7" class="a"/>', tapes: '<rect x="32" y="26" width="9" height="11" class="a"/>', fuel: '<rect x="31" y="26" width="10" height="12" class="a"/>', coil: '<rect x="34" y="26" width="4" height="12" class="a"/>', tennis: '<rect x="32" y="26" width="8" height="14" rx="3" class="a"/>', gas: '<rect x="32" y="26" width="8" height="13" rx="4" class="a"/>', bulb: '<circle cx="36" cy="32" r="6" class="a"/>', spindle: '<rect x="30" y="26" width="12" height="10" class="a"/>' }[p.mag] || '';
+  const st = { none: '', broom: '<rect x="2" y="17" width="14" height="3"/><rect x="0" y="13" width="4" height="11"/>', chair: '<rect x="3" y="17" width="13" height="5"/>', hanger: '<polygon points="2,14 16,14 16,16 4,16 4,24 16,24 16,26 2,26"/>', skate: '<rect x="1" y="14" width="15" height="10" rx="3" class="a"/>', crutch: '<rect x="2" y="15" width="14" height="2"/><rect x="2" y="22" width="14" height="2"/><rect x="0" y="13" width="4" height="13"/>', shovel: '<rect x="6" y="18" width="10" height="3"/><circle cx="4" cy="19" r="4" class="a"/>', pan: '<rect x="8" y="18" width="8" height="2"/><circle cx="5" cy="19" r="5"/>', tire: '<circle cx="6" cy="19" r="6"/>', pipe: '<rect x="2" y="15" width="14" height="2"/><rect x="2" y="22" width="14" height="2"/><rect x="2" y="15" width="2" height="9"/>' }[p.stock] || '';
+  const sg = { none: '', cap: '<rect x="38" y="9" width="4" height="4" class="a"/>', roll: '<rect x="24" y="7" width="14" height="5"/>', laser: '<rect x="28" y="10" width="14" height="2" class="a"/>', binos: '<rect x="26" y="6" width="12" height="3"/><rect x="26" y="10" width="12" height="3"/>', dot: '<rect x="30" y="7" width="6" height="6" class="a"/>', tincan: '<rect x="24" y="6" width="14" height="6"/>', magnifier: '<circle cx="32" cy="7" r="4" class="a"/>', post: '<rect x="40" y="8" width="2" height="5" class="a"/><rect x="18" y="9" width="2" height="4"/>', glowstick: '<rect x="24" y="9" width="16" height="3" class="a"/>' }[p.sight] || '';
   return st + B + br + '<rect x="20" y="26" width="6" height="11"/>' + mg + sg;
 }
 function gunFix(g) { // keep loaded / edited guns valid and inside the budget
@@ -6793,6 +6895,8 @@ function gunFix(g) { // keep loaded / edited guns valid and inside the budget
   const p = g.parts = g.parts || {};
   for (const slot of ['body', 'barrel', 'mag', 'grip', 'stock', 'sight']) p[slot] = pick1(slot, p[slot]);
   p.deco = (Array.isArray(p.deco) ? p.deco : []).filter((d) => JUNK.deco[d]).slice(0, 6);
+  const cols = {}; for (const [slot] of GCOL_SLOTS) if (GCOL[p.cols?.[slot]]) cols[slot] = p.cols[slot]; p.cols = cols; // per-part colors
+  p.stk = (Array.isArray(p.stk) ? p.stk : []).filter((k, i, a) => STK[k] && a.indexOf(k) === i).slice(0, 8); // stickers
   if (!GPAINT[p.paint]) p.paint = 'rust'; if (!GACC[p.acc]) p.acc = 'orange';
   if (!GTYPES[g.type]) g.type = 'slug';
   g.stats = g.stats || {}; for (const [k] of GSTAT) g.stats[k] = Math.max(1, Math.min(10, Math.round(+g.stats[k] || 3)));
@@ -6832,7 +6936,7 @@ function gunsStore() { try { localStorage.setItem(GUN_KEY, JSON.stringify(guns))
 const gpick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
 function gunRandomParts() {
   const p = {}; for (const slot of ['body', 'barrel', 'mag', 'grip', 'stock', 'sight']) p[slot] = gpick(JUNK[slot]);
-  p.deco = Object.keys(JUNK.deco).filter(() => Math.random() < 0.35); p.paint = gpick(GPAINT); p.acc = gpick(GACC); return p;
+  p.deco = Object.keys(JUNK.deco).filter(() => Math.random() < 0.15).slice(0, 3); p.paint = gpick(GPAINT); p.acc = gpick(GACC); return p;
 }
 function gunNew() { return gunFix({ id: null, name: 'JUNK GUN', type: 'slug', parts: gunRandomParts(), stats: { dmg: 5, rof: 5, range: 5, acc: 5, mag: 5, reload: 5 } }); }
 gunsLoad();
@@ -6897,14 +7001,21 @@ function glRenderParts() {
   $('glTabs').innerHTML = GSLOTS.map(([s, n]) => `<button type="button" data-s="${s}" class="${gl.tab === s ? 'on' : ''}">${n}</button>`).join('');
   let opts;
   if (gl.tab === 'paint') opts = '<h4>PAINT</h4>' + Object.entries(GPAINT).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.paint === k ? 'on' : ''}" data-k="paint" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i>${n}</button>`).join('') +
-    '<h4>ACCENT + SHOT COLOR</h4>' + Object.entries(GACC).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.acc === k ? 'on' : ''}" data-k="acc" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i>${n}</button>`).join('');
+    '<h4>ACCENT + SHOT COLOR</h4>' + Object.entries(GACC).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.acc === k ? 'on' : ''}" data-k="acc" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i>${n}</button>`).join('') +
+    GCOL_SLOTS.map(([slot, nm]) => `<h4>${nm} COLOR <small>${p.cols?.[slot] ? GCOL[p.cols[slot]][1] : 'AUTO'}</small></h4><div style="display:flex;flex-wrap:wrap;gap:4px;width:100%">` +
+      `<button type="button" class="gl-opt ${p.cols?.[slot] ? '' : 'on'}" style="flex:0 0 auto" data-k="col:${slot}" data-v="">AUTO</button>` +
+      Object.entries(GCOL).map(([k, [c, n]]) => `<button type="button" class="gl-opt ${p.cols?.[slot] === k ? 'on' : ''}" style="flex:0 0 auto;padding:4px" title="${n}" data-k="col:${slot}" data-v="${k}"><i style="background:#${new THREE.Color(c).getHexString()}"></i></button>`).join('') + '</div>').join('');
+  else if (gl.tab === 'stk') opts = `<h4>STICKERS <small>pick up to 8 · ${(p.stk || []).length}/8</small></h4>` + Object.entries(STK).map(([k, [n]]) => `<button type="button" class="gl-opt ${(p.stk || []).includes(k) ? 'on' : ''}" data-k="stk" data-v="${k}"><i style="width:22px;height:22px;border:0;background:url(${stkTex(k).image.toDataURL()}) center/contain no-repeat"></i>${n}</button>`).join('');
   else if (gl.tab === 'deco') opts = '<h4>EXTRAS <small>pick any</small></h4>' + Object.entries(JUNK.deco).map(([k, [n]]) => `<button type="button" class="gl-opt ${p.deco.includes(k) ? 'on' : ''}" data-k="deco" data-v="${k}">${p.deco.includes(k) ? '✓ ' : '+ '}${n}</button>`).join('');
   else opts = `<h4>${GSLOTS.find((x) => x[0] === gl.tab)[1]}</h4>` + Object.entries(JUNK[gl.tab]).map(([k, [n]]) => `<button type="button" class="gl-opt ${p[gl.tab] === k ? 'on' : ''}" data-k="${gl.tab}" data-v="${k}">${n}</button>`).join('');
   $('glOpts').innerHTML = opts;
   $('glTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { gl.tab = b.dataset.s; uiSound('click'); glRenderParts(); });
   $('glOpts').querySelectorAll('.gl-opt').forEach((b) => b.onclick = () => {
     const k = b.dataset.k, v = b.dataset.v;
-    if (k === 'deco') p.deco = p.deco.includes(v) ? p.deco.filter((x) => x !== v) : [...p.deco, v]; else p[k] = v;
+    if (k === 'deco') p.deco = p.deco.includes(v) ? p.deco.filter((x) => x !== v) : [...p.deco, v];
+    else if (k === 'stk') { const a = p.stk || []; p.stk = a.includes(v) ? a.filter((x) => x !== v) : a.length < 8 ? [...a, v] : a; }
+    else if (k.startsWith('col:')) { p.cols = p.cols || {}; if (v) p.cols[k.slice(4)] = v; else delete p.cols[k.slice(4)]; }
+    else p[k] = v;
     uiSound('click'); glRenderParts(); glModel(); glRenderNums();
   });
 }
