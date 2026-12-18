@@ -8,7 +8,7 @@ L = {
   # match openers (one per mode that is not a plain 1v1)
   'mo_tdm': 'Team deathmatch! Mint versus Pink! Every drop is a point, first crew to thirty walks free!',
   'mo_ctf': 'Capture the flag! Three on three! Steal their flag, bring it home, and keep your own!',
-  'mo_rush': 'Flag rush! Three on three, dropped anywhere! In one minute the flag lands. First crew to touch it wins!',
+  'mo_rush': 'Flag rush! No teams, no guns, every convict for themselves! In one minute the flag lands. First one to touch it walks free!',
   'mo_drones': 'Drone hunt! No rivals tonight, just the swarm. Shoot anything that buzzes!',
   # events
   'mo_flag10': 'Ten seconds! The flag is coming down!',
