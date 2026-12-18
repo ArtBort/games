@@ -25,6 +25,12 @@ L = {
   'c_biomod': 'Convicted of illegal bio modification!',
   'c_shutdown': 'Convicted of refusing shutdown!',
   'inmate': 'Inmate number',
+  # ENDLESS WAVES: kill confirmed (short, varied) + next convict intro
+  'k_1': 'Convict down!', 'k_2': "That's a confirmed kill!", 'k_3': 'Lights out!', 'k_4': 'Off the air!',
+  'k_5': 'Flatlined on live TV!', 'k_6': 'Scratch one convict!', 'k_7': 'Ratings spike!', 'k_8': 'Bag it and tag it!',
+  'k_9': 'Cancelled. Permanently!', 'k_10': 'Body count rising!', 'k_11': 'Signal lost!', 'k_12': "And they're done!",
+  'k_head1': 'Headshot! Clean!', 'k_head2': 'Right between the eyes!',
+  'nx_1': 'Next up!', 'nx_2': 'Fresh meat!', 'nx_3': 'Incoming!', 'nx_4': 'Here comes',
   # preset names spoken whole
   'p_mochi_drop': 'Mochi Drop!', 'p_gasket': 'Gasket!', 'p_shutter': 'Shutter!', 'p_pixie_tape': 'Pixie Tape!',
   'p_shellback': 'Shellback!', 'p_unit_404': 'Unit four oh four!', 'p_no-name': 'No name!',

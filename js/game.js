@@ -2165,7 +2165,10 @@ function fnBuild(maxDur = 99) { // one AudioBuffer for the whole intro, or null 
   const P = F(), R = rival.f || rival;
   const side = (f, c) => { const k = String(f?.kind || 'Human').toLowerCase(), cr = FN_CRIME[f?.crime]; return [[`${c}_${KINDS.map((x) => x.toLowerCase()).includes(k) ? k : 'human'}`], fnName(f), cr ? [cr] : []].filter((g) => g.length); };
   const groups = [...side(P, 'red'), ...side(R, 'blue')]; // the countdown is the closer
-  if (groups.flat().some((id) => !fnHas(id))) return null;
+  return fnStitch(groups, maxDur);
+}
+function fnStitch(groups, maxDur = 99) { // concatenate clip groups (short gaps inside a group, longer between) into one buffer
+  if (!actx || groups.flat().some((id) => !fnHas(id))) return null;
   const GAP = 0.2, WGAP = 0.03, rate = actx.sampleRate;
   const dur = (gs) => gs.reduce((a, g) => a + g.reduce((b, id) => b + clipBuf['fn/' + id].duration + WGAP, 0) + GAP, 0);
   while (groups.length > 1 && dur(groups) > maxDur) groups.splice(groups.length - 1, 1); // online: trim from the end to fit the shared countdown
@@ -2173,6 +2176,22 @@ function fnBuild(maxDur = 99) { // one AudioBuffer for the whole intro, or null 
   let at = 0;
   for (const g of groups) { for (const id of g) { const b = clipBuf['fn/' + id]; d.set(b.getChannelData(0).subarray(0, Math.min(b.length, d.length - at)), at); at += b.length + Math.round(WGAP * rate); } at += Math.round(GAP * rate); }
   return out;
+}
+// ENDLESS WAVES: quick kill confirm when the rival drops, then a one-line intro of the next convict ("Next up! STATIC RAT!")
+const KILL_LINES = ['k_1', 'k_2', 'k_3', 'k_4', 'k_5', 'k_6', 'k_7', 'k_8', 'k_9', 'k_10', 'k_11', 'k_12'];
+const wavesCall = { recent: [] };
+const wavesVoice = () => MODE().waves && !MODE().gungame && caster.voice;
+function wavesKillCall() {
+  if (!wavesVoice()) return;
+  const pool = bot.lastHead ? ['k_head1', 'k_head2'] : KILL_LINES.filter((k) => !wavesCall.recent.includes(k)); // no repeats within the last 5 kills
+  bot.lastHead = false; const id = oneOf(pool); wavesCall.recent = [id, ...wavesCall.recent].slice(0, 5);
+  const buf = fnStitch([[id]]); if (buf) wardenPlay(buf);
+}
+function wavesIntroCall() {
+  if (!wavesVoice() || match.state !== 'playing') return;
+  const name = fnName(rival.f || rival); if (!name.length) return;
+  const lead = oneOf(['nx_1', 'nx_2', 'nx_3', 'nx_4']);
+  const buf = lead === 'nx_4' ? fnStitch([[lead, ...name]]) : fnStitch([[lead], name]); if (buf) wardenPlay(buf);
 }
 function wardenPlay(buf) { // play a stitched buffer on the Warden feed (waveform + ducking), ignores the in-match silence rule
   warden.last = performance.now() / 1000; warden.on = buf.duration + 0.4; warden.cut = 1; caster.talk = warden.on;
@@ -3135,7 +3154,7 @@ function spawnNextWave() { // ENDLESS WAVES: fresh rival, far from you and out o
   bot.yaw = Math.atan2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z); resetPose(botMesh); botMesh.rotation.set(0, bot.yaw, 0); botMesh.visible = true;
   match.lowBot = false;
   if (MODE().gungame) { bot.diff = DIFF[match.baseDiff || 'normal']; bot.waveK = 1; return; }
-  waveScale(); coopSendRival();
+  waveScale(); coopSendRival(); wavesIntroCall();
   banner(rival.name); hype(0.5, 'pink'); sfx('boom', 0.8);
   setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1600);
 }
@@ -3456,7 +3475,7 @@ function endRound(playerWon) {
   }
   if (MODE().waves) { // ENDLESS WAVES: a kill brings the next rival; a death ends the run
     if (playerWon) { // no break: the next convict drops in while you keep playing
-      dropHeal(bot.pos); match.respawnT = 4; match.round++; player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1); player.stims = Math.min(STIM.max, (player.stims || 0) + 1);
+      dropHeal(bot.pos); match.respawnT = 5; wavesKillCall(); match.round++; player.nades = Math.min(NADE_COUNT + 1, (player.nades || 0) + 1); player.stims = Math.min(STIM.max, (player.stims || 0) + 1);
       banner(`WAVE ${match.you} CLEARED`, `MED KIT DROPPED · NEXT CONVICT INCOMING`); hype(0.8);
       setTimeout(() => { if (match.state === 'playing' && MODE().waves) banner(''); }, 1400);
     } else {
@@ -5576,6 +5595,7 @@ function damageBot(dmg, head, point, dir) {
   if (SW()) { const x = point ? swarmNearest(point, 2.5) : null; if (x) droneDamage(x, dmg, head, point, dir || _UP); return; } // DRONE HUNT: the drone at the hit point takes it
   if (TM()) { const u = point ? squadNearest(point, 2.5) : null; if (u) squadDamage(u, dmg, head, point, dir || _UP); return; } // TEAM MODES: the enemy bot at the hit point
   if (bot.dead || match.state !== 'playing') return;
+  bot.lastHead = !!head; // the Warden's kill call knows a headshot finish
   if (bot.corrode > 0) dmg *= 1.15; // CORRODE
   dmg = Math.round(dmg * (signature() ? 1.1 : classSyn() ? 1.05 : 1) * sdMult()); // signature weapon bonus, dead-air overload
   stats.you.dmg += Math.min(Math.max(bot.hp, 0), dmg); if (head) { stats.you.heads++; NET.head = true; } wardenHit(null); dmgNumber(point, dmg, head);
@@ -8364,7 +8384,7 @@ function netOnData(d) {
       bot.hp -= dmg; NET.botHp = bot.hp; (bot.anim || (bot.anim = {})).flinch = d.h ? 1.4 : 1; botHurt(); bot.lastSeen = MATE.mesh.position.clone();
       if (bot.hp <= 0) killBot(); break;
     }
-    case 'rival': if (NET.host) break; NET.erival = d; if (NET.on && coop() && match.state !== 'menu') coopApplyRival(d); break;
+    case 'rival': if (NET.host) break; NET.erival = d; if (NET.on && coop() && match.state !== 'menu') { coopApplyRival(d); if (match.round > 1) wavesIntroCall(); } break;
     case 'wv': if (NET.host || !coop() || match.state === 'menu') break; if (!bot.dead) { NET.forceKill = true; killBot(); NET.forceKill = false; } match.respawnT = 0; match.you = netNum(d.n, match.you); coopRevive(); updateHud(); break;
     case 'down': if (!coop()) break; MATE.down = true; MATE.death = startDeath(MATE.mesh, MATE.yaw); if (player.down) { netSend({ t: 'over' }); NET.overForce = true; endRound(false); NET.overForce = false; } break;
     case 'over': if (coop() && player.down && match.state === 'playing') { NET.overForce = true; endRound(false); NET.overForce = false; } break;
