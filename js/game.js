@@ -9,7 +9,7 @@ import { TRAINED } from './trained-dna.js?v=wcall4'; // best DNA from bot-vs-bot
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
-const ARENA_STD = 30, BIG_HALF = 56, RUSH_HALF = 72, RUSH_W = 11; let BIG_BUILD = false, BIG_FIT = 62;
+const ARENA_STD = 30, BIG_HALF = 56, RUSH_HALF = 120, RUSH_W = 16; let BIG_BUILD = false, BIG_FIT = 62;
 const BOOST_PADS = []; // OVERTIME EXPRESSWAY: { x0, x1, z0, z1, kind: 'strip' | 'jump', axis: 'x' | 'z' }
 const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
@@ -158,7 +158,7 @@ const tex = {
     bakedBands(g, w, h);
   }),
 };
-tex.ground.repeat.set(30, 30);
+tex.ground.repeat.set(45, 45);
 const wallTexes = ['#5e4a8a', '#6b5694', '#55427e'].map((c) => canvasTex(512, 256, (g, w, h) => bricks(g, w, h, c)));
 const contTexes = ['#ff7a1a', '#6b4fb0', '#3b2d6e'].map((base) => canvasTex(512, 256, (g, w, h) => {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
@@ -174,7 +174,7 @@ const contTexes = ['#ff7a1a', '#6b4fb0', '#3b2d6e'].map((base) => canvasTex(512,
 const solids = [];      // meshes bullets collide with
 const colliders = [];   // AABBs for movement {minX,maxX,minZ,maxZ,h}
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), toon(0xffffff, tex.ground));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), toon(0xffffff, tex.ground)); // 300 m: the Flag Rush street is 240 m long
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground); solids.push(ground);
 // painted arena markings
@@ -2997,23 +2997,25 @@ const MAPS = {
           const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.35, 24), edgeM); r.rotation.x = -Math.PI / 2; r.position.y = 0.17; g.add(r);
           const c = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), new THREE.MeshBasicMaterial({ color: 0x2bf0ff })); c.rotation.x = -Math.PI / 2; c.position.y = 0.17; g.add(c);
           g.position.set(cx, 0, cz); scene.add(g); BOOST_PADS.push({ x0: cx - 1.4, x1: cx + 1.4, z0: cz - 1.4, z1: cz + 1.4, kind: 'jump' }); };
-        // a long, narrow street (22 m wide, 144 m long): a pure movement course, buildings wall it in on both sides
-        const W = RUSH_W; FACE.x = W + 8;
+        // a long street (32 m wide, 240 m long): a pure movement course, buildings wall it in on both sides.
+        // The layout below is drawn for a 66 m half-run and stretched to fit (K along the street, Q across it).
+        const W = RUSH_W, K = (R - 6) / 66, Q = W / 11; FACE.x = W + 8;
         sym((s) => {
-          const X = (x) => s * x, Z = (z) => s * z;
+          const X = (x) => s * x * Q, Z = (z) => s * z * K, x_ = (x) => x * Q, z_ = (z) => z * K;
           // --- walls of the course: building rows on both sides, different heights; the far end is closed ---
-          for (const [z0, z1, h, st] of [[-R, -56, 22, 'glass'], [-56, -43, 14, 'brick'], [-43, -30, 19, 'concrete'], [-30, -17, 12, 'tile'], [-17, 0, 24, 'glass']]) T(s, W, W + 19, z0, z1, h, st, 0);
-          for (const [z0, z1, h, st] of [[-R, -60, 18, 'concrete'], [-60, -47, 25, 'tile'], [-47, -38, 11, 'brick'], [-38, -21, 20, 'glass'], [-21, 0, 15, 'brick']]) T(s, -W - 19, -W, z0, z1, h, st, 0);
-          T(s, -W, W, -R, -66, 16, 'concrete', 0);
+          for (const [z0, z1, h, st] of [[-66, -56, 22, 'glass'], [-56, -43, 14, 'brick'], [-43, -30, 19, 'concrete'], [-30, -17, 12, 'tile'], [-17, 0, 24, 'glass']]) T(s, W, W + 19, z0 === -66 ? -R : z_(z0), z_(z1), h, st, 0);
+          for (const [z0, z1, h, st] of [[-66, -60, 18, 'concrete'], [-60, -47, 25, 'tile'], [-47, -38, 11, 'brick'], [-38, -21, 20, 'glass'], [-21, 0, 15, 'brick']]) T(s, -W - 19, -W, z0 === -66 ? -R : z_(z0), z_(z1), h, st, 0);
+          T(s, -W, W, -R, -R + 6, 16, 'concrete', 0);
           // --- the run, from the back wall to the middle: boost strips, low cover to hop, things to climb ---
-          strip(0, Z(-55), 18, true); strip(X(-6), Z(-24), 18, true); strip(X(6), Z(-10), 12, true);
-          barrier(s, -6, -62, true, 3); barrier(s, 6, -58, true, 3); barrier(s, 0, -44, true, 4); barrier(s, -7.5, -36, true, 3); barrier(s, 3, -14, true, 3);
-          P(s, car, 6.5, -46, true); cont(s, -6, -48, true); cont(s, 7, -31, true); dock(s, 7.5, -20); crate(s, 2, -34); crate(s, 3.4, -34, 1.1); crate(s, -3, -4);
-          P(s, planter, -2, -27, 1.6, 1.6); P(s, dumpster, -9.5, -12);
-          launch(X(0), Z(-38)); launch(X(-6), Z(-58)); launch(X(-2), Z(-14));
-          for (const z of [-62, -50, -38, -26, -14]) { P(s, lampPost, W - 0.8, z); P(s, lampPost, -W + 0.8, z + 6); }
+          strip(0, Z(-55), 18 * K, true); strip(X(-6), Z(-24), 18 * K, true); strip(X(6), Z(-10), 12 * K, true); strip(X(7), Z(-40), 14 * K, true); strip(X(-7), Z(-46), 10 * K, true);
+          for (const [x, z, l] of [[-6, -62, 3], [6, -58, 3], [0, -44, 4], [-7.5, -36, 3], [3, -14, 3], [-3, -52, 3], [8, -26, 3], [-8, -6, 3]]) barrier(s, x_(x), z_(z), true, l);
+          P(s, car, x_(6.5), z_(-46), true); cont(s, x_(-6), z_(-48), true); cont(s, x_(7), z_(-31), true); dock(s, x_(7.5), z_(-20)); dock(s, x_(-8), z_(-60)); cont(s, x_(-3), z_(-22), false);
+          crate(s, x_(2), z_(-34)); crate(s, x_(2) + 1.4, z_(-34), 1.1); crate(s, x_(-3), z_(-4)); crate(s, x_(9), z_(-50)); P(s, car, x_(-7), z_(-16), true);
+          P(s, planter, x_(-2), z_(-27), 1.6, 1.6); P(s, dumpster, -W + 1.5, z_(-12));
+          for (const [x, z] of [[0, -38], [-6, -58], [-2, -14], [5, -52], [-5, -30]]) launch(X(x), Z(z));
+          for (let z = -62; z < 0; z += 12) { P(s, lampPost, W - 0.8, z_(z)); P(s, lampPost, -W + 0.8, z_(z + 6)); }
           dashes(0, 0, Z(-64), Z(-8));
-          sidewalk(X(W - 0.6), X(W - 0.1), Z(-66), Z(0)); sidewalk(X(-W + 0.1), X(-W + 0.6), Z(-66), Z(0));
+          const sz0 = Math.min(0, -s * (R - 6)), sz1 = Math.max(0, -s * (R - 6)); sidewalk(Math.min(s * (W - 0.6), s * (W - 0.1)), Math.max(s * (W - 0.6), s * (W - 0.1)), sz0, sz1); sidewalk(Math.min(s * (-W + 0.1), s * (-W + 0.6)), Math.max(s * (-W + 0.1), s * (-W + 0.6)), sz0, sz1);
         });
         // centre: a low round plinth with a launch pad on each side
         P(1, planter, 0, 0, 3.2, 3.2); launch(0, 7.5); launch(0, -7.5); crosswalk(0, -8, true, 2 * W - 2); crosswalk(0, 8, true, 2 * W - 2);
@@ -7276,8 +7278,8 @@ MODES.tdm = { name: 'TEAM DEATHMATCH', jp: 'チームデスマッチ', ch: '05',
   desc: 'MINT vs PINK on any map (BROADCAST DISTRICT is the big one). 4 vs 4 on the big map, 3 vs 3 on the others: you plus bot teammates, or you and a friend online. Every drop is a point; first team to 30 or the most after 8 minutes wins. Respawn in 5 seconds.' };
 MODES.ctf = { name: 'CAPTURE THE FLAG', jp: 'フラッグ戦', ch: '06', tag: 'TEAMS · FIRST TO 3 CAPTURES', color: '#ff7a1a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'ctf',
   desc: '3 vs 3. Run into the PINK lot, grab their flag and bring it home while your own flag is safe. You spawn a short run from your own flag, close enough to defend it. Touch your dropped flag to send it home. Solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
-MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'FREE FOR ALL · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush', race: true,
-  desc: 'A pure movement race, every convict for themselves. No guns, no fighting, no teams: three runners drop in somewhere random. About a minute in, one flag lands at a random spot and an arrow points the way. Slide, jump, hit the boost strips. First to touch it wins.' };
+MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'FREE FOR ALL · 3 FLAGS · MOST WINS', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush', race: true,
+  desc: 'A pure movement race, every convict for themselves. No guns, no fighting, no teams: three runners drop in somewhere random on a 240 m street. Three flags land one at a time (the first about a minute in), an arrow points the way. Slide, jump, hit the boost strips. Most flags wins; one each is a draw.' };
 const RACE = () => !!MODES[match.mode]?.race && match.state !== 'menu'; // FLAG RUSH: movement only, every weapon is off
 MODE_ICON.rush = '<path d="M32 36V6" class="w"/><path d="M32 7l18 6-18 6z" class="a"/><circle cx="10" cy="30" r="4" class="w"/><circle cx="54" cy="30" r="4" class="w"/><circle cx="20" cy="10" r="4" class="w"/>';
 MODE_ICON.tdm = '<circle cx="14" cy="14" r="6" class="a"/><circle cx="26" cy="22" r="6" class="a"/><circle cx="38" cy="14" r="6" class="w"/><circle cx="50" cy="22" r="6" class="w"/>';
@@ -8912,8 +8914,8 @@ addEventListener('pagehide', () => { netSend({ t: 'bye' }); });
 var SQ = { units: [], nid: 0, score: [0, 0], clock: 0, flags: [], feed: [], youK: 0, youD: 0, pResp: 0, pProt: 0, grid: null, gridMap: '', actors: [], know: [null, null], knowT: [0, 0],
   sendT: 0, qd: {}, mateDmg: 0, mateBy: 0, over: false, mateCarry: false, lastBy: null, first: false, markers: [] };
 const TEAM_COL = [0x20e3b2, 0xff2e93], TEAM_CSS = ['#20e3b2', '#ff2e93'], TEAM_NAME = ['MINT', 'PINK'];
-const TEAM_RULES = { tdm: { goal: 30, time: 480, label: 'FIRST TO 30' }, ctf: { goal: 3, time: 600, label: 'FIRST TO 3 CAPS' }, rush: { goal: 1, time: 360, label: 'GRAB THE FLAG' } };
-const RUSH_DELAY = 60, RUSH_COL = 0xffe03a, RUSH_CSS = '#ffe03a'; // FLAG RUSH: the flag lands this many seconds in
+const TEAM_RULES = { tdm: { goal: 30, time: 480, label: 'FIRST TO 30' }, ctf: { goal: 3, time: 600, label: 'FIRST TO 3 CAPS' }, rush: { goal: 3, time: 480, label: 'MOST FLAGS WINS' } };
+const RUSH_FLAGS = 3, RUSH_GAP = 20, RUSH_DELAY = 60, RUSH_COL = 0xffe03a, RUSH_CSS = '#ffe03a'; // FLAG RUSH: the flag lands this many seconds in
 const SQ_SPAWN = [[-8, -51], [-4, -52], [0, -51.5], [4, -52], [8, -51], [-15, -46], [15, -47], [-10, -41.5], [10, -41.5]]; // MINT lot; PINK = mirrored
 const SQ_FLAG_HOME = [new THREE.Vector3(0, 0, -47), new THREE.Vector3(0, 0, 47)];
 const SQ_PATROL = [[-31, -30], [-31, 0], [-31, 30], [0, -24], [0, 0], [0, 24], [31, -30], [31, 0], [31, 30], [14, -22], [-14, -22], [14, 22], [-14, 22], [21, 0], [-21, 0], [-28, -45], [28, 45], [33, -20], [-33, 20]];
@@ -8986,7 +8988,7 @@ function sqBases() {
   if (!sp.length) sp.push(snap(SPAWNS[0].x, SPAWNS[0].z));
   const s = ARENA / BIG_HALF;
   SQ.base = { big, home: [home0, snap(-home0.x, -home0.z)], spawn: [sp, sp.map((p) => new THREE.Vector3(-p.x, 0, -p.z))], patrol: SQ_PATROL.map(([x, z]) => snap(x * s, z * s)) };
-  if (MAPS[curMap]?.rush) { SQ.base.patrol = []; for (const z of [0, -16, 16, -32, 32, -48, 48, -60, 60]) for (const x of [-5, 5]) SQ.base.patrol.push(snap(x, z)); } // the narrow street: points along it
+  if (MAPS[curMap]?.rush) { SQ.base.patrol = []; for (let z = -ARENA + 12; z <= ARENA - 12; z += 18) for (const x of [-RUSH_W * 0.45, RUSH_W * 0.45]) SQ.base.patrol.push(snap(x, z)); } // the narrow street: points along it
   sqCtfSpawns();
 }
 // CAPTURE THE FLAG spawns: a short run from your own flag (not on top of it), on the way out toward the middle,
@@ -9125,7 +9127,7 @@ function sqClear() {
 }
 // match start (from resetRound): teams, spawns, flags, HUD
 function sqStart() {
-  sqClear(); SQ.score = [0, 0]; SQ.rushBy = null; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
+  sqClear(); SQ.score = [0, 0]; SQ.rushBy = null; SQ.rushN = 0; SQ.rushCaps = new Map(); SQ.rushRes = null; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
   sqBuildGrid();
   bot.dead = true; bot.hp = 0; bot.death = null; botMesh.visible = false; match.respawnT = 0; // no duel rival in the team modes
   const coopOn = NET.on && !!NET.conn, small = !SQ.base.big || !sqTDM(), mine = sqRush() ? 0 : (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = sqRush() ? (coopOn ? 1 : 2) : small ? 3 : 4; // FLAG RUSH: free for all, three runners // 3 v 3 on the small maps, and always in CTF / FLAG RUSH
@@ -9353,15 +9355,27 @@ function sqRushFlag(dt, A) {
   if (!f.live) {
     const was = SQ.rushT; SQ.rushT = Math.max(0, SQ.rushT - dt);
     if (was > 10 && SQ.rushT <= 10) sqBanner('FLAG LANDS IN 10', '', 0, 'mo_flag10');
-    if (SQ.rushT <= 0) { f.home.copy(sqRushPlace()); f.pos.copy(f.home); f.live = true; sqBanner('THE FLAG IS DOWN', 'FIRST TO TOUCH IT WINS', 0, 'mo_flagdown'); sfx('boom', 0.8); }
+    if (SQ.rushT <= 0) { f.home.copy(sqRushPlace()); f.pos.copy(f.home); f.live = true; sqBanner(`FLAG ${SQ.rushN + 1} OF ${RUSH_FLAGS} IS DOWN`, 'GO GET IT', 0, 'mo_flagdown'); sfx('boom', 0.8); }
     return;
   }
   if (SQ.over) return;
   for (const a of A) {
     if (!a.alive || Math.hypot(a.pos.x - f.pos.x, a.pos.z - f.pos.z) > 1.6 || Math.abs((a.pos.y || 0) - f.pos.y) > 2.2) continue;
-    const me = a.key === 'me'; SQ.score = [me ? 1 : 0, me ? 0 : 1]; if (me) SQ.youCaps = (SQ.youCaps || 0) + 1;
-    SQ.rushBy = a.key; sqBanner(`${sqName(a.key)} GRABBED THE FLAG`, '', me ? 0 : 1); sfx('rack', 1); sqEnd(me ? 0 : 1, 'mo_rushwin'); return;
+    const C = SQ.rushCaps, me = a.key === 'me'; C.set(a.key, (C.get(a.key) || 0) + 1); SQ.rushN++; if (me) SQ.youCaps = (SQ.youCaps || 0) + 1;
+    f.live = false; SQ.rushT = RUSH_GAP; sqRushScore(); sfx('rack', 1);
+    const left = RUSH_FLAGS - SQ.rushN, tops = [...C.values()].sort((p, q) => q - p);
+    if (!left || tops[0] > (tops[1] || 0) + left) { sqRushEnd(); return; } // all flags gone, or nobody can catch the leader
+    sqBanner(`${sqName(a.key)} GRABBED FLAG ${SQ.rushN}`, `NEXT FLAG IN ${RUSH_GAP} · YOU HAVE ${C.get('me') || 0}`, me ? 0 : 1, 'mo_captured'); return;
   }
+}
+// FLAG RUSH score: you vs the best of the rest; the match result from the flag counts (a shared top = draw)
+function sqRushScore() { const C = SQ.rushCaps, mine = C.get('me') || 0; let best = 0; for (const [k, n] of C) if (k !== 'me') best = Math.max(best, n); SQ.score = [mine, best]; }
+function sqRushResult(key) { const C = SQ.rushCaps, n = C.get(key) || 0; let top = 0, cnt = 0; for (const v of C.values()) { if (v > top) { top = v; cnt = 1; } else if (v === top) cnt++; }
+  return top === 0 || (n === top && cnt > 1) ? -1 : n === top ? 0 : 1; } // 0 won, -1 draw, 1 lost
+function sqRushEnd() {
+  const C = SQ.rushCaps; let lead = null, top = 0; for (const [k, v] of C) if (v > top) { top = v; lead = k; }
+  SQ.rushBy = sqRushResult(lead) === 0 ? lead : null; SQ.rushRes = { me: sqRushResult('me'), mate: sqRushResult('mate') };
+  sqEnd(SQ.rushRes.me, SQ.rushBy ? 'mo_rushwin' : null);
 }
 // flag cloth: a small verlet sim pinned to the pole, pushed by gusty wind and gravity, so it streams, droops and
 // lags behind when a runner carries it. Cheap: 11 x 7 points, 3 constraint passes.
@@ -9421,15 +9435,16 @@ function sqFlagVisuals(dt) {
 function sqCheckWin() {
   if (SQ.over || !sqHost()) return;
   const R = sqRule(), [a, b] = SQ.score;
+  if (sqRush()) { if (SQ.clock <= 0) sqRushEnd(); return; } // FLAG RUSH ends on flags (sqRushEnd) or the clock
   if (a >= R.goal || b >= R.goal || SQ.clock <= 0) sqEnd(a === b ? -1 : a > b ? 0 : 1);
 }
 function sqEnd(win, line) {
   if (SQ.over) return; SQ.over = true;
-  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '', g: sqRush() ? (SQ.rushBy === 'mate' ? 0 : 1) : undefined }); // FLAG RUSH: did the guest grab it
+  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '', g: sqRush() ? (SQ.rushRes?.mate ?? 1) : undefined }); // FLAG RUSH: did the guest grab it
   match.you = SQ.score[0]; match.bot = SQ.score[1];
   const won = win === 0; commitMatch(won); scoreMatch(won);
   match.state = 'matchEnd'; match.timer = 4; match.post = false; $('postMatch').classList.add('hidden'); deathTv(false);
-  banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', sqRush() ? (won ? 'YOU GRABBED THE FLAG' : SQ.rushBy ? `${sqName(SQ.rushBy)} GRABBED THE FLAG` : 'TOO SLOW') : `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
+  banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', sqRush() ? (win < 0 ? 'FLAGS SPLIT · NOBODY WALKS' : won ? `YOU TOOK ${SQ.score[0]} FLAGS` : SQ.rushBy ? `${sqName(SQ.rushBy)} TOOK THE MOST FLAGS` : 'OUTRUN') : `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
   hype(1, won ? 'mint' : 'pink'); wardenSay(line && clipBuf[line] ? line : won ? 'pg_win' : 'da_lose', { urgent: true });
 }
 // --- kill feed ---
@@ -9449,7 +9464,7 @@ function sqHud() {
   const el = $('tmHud'); if (!el) return;
   let h = '';
   if (sqRush()) { const f = SQ.flags[0], live = !!f?.live, m = Math.floor(SQ.rushT / 60), sc = Math.ceil(SQ.rushT % 60);
-    h += `<span style="--c:${RUSH_CSS}" class="${live ? 'hot' : ''}"><em>FLAG</em><b>${live ? `DOWN · ${Math.round(player.pos.distanceTo(f.pos))} M` : `LANDS IN ${sc === 60 ? m + 1 : m}:${String(sc === 60 ? 0 : sc).padStart(2, '0')}`}</b></span>`; }
+    h += `<span style="--c:${RUSH_CSS}" class="${live ? 'hot' : ''}"><em>FLAG ${Math.min(RUSH_FLAGS, (SQ.rushN || 0) + 1)}/${RUSH_FLAGS}</em><b>${live ? `DOWN · ${Math.round(player.pos.distanceTo(f.pos))} M` : `LANDS IN ${sc === 60 ? m + 1 : m}:${String(sc === 60 ? 0 : sc).padStart(2, '0')}`}</b></span>`; }
   if (sqCTF()) for (const f of SQ.flags) { const st = f.carrier ? (sqTeamOf(f.carrier) === f.team ? 'HOME' : f.carrier === 'me' ? 'YOU HAVE IT' : 'TAKEN · ' + sqName(f.carrier)) : f.pos.distanceTo(f.home) > 1 ? `DROPPED · ${Math.ceil(f.dropT)}` : 'HOME';
     h += `<span style="--c:${TEAM_CSS[f.team]}" class="${st === 'HOME' ? '' : 'hot'}"><em>${TEAM_NAME[f.team]} FLAG</em><b>${st}</b></span>`; }
   sqArrow();
@@ -9502,7 +9517,7 @@ function sqNet(dt) {
     if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
     const code = (c) => c === 'me' ? 'h' : c === 'mate' ? 'g' : c ? c.id : 0;
     netSend({ t: 'q', u: SQ.units.map((u) => [u.id, Math.round(u.pos.x * 10), Math.round(u.pos.z * 10), Math.round(u.yaw * 100), Math.round(u.hp), (u.dead ? 1 : 0) | (u.fireT > 0 ? 2 : 0), u.tgt ? code(u.tgt.key) : 0, Math.round(u.vel.x * 10), Math.round(u.vel.z * 10)]),
-      s: SQ.score, c: Math.round(SQ.clock), f: SQ.flags.map((f) => [code(f.carrier), Math.round(f.pos.x * 10), Math.round(f.pos.z * 10), Math.round(f.dropT), f.live ? 1 : 0]), r: Math.round((SQ.rushT || 0) * 10) });
+      s: SQ.score, c: Math.round(SQ.clock), f: SQ.flags.map((f) => [code(f.carrier), Math.round(f.pos.x * 10), Math.round(f.pos.z * 10), Math.round(f.dropT), f.live ? 1 : 0]), r: Math.round((SQ.rushT || 0) * 10), rn: SQ.rushN || 0, rc: sqRush() ? [SQ.rushCaps.get('me') || 0, SQ.rushCaps.get('mate') || 0, Math.max(0, ...[...SQ.rushCaps].filter(([k]) => k !== 'me' && k !== 'mate').map(([, v]) => v))] : 0 });
   } else {
     if ((SQ.sendT -= dt) > 0) return; SQ.sendT = 0.1;
     const list = Object.entries(SQ.qd).map(([id, [d, h]]) => [+id, Math.round(d), h]); if (list.length) { netSend({ t: 'qd', u: list }); SQ.qd = {}; }
@@ -9523,7 +9538,7 @@ function sqGuestSnap(d) {
   if (Array.isArray(d.s)) { SQ.score = [netNum(d.s[0]), netNum(d.s[1])]; }
   SQ.clock = netNum(d.c, SQ.clock);
   (d.f || []).forEach((r, i) => { const f = SQ.flags[i]; if (!f) return; f.carrier = r[0] ? dec(r[0]) : null; f.pos.set(r[1] / 10, 0, r[2] / 10); f.dropT = netNum(r[3]); if (f.team === 2) f.live = !!r[4]; });
-  if (sqRush()) SQ.rushT = netNum(d.r, SQ.rushT * 10) / 10;
+  if (sqRush()) { SQ.rushT = netNum(d.r, SQ.rushT * 10) / 10; SQ.rushN = netNum(d.rn, SQ.rushN); if (Array.isArray(d.rc)) SQ.score = [netNum(d.rc[1]), Math.max(netNum(d.rc[0]), netNum(d.rc[2]))]; }
 }
 function sqGuestMove(u, dt) {
   if (!u.net) return;
@@ -9544,7 +9559,7 @@ function sqOnNet(d) { // team-mode messages (both sides); returns true if handle
     case 'qk': if (!TM()) return true; MATE.death = startDeath(MATE.mesh, MATE.yaw); MATE.hp = 0; if (NET.host) sqMateDied(netNum(d.by, -1)); return true;
     case 'qe': if (!NET.host) { SQ.feed.unshift({ a: netClean(d.a), at: d.at ? 1 : 0, b: netClean(d.b), bt: d.bt ? 1 : 0, t: 5 }); SQ.feed.length = Math.min(SQ.feed.length, 4); renderFeed(); } return true;
     case 'qb': if (!NET.host && TM()) { banner(netClean(d.b, 60), netClean(d.s, 60)); if (MODE_LINES.has(d.w)) wardenSay(d.w, { urgent: d.w !== 'mo_taken' && d.w !== 'mo_captured' }); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); } return true;
-    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; const gw = d.g === 0 || d.g === 1 ? d.g : null; if (gw !== null) SQ.score = [gw ? 0 : 1, gw ? 1 : 0]; sqEnd(gw !== null ? gw : netNum(d.w, -1), MODE_LINES.has(d.l) ? d.l : null); } return true;
+    case 'qend': if (!NET.host && TM()) { if (!sqRush()) SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; const gw = d.g === 0 || d.g === 1 || d.g === -1 ? d.g : null; sqEnd(gw !== null ? gw : netNum(d.w, -1), MODE_LINES.has(d.l) ? d.l : null); } return true;
   }
   return false;
 }
