@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab3'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=gunlab3'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=tabs1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=gunlab4'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=gunlab4'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=gunlab4'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
-const ARENA_STD = 30, BIG_HALF = 56, RUSH_HALF = 72; let BIG_BUILD = false, BIG_FIT = 62;
+const ARENA_STD = 30, BIG_HALF = 56, RUSH_HALF = 72, RUSH_W = 11; let BIG_BUILD = false, BIG_FIT = 62;
 const BOOST_PADS = []; // OVERTIME EXPRESSWAY: { x0, x1, z0, z1, kind: 'strip' | 'jump', axis: 'x' | 'z' }
 const LOBBY_SPOT = { x: -(ARENA - 7), z: -(ARENA - 7) }, _zeroV = { x: 0, y: 0, z: 0 }, lobbyAnim = {}; // lobby: where your convict stands
 const WALL_H = 4.5;
@@ -2502,7 +2502,7 @@ const MAPS = {
   district: { name: 'BROADCAST DISTRICT', jp: '放送地区', tag: 'TWO STUDIO LOTS · THREE LANES · BROADCAST MAST', city: true, big: true, half: BIG_HALF,
     mood: { bg: 0x05060c, fog: 0x0e1226, fogNear: 34, fogFar: 120, hemi: [0x7484c4, 0x241c34], sun: 0xa8b2e0, ground: 0xc4c0dc, pools: [[0x20e3b2, 0, -12], [0xff2e93, 0, 12], [0x2bf0ff, -12, 0], [0xb04cff, 12, 0], [0xffe03a, 0, 0], [0x2bf0ff, 6, -6]] } },
   // the speed map: built for FLAG RUSH (wide avenues, boost strips and launch pads that reward slide-jumping)
-  expressway: { name: 'OVERTIME EXPRESSWAY', jp: '延長戦ハイウェイ', tag: 'LONG AVENUES · BOOST STRIPS · LAUNCH PADS', city: true, big: true, rush: true, half: RUSH_HALF,
+  expressway: { name: 'OVERTIME EXPRESSWAY', jp: '延長戦ハイウェイ', tag: 'ONE LONG STREET · BOOST STRIPS · LAUNCH PADS', city: true, big: true, rush: true, half: RUSH_HALF,
     mood: { bg: 0x04050b, fog: 0x0c1022, fogNear: 40, fogFar: 150, hemi: [0x6c7cc0, 0x201a30], sun: 0xa0acdc, ground: 0xb8b6d0, pools: [[0xffe03a, 0, 0], [0x2bf0ff, 0, -30], [0xff2e93, 0, 30], [0xb04cff, -30, 0], [0x3aff7a, 30, 0], [0xffe03a, 20, -20]] } },
 };
 {
@@ -2892,33 +2892,27 @@ const MAPS = {
           const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.35, 24), edgeM); r.rotation.x = -Math.PI / 2; r.position.y = 0.17; g.add(r);
           const c = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), new THREE.MeshBasicMaterial({ color: 0x2bf0ff })); c.rotation.x = -Math.PI / 2; c.position.y = 0.17; g.add(c);
           g.position.set(cx, 0, cz); scene.add(g); BOOST_PADS.push({ x0: cx - 1.4, x1: cx + 1.4, z0: cz - 1.4, z1: cz + 1.4, kind: 'jump' }); };
+        // a long, narrow street (22 m wide, 144 m long): a pure movement course, buildings wall it in on both sides
+        const W = RUSH_W; FACE.x = W + 8;
         sym((s) => {
           const X = (x) => s * x, Z = (z) => s * z;
-          // --- the skyline: tall blocks around the edge keep everyone inside ---
-          for (const [x0, x1, z0, z1, h, st] of [[-R, -50, -R, -50, 26, 'glass'], [-38, -8, -R, -55, 20, 'concrete'], [8, 38, -R, -57, 16, 'brick'], [50, R, -R, -50, 28, 'glass'],
-            [50, R, -38, -24, 22, 'tile'], [55, R, -19, -7, 17, 'brick'], [58, R, -5, 5, 13, 'concrete'], [-R, -50, -38, -26, 18, 'brick'], [-R, -55, -21, -7, 24, 'glass']]) T(s, x0, x1, z0, z1, h, st, 0);
-          // --- inner blocks: one built-up with an alley cross, one open plaza with a dock and containers ---
-          T(s, -38, -26.5, -38, -24.5, 14, 'tile'); T(s, -21.5, -8, -38, -24.5, 11, 'brick'); T(s, -38, -8, -19.5, -7, 16, 'concrete'); // SW block, alley at z -24.5..-19.5 and x -26.5..-21.5
-          P(s, dumpster, -24, -31); crate(s, -24, -22); crate(s, -22.6, -22, 1.1);
-          dock(s, 30, -26); cont(s, 15, -31, false); cont(s, 22, -14, true); cont(s, 31, -12, false); crate(s, 13, -20); crate(s, 13, -18.6, 1.1); crate(s, 35, -35); // SE plaza
-          barrier(s, 20, -24, true); barrier(s, 12, -11, false); P(s, planter, 24, -35, 2.4, 1.2);
-          // --- the centre avenue (x -8..8) and the outer avenues (x 38..50): boost strips, jumpable cover every ~9 m ---
-          strip(0, Z(-27), 30, true); strip(X(44), Z(-24), 26, true); strip(X(-44), Z(-24), 26, true);
-          barrier(s, -4.5, -16, true, 3); barrier(s, 4.5, -36, true, 3); P(s, car, -5, -50, true); P(s, planter, 5, -22, 1.6, 1.6); crate(s, -5.2, -30);
-          barrier(s, 41, -16, true, 2.6); barrier(s, 47, -33, true, 2.6); crate(s, 47.5, -12); P(s, car, 40.5, -40, true);
-          barrier(s, -41, -34, true, 2.6); barrier(s, -47, -14, true, 2.6); crate(s, -40.5, -44); P(s, car, -47.5, -28, true);
-          for (const z of [-20, -40]) { P(s, lampPost, 7.4, z); P(s, lampPost, -7.4, z + 10); P(s, lampPost, 37.4, z + 5); P(s, lampPost, -37.4, z - 5); }
-          // --- the cross streets (z -7..7 middle, z -50..-38 south): strips the other way ---
-          strip(X(23), 0, 26, false); strip(X(-23), Z(-46), 26, false); strip(X(23), Z(-46), 26, false);
-          barrier(s, 14, -4.5, false, 3); barrier(s, 31, 4.5, false, 3); P(s, car, 46, -3, false); crate(s, 24, 5.2);
-          barrier(s, -16, -42, false, 2.6); barrier(s, -30, -50, false, 2.6); barrier(s, 16, -50, false, 2.6); barrier(s, 30, -42, false, 2.6); crate(s, -8, -52); crate(s, 24, -40);
-          dashes(X(8), X(38), 0, 0); dashes(X(-38), X(38), Z(-46), Z(-46)); dashes(0, 0, Z(-7), Z(-38)); dashes(X(44), X(44), Z(-7), Z(-38));
-          // --- launch pads at the crossings ---
-          launch(X(0), Z(-46)); launch(X(44), Z(-46)); launch(X(-44), Z(-46)); launch(X(44), 0); launch(X(13), Z(-13));
-          for (const [x0, x1, z0, z1] of [[-38, -8, -38, -7], [8, 38, -38, -7]]) { const a = box2(s, x0, x1, z0, z1); sidewalk(a[0], a[1], a[2], a[3]); }
+          // --- walls of the course: building rows on both sides, different heights; the far end is closed ---
+          for (const [z0, z1, h, st] of [[-R, -56, 22, 'glass'], [-56, -43, 14, 'brick'], [-43, -30, 19, 'concrete'], [-30, -17, 12, 'tile'], [-17, 0, 24, 'glass']]) T(s, W, W + 19, z0, z1, h, st, 0);
+          for (const [z0, z1, h, st] of [[-R, -60, 18, 'concrete'], [-60, -47, 25, 'tile'], [-47, -38, 11, 'brick'], [-38, -21, 20, 'glass'], [-21, 0, 15, 'brick']]) T(s, -W - 19, -W, z0, z1, h, st, 0);
+          T(s, -W, W, -R, -66, 16, 'concrete', 0);
+          // --- the run, from the back wall to the middle: boost strips, low cover to hop, things to climb ---
+          strip(0, Z(-55), 18, true); strip(X(-6), Z(-24), 18, true); strip(X(6), Z(-10), 12, true);
+          barrier(s, -6, -62, true, 3); barrier(s, 6, -58, true, 3); barrier(s, 0, -44, true, 4); barrier(s, -7.5, -36, true, 3); barrier(s, 3, -14, true, 3);
+          P(s, car, 6.5, -46, true); cont(s, -6, -48, true); cont(s, 7, -31, true); dock(s, 7.5, -20); crate(s, 2, -34); crate(s, 3.4, -34, 1.1); crate(s, -3, -4);
+          P(s, planter, -2, -27, 1.6, 1.6); P(s, dumpster, -9.5, -12);
+          launch(X(0), Z(-38)); launch(X(-6), Z(-58)); launch(X(-2), Z(-14));
+          for (const z of [-62, -50, -38, -26, -14]) { P(s, lampPost, W - 0.8, z); P(s, lampPost, -W + 0.8, z + 6); }
+          dashes(0, 0, Z(-64), Z(-8));
+          sidewalk(X(W - 0.6), X(W - 0.1), Z(-66), Z(0)); sidewalk(X(-W + 0.1), X(-W + 0.6), Z(-66), Z(0));
         });
-        // centre: a low round plinth with a launch pad on each side, the flag often lands near here
-        P(1, planter, 0, 0, 3.2, 3.2); launch(0, 7.5); launch(0, -7.5); crosswalk(0, -8, true, 14); crosswalk(0, 8, true, 14);
+        // centre: a low round plinth with a launch pad on each side
+        P(1, planter, 0, 0, 3.2, 3.2); launch(0, 7.5); launch(0, -7.5); crosswalk(0, -8, true, 2 * W - 2); crosswalk(0, 8, true, 2 * W - 2);
+        colliders.push({ minX: W + 18, maxX: R + 3, minZ: -R - 3, maxZ: R + 3, h: 60, mapPiece: true }, { minX: -R - 3, maxX: -W - 18, minZ: -R - 3, maxZ: R + 3, h: 60, mapPiece: true }); // solid behind the rows
         lots.length = 0;
         for (const [x0, x1, z0, z1] of [[R, R + 3, -R - 3, R + 3], [-R - 3, -R, -R - 3, R + 3], [-R, R, R, R + 3], [-R, R, -R - 3, -R]]) colliders.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, h: 60, mapPiece: true }); // hard edge
         BIG_BUILD = false; BIG_FIT = 62; mapCollect('expressway', mk2); mapReg.expressway.lots = []; mapReg.expressway.pads = BOOST_PADS.slice(padStart);
@@ -4057,7 +4051,7 @@ function updatePlayer(dt) {
   updateLean(dt);
   camera.position.set(player.pos.x, player.camY + player.eye - Math.abs(player.leanA || 0) * 0.06, player.pos.z).add(leanOff());
   camera.rotation.set(player.pitch, player.yaw, -(player.leanA || 0) * LEAN.roll);
-  viewGun.visible = !thirdPerson && player.hp > 0 && !viewGun.userData.scoped;
+  viewGun.visible = !thirdPerson && player.hp > 0 && !viewGun.userData.scoped && !RACE();
   playerMesh.visible = thirdPerson;
   if (thirdPerson) {
     // Over-the-shoulder camera, pulled in if a wall is in the way.
@@ -5801,6 +5795,7 @@ const HANDLING = { // kick = view climb, shake = camera punch, move = speed mult
 };
 let hitStop = 0; // brief freeze-frame on heavy hits
 function fireWeapon() {
+  if (RACE()) return;
   const w = wid(), H = HANDLING[w];
   if (w === 'rail' && !player.railFiring) { // THIRD RAIL: 0.2 s coil charge before the bolt leaves
     player.railCharge = 0.2; player.cd = 0.2 + W().gap; sfx('railCharge'); return;
@@ -6315,7 +6310,7 @@ function buildViewMelee() {
   viewMelee.position.set(0.22, -0.2, -0.35); viewMelee.scale.setScalar(0.8);
 }
 function meleeAttack() {
-  if (!canShoot() || match.state !== 'playing' || player.hp <= 0 || player.meleeT > 0 || player.stimJab > 0) return;
+  if (RACE() || !canShoot() || match.state !== 'playing' || player.hp <= 0 || player.meleeT > 0 || player.stimJab > 0) return;
   const M = MELEE[meleeId]; player.meleeT = M.cd; player.meleeSwing = 0.26; player.reload = 0; player.cd = Math.max(player.cd, 0.32); player.mouseDown = false;
   sfx('slide', 0.8);
   const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)), eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z).add(leanOff());
@@ -7108,8 +7103,9 @@ MODES.tdm = { name: 'TEAM DEATHMATCH', jp: 'チームデスマッチ', ch: '05',
   desc: 'MINT vs PINK on any map (BROADCAST DISTRICT is the big one). 4 vs 4 on the big map, 3 vs 3 on the others: you plus bot teammates, or you and a friend online. Every drop is a point; first team to 30 or the most after 8 minutes wins. Respawn in 5 seconds.' };
 MODES.ctf = { name: 'CAPTURE THE FLAG', jp: 'フラッグ戦', ch: '06', tag: 'TEAMS · FIRST TO 3 CAPTURES', color: '#ff7a1a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'ctf',
   desc: '3 vs 3. Run into the PINK lot, grab their flag and bring it home while your own flag is safe. You spawn a short run from your own flag, close enough to defend it. Touch your dropped flag to send it home. Solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
-MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'TEAMS · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush',
-  desc: '3 vs 3, everyone drops in somewhere random on the map. About a minute in, one flag lands at a random spot. First team to touch it wins. No carrying, no bases. Respawn in 5 seconds, somewhere random again.' };
+MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'TEAMS · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush', race: true,
+  desc: 'A pure movement race. No guns, no fighting: 3 vs 3, everyone drops in somewhere random. About a minute in, one flag lands at a random spot and an arrow points the way. Slide, jump, hit the boost strips. First team to touch it wins.' };
+const RACE = () => !!MODES[match.mode]?.race && match.state !== 'menu'; // FLAG RUSH: movement only, every weapon is off
 MODE_ICON.rush = '<path d="M32 36V6" class="w"/><path d="M32 7l18 6-18 6z" class="a"/><circle cx="10" cy="30" r="4" class="w"/><circle cx="54" cy="30" r="4" class="w"/><circle cx="20" cy="10" r="4" class="w"/>';
 MODE_ICON.tdm = '<circle cx="14" cy="14" r="6" class="a"/><circle cx="26" cy="22" r="6" class="a"/><circle cx="38" cy="14" r="6" class="w"/><circle cx="50" cy="22" r="6" class="w"/>';
 MODE_ICON.ctf = '<path d="M14 36V4" class="w"/><path d="M14 5l22 7-22 7z" class="a"/><path d="M50 36V14" class="w"/><path d="M50 15l-12 4 12 4z" class="w"/>';
@@ -8784,6 +8780,7 @@ function sqBases() {
   if (!sp.length) sp.push(snap(SPAWNS[0].x, SPAWNS[0].z));
   const s = ARENA / BIG_HALF;
   SQ.base = { big, home: [home0, snap(-home0.x, -home0.z)], spawn: [sp, sp.map((p) => new THREE.Vector3(-p.x, 0, -p.z))], patrol: SQ_PATROL.map(([x, z]) => snap(x * s, z * s)) };
+  if (MAPS[curMap]?.rush) { SQ.base.patrol = []; for (const z of [0, -16, 16, -32, 32, -48, 48, -60, 60]) for (const x of [-5, 5]) SQ.base.patrol.push(snap(x, z)); } // the narrow street: points along it
   sqCtfSpawns();
 }
 // CAPTURE THE FLAG spawns: a short run from your own flag (not on top of it), on the way out toward the middle,
@@ -8917,7 +8914,7 @@ function sqClear() {
   for (const f of SQ.flags) { scene.remove(f.mesh); scene.remove(f.beacon); scene.remove(f.mesh.userData.cloth); f.mesh.userData.cloth.geometry.dispose(); if (f.pad) scene.remove(f.pad); }
   for (const m of SQ.markers) scene.remove(m);
   SQ.units = []; SQ.flags = []; SQ.markers = []; SQ.feed = []; renderFeed();
-  $('tmHud')?.classList.add('hidden');
+  $('tmHud')?.classList.add('hidden'); document.body.classList.remove('racemode'); $('flagArrow')?.classList.add('hidden');
 }
 // match start (from resetRound): teams, spawns, flags, HUD
 function sqStart() {
@@ -8936,11 +8933,11 @@ function sqStart() {
   if (sqCTF()) SQ.flags = [sqMakeFlag(0), sqMakeFlag(1)];
   SQ.rushT = RUSH_DELAY; if (sqRush()) { const f = sqMakeFlag(2); f.live = false; f.mesh.visible = f.beacon.visible = false; SQ.flags = [f]; }
   const sp = sqSpawnPoint(0, NET.on && !NET.host ? 1 : 0);
-  player.pos.copy(sp); player.yaw = Math.PI; player.pitch = 0;
+  player.pos.copy(sp); player.yaw = sqRush() ? Math.atan2(sp.x, sp.z) : Math.PI; player.pitch = 0; // FLAG RUSH: face down the street
   if (coopOn) { const mp = sqSpawnPoint(0, NET.host ? 1 : 0); MATE.mesh.position.copy(mp); MATE.tgt = mp.clone(); MATE.death = null; }
   SQ.mateMark = SQ.mateMark || sqMarker(0, true); SQ.mateMark.visible = false;
   $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]);
-  document.body.classList.add('teammode'); $('tmHud')?.classList.remove('hidden');
+  document.body.classList.add('teammode'); document.body.classList.toggle('racemode', !!MODE().race); $('tmHud')?.classList.remove('hidden');
 }
 function sqApplyRoster(list) { // guest: build the host's bots
   for (const u of SQ.units) { for (const c of [...u.mesh.children]) if (c.userData?.mixer) rigDispose(c); scene.remove(u.mesh); scene.remove(u.mark); }
@@ -8965,7 +8962,7 @@ const sqTeamOf = (key) => key === 'me' || key === 'mate' ? 0 : key?.team ?? 1;
 function sqThink(u, A) {
   const D = u.D, eye = sqEye(u.pos);
   // target: the nearest enemy we can actually see (check the three closest)
-  const foes = A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
+  const foes = RACE() ? [] : A.filter((a) => a.alive && a.team !== u.team).map((a) => [a, a.pos.distanceTo(u.pos)]).filter((x) => x[1] < 58).sort((p, q) => p[1] - q[1]).slice(0, 3);
   let seen = null; for (const [a, d] of foes) if (sqLOS(eye, sqEye(a.pos, sqAimY(a)))) { seen = a; break; }
   if (seen) { if (!u.tgt || u.tgt.key !== seen.key) u.seeT = 0; u.tgt = seen; u.lostT = 0; u.last = seen.pos.clone(); SQ.know[u.team] = seen.pos.clone(); SQ.knowT[u.team] = 6; }
   else { u.lostT += 0.25; if (u.tgt && u.lostT > 1.2) u.tgt = null; if (u.last && u.pos.distanceTo(u.last) < 2.5) u.last = null; }
@@ -9094,7 +9091,7 @@ function sqMateDied(byId) { // host: the friend dropped
 }
 function sqRespawnPlayer() {
   const sp = sqSpawnPoint(0, ((Math.random() * 7) | 0));
-  player.pos.copy(sp); player.vel.set(0, 0, 0); player.yaw = Math.PI; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
+  player.pos.copy(sp); player.vel.set(0, 0, 0); player.yaw = sqRush() ? Math.atan2(sp.x, sp.z) : Math.PI; player.pitch = 0; player.air = false; player.camY = null; player.death = null;
   player.hp = pMax(); player.hurtT = 0; Object.assign(player, { ammo: magSize(), reload: 0, cd: 0.4 }); player.nades = Math.max(player.nades || 0, 1);
   resetPose(playerMesh); deathTv(false); SQ.pProt = 2; banner('');
 }
@@ -9233,6 +9230,13 @@ function sqFeed(a, at, b, bt) {
   if (NET.on && NET.host) netSend({ t: 'qe', a: netClean(a), at, b: netClean(b), bt });
 }
 function renderFeed() { const el = $('tmFeed'); if (!el) return; el.innerHTML = (SQ.feed || []).map((e) => `<div><b style="color:${TEAM_CSS[e.at]}">${e.a}</b> ✕ <b style="color:${TEAM_CSS[e.bt]}">${e.b}</b></div>`).join(''); }
+function sqArrow() { // FLAG RUSH: an arrow at the top of the screen that always points at the flag
+  const el = $('flagArrow'); if (!el) return; const f = sqRush() && SQ.flags[0];
+  if (!f?.live || SQ.over) { el.classList.add('hidden'); return; }
+  const dx = f.pos.x - player.pos.x, dz = f.pos.z - player.pos.z, y = player.yaw;
+  const fwd = -Math.sin(y) * dx - Math.cos(y) * dz, right = Math.cos(y) * dx - Math.sin(y) * dz;
+  el.classList.remove('hidden'); el.style.transform = `translateX(-50%) rotate(${Math.atan2(right, fwd).toFixed(3)}rad)`;
+}
 function sqHud() {
   const el = $('tmHud'); if (!el) return;
   let h = '';
@@ -9240,6 +9244,7 @@ function sqHud() {
     h += `<span style="--c:${RUSH_CSS}" class="${live ? 'hot' : ''}"><em>FLAG</em><b>${live ? `DOWN · ${Math.round(player.pos.distanceTo(f.pos))} M` : `LANDS IN ${sc === 60 ? m + 1 : m}:${String(sc === 60 ? 0 : sc).padStart(2, '0')}`}</b></span>`; }
   if (sqCTF()) for (const f of SQ.flags) { const st = f.carrier ? (sqTeamOf(f.carrier) === f.team ? 'HOME' : f.carrier === 'me' ? 'YOU HAVE IT' : 'TAKEN · ' + sqName(f.carrier)) : f.pos.distanceTo(f.home) > 1 ? `DROPPED · ${Math.ceil(f.dropT)}` : 'HOME';
     h += `<span style="--c:${TEAM_CSS[f.team]}" class="${st === 'HOME' ? '' : 'hot'}"><em>${TEAM_NAME[f.team]} FLAG</em><b>${st}</b></span>`; }
+  sqArrow();
   if (SQ.pResp > 0) h += `<span class="resp"><em>RESPAWN</em><b>${Math.ceil(SQ.pResp)}</b></span>`;
   if (el.innerHTML !== h) el.innerHTML = h;
 }
@@ -9958,7 +9963,7 @@ function launchNade(type, from, vel, byBot) {
 }
 const nadeVol = (p, r) => Math.max(0, 1 - camera.position.distanceTo(p) / r); // louder the closer it is to you
 function throwNade() {
-  if (!canShoot() || player.hp <= 0 || !(player.nades > 0) || player.reload > 0 || match.state !== 'playing') return;
+  if (RACE() || !canShoot() || player.hp <= 0 || !(player.nades > 0) || player.reload > 0 || match.state !== 'playing') return;
   player.nades--; updateHud(); if (match.mlog) match.mlog.nades[nadeId] = (match.mlog.nades[nadeId] || 0) + 1;
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const from = new THREE.Vector3(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z).addScaledVector(dir, 0.5);
