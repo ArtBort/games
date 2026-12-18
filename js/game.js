@@ -2442,7 +2442,7 @@ function updateHud() {
   $('ammoCount').textContent = player.ammo; updateWeaponHud();
   $('sYou').textContent = match.you; $('sBot').textContent = match.bot;
   $('roundLbl').textContent = `${MODE().gungame ? `GUN GAME · KILLS` : MODE().drones ? `DRONE HUNT · WAVE ${Math.max(1, swarm.wave)}` : MODE().waves ? `WAVE ${match.round}` : MODE().tourney ? `${STAGES[tour.stage]} · R${match.round}` : `ROUND ${match.round}`} · ${fmtClock(match.clock ?? MODE().clock)}`;
-  if (TM()) { if ($('botName').textContent !== 'PINK') { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]); } $('sYou').textContent = SQ.score[0]; $('sBot').textContent = SQ.score[1]; $('roundLbl').textContent = `${sqCTF() ? 'CTF' : sqRush() ? 'RUSH' : 'TDM'} · ${sqRule().label} · ${fmtClock(SQ.clock)}`; }
+  if (TM()) { if (!sqRush() && $('botName').textContent !== 'PINK') { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]); } $('sYou').textContent = SQ.score[0]; $('sBot').textContent = SQ.score[1]; $('roundLbl').textContent = `${sqCTF() ? 'CTF' : sqRush() ? 'RUSH' : 'TDM'} · ${sqRule().label} · ${fmtClock(SQ.clock)}`; }
   $('reloading').classList.toggle('hidden', !(player.reload > 0));
   if (!$('board').classList.contains('hidden')) renderBoard();
   if (IS_TOUCH) { $('tCrouch').classList.toggle('on', player.crouch); $('tAim').classList.toggle('on', player.ads); }
@@ -3035,7 +3035,7 @@ function resetRound() {
     match.intro = [{ t: match.timer - 0.1, b: 'DRONE HUNT', hype: 0.5 }];
   }
   if (MODES[match.mode]?.team && match.state !== 'menu') { // TEAM MODES: one long match on the big map, a short count-in
-    match.timer = Math.max(6, (clipBuf[MODE_OPENER[match.mode]]?.duration || 0) + 3); match.intro = [{ t: match.timer - 0.1, b: MODE().name, sub: `MINT VS PINK · ${sqRule().label}`, hype: 0.5, team: 'mint' }, { t: 3.4, b: '' }];
+    match.timer = Math.max(6, (clipBuf[MODE_OPENER[match.mode]]?.duration || 0) + 3); match.intro = [{ t: match.timer - 0.1, b: MODE().name, sub: `${sqRush() ? 'FREE FOR ALL' : 'MINT VS PINK'} · ${sqRule().label}`, hype: 0.5, team: 'mint' }, { t: 3.4, b: '' }];
     sqStart();
   }
   if (NET.on) { NET.botHp = bot.hp; NET.tgt = null; }
@@ -7128,8 +7128,8 @@ MODES.tdm = { name: 'TEAM DEATHMATCH', jp: 'チームデスマッチ', ch: '05',
   desc: 'MINT vs PINK on any map (BROADCAST DISTRICT is the big one). 4 vs 4 on the big map, 3 vs 3 on the others: you plus bot teammates, or you and a friend online. Every drop is a point; first team to 30 or the most after 8 minutes wins. Respawn in 5 seconds.' };
 MODES.ctf = { name: 'CAPTURE THE FLAG', jp: 'フラッグ戦', ch: '06', tag: 'TEAMS · FIRST TO 3 CAPTURES', color: '#ff7a1a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'ctf',
   desc: '3 vs 3. Run into the PINK lot, grab their flag and bring it home while your own flag is safe. You spawn a short run from your own flag, close enough to defend it. Touch your dropped flag to send it home. Solo with bot teammates or online co-op. First to 3 captures, 10 minutes.' };
-MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'TEAMS · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush', race: true,
-  desc: 'A pure movement race. No guns, no fighting: 3 vs 3, everyone drops in somewhere random. About a minute in, one flag lands at a random spot and an arrow points the way. Slide, jump, hit the boost strips. First team to touch it wins.' };
+MODES.rush = { name: 'FLAG RUSH', jp: 'フラッグラッシュ', ch: '07', tag: 'FREE FOR ALL · ONE FLAG · GRAB IT', color: '#ffe03a', clock: Infinity, sd: 0, hp: MAX_HP, team: 'rush', race: true,
+  desc: 'A pure movement race, every convict for themselves. No guns, no fighting, no teams: three runners drop in somewhere random. About a minute in, one flag lands at a random spot and an arrow points the way. Slide, jump, hit the boost strips. First to touch it wins.' };
 const RACE = () => !!MODES[match.mode]?.race && match.state !== 'menu'; // FLAG RUSH: movement only, every weapon is off
 MODE_ICON.rush = '<path d="M32 36V6" class="w"/><path d="M32 7l18 6-18 6z" class="a"/><circle cx="10" cy="30" r="4" class="w"/><circle cx="54" cy="30" r="4" class="w"/><circle cx="20" cy="10" r="4" class="w"/>';
 MODE_ICON.tdm = '<circle cx="14" cy="14" r="6" class="a"/><circle cx="26" cy="22" r="6" class="a"/><circle cx="38" cy="14" r="6" class="w"/><circle cx="50" cy="22" r="6" class="w"/>';
@@ -8864,6 +8864,7 @@ function sqRandomCell(tries = 40) {
 function sqReach(p) { const c = SQ.base?.patrol?.[0] || new THREE.Vector3(); return p.distanceTo(c) < 2 || !!sqPath(p, c); }
 // spawn safety: score a spot by how far the nearest living enemy is and whether any enemy can see it
 function sqFoes(team) { const F = [];
+  if (sqRush()) { if (player.hp > 0) F.push(player.pos); if (NET.on && NET.conn) F.push(MATE.mesh.position); for (const u of SQ.units) if (!u.dead && u.pos.lengthSq() > 0.01) F.push(u.pos); return F; } // free for all: keep away from everyone
   if (team === 1) { if (player.hp > 0 && !(SQ.pResp > 0)) F.push(player.pos); if (NET.on && NET.conn && MATE.hp > 0 && !MATE.death) F.push(MATE.mesh.position); }
   for (const u of SQ.units) if (!u.dead && u.team !== team) F.push(u.pos); return F; }
 function sqSpawnScore(p, foes) {
@@ -8976,10 +8977,10 @@ function sqClear() {
 }
 // match start (from resetRound): teams, spawns, flags, HUD
 function sqStart() {
-  sqClear(); SQ.score = [0, 0]; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
+  sqClear(); SQ.score = [0, 0]; SQ.rushBy = null; SQ.clock = sqRule().time; SQ.youK = SQ.youD = 0; SQ.pResp = 0; SQ.pProt = 2; SQ.over = false; SQ.know = [null, null]; SQ.knowT = [0, 0]; SQ.qd = {}; SQ.mateDmg = 0; SQ.first = false; SQ.lastBy = null;
   sqBuildGrid();
   bot.dead = true; bot.hp = 0; bot.death = null; botMesh.visible = false; match.respawnT = 0; // no duel rival in the team modes
-  const coopOn = NET.on && !!NET.conn, small = !SQ.base.big || !sqTDM(), mine = (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = small ? 3 : 4; // 3 v 3 on the small maps, and always in CTF / FLAG RUSH
+  const coopOn = NET.on && !!NET.conn, small = !SQ.base.big || !sqTDM(), mine = sqRush() ? 0 : (coopOn ? 2 : 3) - (small ? 1 : 0), theirs = sqRush() ? (coopOn ? 1 : 2) : small ? 3 : 4; // FLAG RUSH: free for all, three runners // 3 v 3 on the small maps, and always in CTF / FLAG RUSH
   if (sqHost()) {
     let k = 2; for (let i = 0; i < mine; i++) SQ.units.push(sqNewUnit(0, k++));
     for (let i = 0; i < theirs; i++) SQ.units.push(sqNewUnit(1, i));
@@ -8994,7 +8995,7 @@ function sqStart() {
   player.pos.copy(sp); player.yaw = sqRush() ? Math.atan2(sp.x, sp.z) : Math.PI; player.pitch = 0; // FLAG RUSH: face down the street
   if (coopOn) { const mp = sqSpawnPoint(0, NET.host ? 1 : 0); MATE.mesh.position.copy(mp); MATE.tgt = mp.clone(); MATE.death = null; }
   SQ.mateMark = SQ.mateMark || sqMarker(0, true); SQ.mateMark.visible = false;
-  $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]);
+  if (sqRush()) { $('youName').textContent = 'YOU'; $('botName').textContent = 'FIELD'; } else { $('youName').textContent = 'MINT'; $('botName').textContent = 'PINK'; } $('score').style.setProperty('--you', TEAM_CSS[0]); $('score').style.setProperty('--bot', TEAM_CSS[1]);
   document.body.classList.add('teammode'); document.body.classList.toggle('racemode', !!MODE().race); $('tmHud')?.classList.remove('hidden');
 }
 function sqApplyRoster(list) { // guest: build the host's bots
@@ -9204,14 +9205,14 @@ function sqRushFlag(dt, A) {
   if (!f.live) {
     const was = SQ.rushT; SQ.rushT = Math.max(0, SQ.rushT - dt);
     if (was > 10 && SQ.rushT <= 10) sqBanner('FLAG LANDS IN 10', '', 0, 'mo_flag10');
-    if (SQ.rushT <= 0) { f.home.copy(sqRushPlace()); f.pos.copy(f.home); f.live = true; sqBanner('THE FLAG IS DOWN', 'FIRST TEAM TO TOUCH IT WINS', 0, 'mo_flagdown'); sfx('boom', 0.8); }
+    if (SQ.rushT <= 0) { f.home.copy(sqRushPlace()); f.pos.copy(f.home); f.live = true; sqBanner('THE FLAG IS DOWN', 'FIRST TO TOUCH IT WINS', 0, 'mo_flagdown'); sfx('boom', 0.8); }
     return;
   }
   if (SQ.over) return;
   for (const a of A) {
     if (!a.alive || Math.hypot(a.pos.x - f.pos.x, a.pos.z - f.pos.z) > 1.6 || Math.abs((a.pos.y || 0) - f.pos.y) > 2.2) continue;
-    SQ.score[a.team] = 1; if (a.key === 'me') { SQ.youCaps = (SQ.youCaps || 0) + 1; }
-    sqBanner(`${TEAM_NAME[a.team]} GRABBED THE FLAG`, sqName(a.key), a.team); sfx('rack', 1); sqEnd(a.team, 'mo_rushwin'); return;
+    const me = a.key === 'me'; SQ.score = [me ? 1 : 0, me ? 0 : 1]; if (me) SQ.youCaps = (SQ.youCaps || 0) + 1;
+    SQ.rushBy = a.key; sqBanner(`${sqName(a.key)} GRABBED THE FLAG`, '', me ? 0 : 1); sfx('rack', 1); sqEnd(me ? 0 : 1, 'mo_rushwin'); return;
   }
 }
 // flag cloth: a small verlet sim pinned to the pole, pushed by gusty wind and gravity, so it streams, droops and
@@ -9276,11 +9277,11 @@ function sqCheckWin() {
 }
 function sqEnd(win, line) {
   if (SQ.over) return; SQ.over = true;
-  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '' });
+  if (NET.on && NET.host) netSend({ t: 'qend', w: win, s: SQ.score, l: line || '', g: sqRush() ? (SQ.rushBy === 'mate' ? 0 : 1) : undefined }); // FLAG RUSH: did the guest grab it
   match.you = SQ.score[0]; match.bot = SQ.score[1];
   const won = win === 0; commitMatch(won); scoreMatch(won);
   match.state = 'matchEnd'; match.timer = 4; match.post = false; $('postMatch').classList.add('hidden'); deathTv(false);
-  banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
+  banner(win < 0 ? 'DRAW' : won ? 'PARDON GRANTED' : 'DEAD AIR', sqRush() ? (won ? 'YOU GRABBED THE FLAG' : SQ.rushBy ? `${sqName(SQ.rushBy)} GRABBED THE FLAG` : 'TOO SLOW') : `${TEAM_NAME[0]} ${SQ.score[0]} – ${SQ.score[1]} ${TEAM_NAME[1]} · YOU ${SQ.youK} KILLS ${SQ.youD} DEATHS`);
   hype(1, won ? 'mint' : 'pink'); wardenSay(line && clipBuf[line] ? line : won ? 'pg_win' : 'da_lose', { urgent: true });
 }
 // --- kill feed ---
@@ -9395,7 +9396,7 @@ function sqOnNet(d) { // team-mode messages (both sides); returns true if handle
     case 'qk': if (!TM()) return true; MATE.death = startDeath(MATE.mesh, MATE.yaw); MATE.hp = 0; if (NET.host) sqMateDied(netNum(d.by, -1)); return true;
     case 'qe': if (!NET.host) { SQ.feed.unshift({ a: netClean(d.a), at: d.at ? 1 : 0, b: netClean(d.b), bt: d.bt ? 1 : 0, t: 5 }); SQ.feed.length = Math.min(SQ.feed.length, 4); renderFeed(); } return true;
     case 'qb': if (!NET.host && TM()) { banner(netClean(d.b, 60), netClean(d.s, 60)); if (MODE_LINES.has(d.w)) wardenSay(d.w, { urgent: d.w !== 'mo_taken' && d.w !== 'mo_captured' }); setTimeout(() => { if (TM() && match.state === 'playing') banner(''); }, 1600); } return true;
-    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; sqEnd(netNum(d.w, -1), MODE_LINES.has(d.l) ? d.l : null); } return true;
+    case 'qend': if (!NET.host && TM()) { SQ.score = [netNum(d.s?.[0]), netNum(d.s?.[1])]; const gw = d.g === 0 || d.g === 1 ? d.g : null; if (gw !== null) SQ.score = [gw ? 0 : 1, gw ? 1 : 0]; sqEnd(gw !== null ? gw : netNum(d.w, -1), MODE_LINES.has(d.l) ? d.l : null); } return true;
   }
   return false;
 }
