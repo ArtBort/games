@@ -1955,7 +1955,19 @@ function printTex(kind, base, acc) {
   }));
 }
 function rigUpdate(m, dt) { if (m?.userData.mixer) m.userData.mixer.update(dt); }
-function rigDispose(m) { if (!m) return; m.userData.mixer?.stopAllAction(); m.parent?.remove(m); }
+function rigDispose(m) { if (!m) return; m.userData.mixer?.stopAllAction(); m.userData.mixer?.uncacheRoot(m.userData.mixer.getRoot()); m.parent?.remove(m); freeTree(m); }
+// Free the GPU copies (geometry, textures, bone textures, materials) of bodies taken out of the scene. Anything still used
+// by an object in the scene is kept; cached parts that come back later are simply uploaded again. Without this every new
+// rival / squad bot / corpse left its buffers and painted textures on the GPU for the whole session.
+function freeTree(...roots) {
+  const geos = new Set(), mats = new Set(), texs = new Set(), skels = new Set();
+  const matsOf = (o) => (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []);
+  const texOf = (m, f) => { for (const k in m) { const v = m[k]; if (v && v.isTexture) f(v); } };
+  for (const r of roots) r?.traverse((o) => { if (o.geometry) geos.add(o.geometry); if (o.skeleton) skels.add(o.skeleton); for (const m of matsOf(o)) { mats.add(m); texOf(m, (t) => texs.add(t)); } });
+  if (!geos.size && !mats.size && !skels.size) return;
+  scene.traverse((o) => { geos.delete(o.geometry); skels.delete(o.skeleton); for (const m of matsOf(o)) { mats.delete(m); texOf(m, (t) => texs.delete(t)); } });
+  geos.forEach((g) => g.dispose()); texs.forEach((t) => t.dispose()); mats.forEach((m) => m.dispose()); skels.forEach((k) => k.dispose());
+}
 let lobbyRig = null, lobbyRigKey = '';
 function rigRefreshAll() { lobbyRigKey = ''; if (cr.open) crModel(); try { applyLoadout(); if (rival.f) dressBot(rival.w || pick(GEAR_ORDER)); } catch (e) { /* bodies refresh on the next match */ } }
 // ---------- Player weapon view model: a chunky paint-splashed blaster ----------
@@ -2370,9 +2382,9 @@ function leaveCorpse(mesh) {
   let c; try { c = SkeletonUtils.clone(mesh); } finally { for (const [o, u] of kept) o.userData = u; }
   c.traverse((o) => { o.frustumCulled = false; });
   c.matrixAutoUpdate = false; c.updateMatrix(); c.updateMatrixWorld(true); scene.add(c); corpses.push(c);
-  while (corpses.length > CORPSE_MAX) scene.remove(corpses.shift());
+  while (corpses.length > CORPSE_MAX) { const o = corpses.shift(); scene.remove(o); freeTree(o); }
 }
-function clearCorpses() { for (const c of corpses) scene.remove(c); corpses.length = 0; }
+function clearCorpses() { for (const c of corpses) scene.remove(c); freeTree(...corpses); corpses.length = 0; }
 function updateFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt; f.obj.material.opacity = Math.max(0, f.life / f.max);
@@ -2381,7 +2393,7 @@ function updateFx(dt) {
     if (f.fade) f.obj.material.opacity *= f.fade;
     if (f.drift) f.obj.position.addScaledVector(f.drift, dt);
     if (f.vel) { f.obj.position.addScaledVector(f.vel, dt); f.vel.y -= 12 * dt; if (f.obj.position.y < 0.03) { f.obj.position.y = 0.03; f.vel.set(0, 0, 0); } }
-    if (f.grow) { f.obj.scale.setScalar(Math.min(f.grow, f.obj.scale.x + dt * 0.5)); f.life = f.max; }
+    if (f.grow) { f.obj.scale.setScalar(Math.min(f.grow, f.obj.scale.x + dt * 0.5)); f.life = f.max; if (f.obj.scale.x >= f.grow || !f.obj.parent) fx.splice(i, 1); continue; } // blood pool: done spreading (it stays on the floor as a decal)
     if (f.life <= 0) { scene.remove(f.obj); f.obj.geometry.dispose(); f.obj.material.dispose(); fx.splice(i, 1); }
   }
 }
@@ -3081,10 +3093,11 @@ function dressBot(w) { // (re)build the rival's body holding weapon w
   const f = rival.f; if (!f) return;
   const rg = RIG.ready ? makeRig(f, { weapon: WEAPONS[w].model, clip: 'Idle' }) : null;
   const r = rg ? null : makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0xffc0e0 });
-  botMesh.clear(); if (rg) botMesh.add(rg); else while (r.children.length) botMesh.add(r.children[0]);
+  const oldBody = [...botMesh.children]; botMesh.clear(); for (const c of oldBody) c.userData?.mixer?.stopAllAction(); if (rg) botMesh.add(rg); else while (r.children.length) botMesh.add(r.children[0]);
   for (const k of Object.keys(botMesh.userData)) delete botMesh.userData[k]; if (rg) botMesh.userData.rigBody = rg; else Object.assign(botMesh.userData, r.userData);
   rival.w = w;
   bot.anim = {};
+  freeTree(...oldBody); // after the new body is in, so the parts both share stay uploaded
 }
 // GUN GAME: the game hands out the weapons; the convict's own loadout is put back after the match
 function ggArmPlayer() {
@@ -4391,8 +4404,8 @@ function updateBot(dt) {
   if (bot.baseY <= bg) { bot.baseY = bg; bot.vy = 0; }
   bot.hop = bot.baseY - bg > 0.02 ? bot.baseY - bg : 0;
   // unstick
-  bot.stuckT += dt;
-  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; } bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
+  bot.stuckT += dt; bot.vestCd = Math.max(0, (bot.vestCd || 0) - dt);
+  if (bot.stuckT > 1) { if (bot.pos.distanceTo(bot.lastPos) < 0.3 && !sees) { bot.target = pickWaypoint(false); bot.mode = 'hunt'; bot.vestCd = 6; } // stuck: forget the vest for a while too, or it walks into the same wall again bot.lastPos.copy(bot.pos); bot.stuckT = 0; }
   // simple walk animation
   const bob = animateBody(botMesh, bot.anim || (bot.anim = {}), move, dt, { air: bot.hop > 0, slide: bot.slide > 0, aim: sees || bot.cd < 0.3, pitch: Math.atan2(player.pos.y - bot.pos.y, Math.hypot(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z) + 0.01), heal: healK(bot.stimJab = Math.max(0, (bot.stimJab || 0) - dt)) });
   bot.pos.y = bot.baseY + (bot.hop > 0 ? 0 : Math.max(0, bob));
@@ -6622,7 +6635,7 @@ function updateVests(dt) {
     if (player.hp > 0 && (player.shield || 0) < VEST.shield && near(player.pos)) { vestGive(player, v); continue; }
     if (!bot.dead && (bot.shield || 0) < VEST.shield && near(bot.pos)) { vestGive(bot, v); continue; }
     // the rival goes for a free vest when it has lost track of you
-    if (!bot.dead && !(bot.shield > 0) && bot.mode === 'hunt' && (bot.unseenT || 0) > 1 && bot.pos.distanceTo(v.g.position) < 16) { bot.mode = 'flank'; bot.target = v.g.position.clone(); }
+    if (!bot.dead && !(bot.shield > 0) && bot.mode === 'hunt' && (bot.unseenT || 0) > 1 && !(bot.vestCd > 0) && bot.pos.distanceTo(v.g.position) < 16 && reachable(v.g.position)) { // only a vest it can walk straight to (it has no path-finding) bot.mode = 'flank'; bot.target = v.g.position.clone(); }
   }
 }
 // ---------- GUN LAB: build your own junk gun ----------
