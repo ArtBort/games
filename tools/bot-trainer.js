@@ -3,7 +3,7 @@
 // through the real controls: touch stick for movement, yaw/pitch for aim, the fire button.
 // Sparring styles differ (rusher / mid-range / long-range / camper) and their aim is human-ish
 // (reaction delay, wobble, tracking lag), so bots learn tactics that work on more than one kind of player.
-import { createLearner } from '../js/botlearn.js?v=steps3';
+import { createLearner } from '../js/botlearn.js?v=steps4';
 
 const G = window.__dustline, { THREE } = G;
 const STYLES = {
