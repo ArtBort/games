@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
-import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, jumpSound, landSound, slideLoop } from './audio.js?v=tabs1'; // all sound lives in js/audio.js
-import { createLearner } from './botlearn.js?v=tabs1'; // self-learning bot DNA (see BOT LEARNING below)
-import { TRAINED } from './trained-dna.js?v=tabs1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
+import { initAudio, voiceOut, duckMusic, sfx, uiSound, footsteps, stepAt, STEP_HEAR, jumpSound, landSound, slideLoop } from './audio.js?v=steps1'; // all sound lives in js/audio.js
+import { createLearner } from './botlearn.js?v=steps1'; // self-learning bot DNA (see BOT LEARNING below)
+import { TRAINED } from './trained-dna.js?v=steps1'; // best DNA from bot-vs-bot training (tools/train-bots.cjs)
 
 // ---------- Config ----------
 let ARENA = 30;                // half-size of the square arena (the big team map widens it while it is up)
@@ -8405,6 +8405,38 @@ function mateDress() {
   else { const r = makeRival({ ...f.look, kind: f.kind, extras: f.extras, weapon: WEAPONS[w].model, rim: 0x9ff7d8 }); while (r.children.length) m.add(r.children[0]); Object.assign(m.userData, r.userData); }
   MATE.anim = {};
 }
+// ---------- OTHER PLAYERS' FOOTSTEPS ----------
+// Every frame: look at how far each rival / squad bot / online mate moved, and play a positional step each stride (js/audio.js stepAt).
+// Works for anything that moves on foot, AI or networked, because it only watches positions. No steps while airborne, sliding or dead.
+const stepTrack = new Map(), _stepV = new THREE.Vector3(), _stepQ = new THREE.Quaternion();
+function othersSteps(dt) {
+  const live = new Set();
+  if (match.state !== 'menu' && dt > 0) {
+    const list = [];
+    if (botMesh.visible && !bot.dead && bot.hp > 0) list.push(['bot', bot.pos, true, bot.slide > 0]);
+    for (const u of SQ.units) if (!u.dead) list.push([u, u.pos, u.team !== 0, u.slide > 0]);
+    if (MATE.mesh.visible && !MATE.death) list.push(['mate', MATE.mesh.position, false, !!MATE.slide]);
+    _stepQ.copy(camera.quaternion).invert();
+    for (const [key, pos, enemy, sliding] of list) {
+      live.add(key);
+      let s = stepTrack.get(key);
+      if (!s) { stepTrack.set(key, { x: pos.x, y: pos.y, z: pos.z, d: 0.6 }); continue; }
+      const dist = Math.hypot(pos.x - s.x, pos.z - s.z), vy = (pos.y - s.y) / dt;
+      s.x = pos.x; s.y = pos.y; s.z = pos.z;
+      const speed = dist / dt;
+      if (dist > 3 || sliding || Math.abs(vy) > 2 || speed < 1.2) { s.d = Math.min(s.d, 0.6); continue; } // respawn/teleport, slide, jump/fall, standing
+      s.d += dist;
+      const stride = 1.6 + speed * 0.17;
+      if (s.d < stride) continue;
+      s.d -= stride;
+      _stepV.set(pos.x, pos.y + 0.05, pos.z).sub(camera.position);
+      if (_stepV.length() > STEP_HEAR) continue;
+      _stepV.applyQuaternion(_stepQ);
+      stepAt(_stepV.x, _stepV.y, _stepV.z, Math.min(speed, 9), enemy);
+    }
+  }
+  for (const k of stepTrack.keys()) if (!live.has(k)) stepTrack.delete(k);
+}
 function updateMate(dt) {
   const m = MATE.mesh; m.visible = coop() && match.state !== 'menu' && !!NET.conn;
   if (!m.visible) return;
@@ -9295,7 +9327,7 @@ function step(dt) { // one frame of game logic (everything but drawing)
     }
     updatePlayer(dt);
     updateBot(dt); netTick(dt); updateMate(dt);
-    if (!paused || NET.on) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); updateSquad(dt); }
+    if (!paused || NET.on) { updateProjs(dt); updateNades(dt); updateBroadcast(dt); updateSwarm(dt); updateStims(dt); updateSquad(dt); othersSteps(dt); }
     updateHud();
   } else {
     // menu / lobby: fixed shot of one corner of the yard, your convict standing in the middle, idling
